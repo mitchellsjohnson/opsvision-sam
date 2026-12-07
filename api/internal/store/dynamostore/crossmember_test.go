@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 
 	"opsvision/internal/auth"
 	"opsvision/internal/domain"
@@ -219,6 +222,98 @@ func TestLegacyHashRowsStayWithTheirOwner(t *testing.T) {
 	}
 	if _, err := st.GetDraft(ctx, crossTenant, long, "d1"); err != nil {
 		t.Errorf("long sub's draft after the short sub's calls: %v", err)
+	}
+}
+
+// staleRead hands every item GetItem finds to the store as if userID owned
+// it under id: what a delete that trusts an earlier read would see if the
+// row changed owner between the read and the delete.
+type staleRead struct {
+	*memDynamo
+	userID, id string
+}
+
+func (s staleRead) GetItem(ctx context.Context, in *dynamodb.GetItemInput, opts ...func(*dynamodb.Options)) (*dynamodb.GetItemOutput, error) {
+	out, err := s.memDynamo.GetItem(ctx, in, opts...)
+	if err != nil || out.Item == nil {
+		return out, err
+	}
+	item := maps.Clone(out.Item)
+	item["UserID"] = str(s.userID)
+	for _, k := range []string{"ThreadID", "DraftID"} {
+		if _, ok := item[k]; ok {
+			item[k] = str(s.id)
+		}
+	}
+	return &dynamodb.GetItemOutput{Item: item}, nil
+}
+
+// TestOwnerDeletesAreConditional: DeleteThread and DeleteDraft must check the
+// stored owner in the delete itself, so a row whose owner is not the caller
+// stays in place whatever an earlier read returned.
+func TestOwnerDeletesAreConditional(t *testing.T) {
+	ctx := context.Background()
+	mem := newMemDynamo()
+	st := New(mem, "test")
+	const short = "dev|short"
+	long := short + "#x"
+	putThread(t, st, long, "t1", "long's question")
+	draft := domain.AssistantDraft{ID: "d1", UserID: long, ScorecardID: "sc", Period: "2026-M01", Status: "done", Text: "long's draft", CreatedAt: crossNow, UpdatedAt: crossNow}
+	if err := st.PutDraft(ctx, crossTenant, draft, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	threads := New(staleRead{memDynamo: mem, userID: short, id: "x#t1"}, "test")
+	if err := threads.DeleteThread(ctx, crossTenant, short, "x#t1"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("short sub deletes the long sub's thread: err = %v, want not found", err)
+	}
+	if got, err := st.GetThread(ctx, crossTenant, long, "t1"); err != nil || len(got.Messages) != 1 {
+		t.Errorf("long sub's thread after the delete = %+v, %v; want it intact", got, err)
+	}
+
+	drafts := New(staleRead{memDynamo: mem, userID: short, id: "x#d1"}, "test")
+	if err := drafts.DeleteDraft(ctx, crossTenant, short, "x#d1"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("short sub deletes the long sub's draft: err = %v, want not found", err)
+	}
+	if _, err := st.GetDraft(ctx, crossTenant, long, "d1"); err != nil {
+		t.Errorf("long sub's draft after the delete: %v", err)
+	}
+
+	// The caller's own rows still delete.
+	putThread(t, st, short, "t2", "short's question")
+	if err := st.DeleteThread(ctx, crossTenant, short, "t2"); err != nil {
+		t.Errorf("short sub deletes its own thread: %v", err)
+	}
+	if _, err := st.GetThread(ctx, crossTenant, short, "t2"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("short sub's own thread after delete: err = %v, want not found", err)
+	}
+	if err := st.DeleteDraft(ctx, crossTenant, long, "d1"); err != nil {
+		t.Errorf("long sub deletes its own draft: %v", err)
+	}
+}
+
+// TestLegacyHashLayoutStaysWithItsOwner: a layout row written for an owner
+// whose id contains '#' (LAYOUT#dev|short#x#sc) is inside the key range of the
+// member whose id is the prefix. That member must not read or overwrite it.
+func TestLegacyHashLayoutStaysWithItsOwner(t *testing.T) {
+	ctx := context.Background()
+	st := New(newMemDynamo(), "test")
+	const short = "dev|short"
+	long := short + "#x"
+	if _, err := st.PutLayout(ctx, crossTenant, long, "sc", []domain.LayoutItem{}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GetLayout(ctx, crossTenant, short, "x#sc"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("short sub reads the long sub's layout: err = %v, want not found", err)
+	}
+	if _, err := st.PutLayout(ctx, crossTenant, short, "x#sc", []domain.LayoutItem{}, 1); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("short sub overwrites the long sub's layout: err = %v, want conflict", err)
+	}
+	if got, err := st.GetLayout(ctx, crossTenant, long, "sc"); err != nil || got.Revision != 1 {
+		t.Errorf("long sub's layout = %+v, %v; want revision 1", got, err)
+	}
+	if got, err := st.PutLayout(ctx, crossTenant, long, "sc", []domain.LayoutItem{}, 1); err != nil || got.Revision != 2 {
+		t.Errorf("long sub updates its own layout = %+v, %v; want revision 2", got, err)
 	}
 }
 

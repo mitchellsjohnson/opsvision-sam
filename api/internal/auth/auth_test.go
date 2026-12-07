@@ -785,6 +785,40 @@ func TestRejectedSubjectLogIsBounded(t *testing.T) {
 	}
 }
 
+// TestRejectedSubjectLogIsReadable: the logged sub is cut on a character
+// boundary, and control characters in it cannot break or color the line.
+func TestRejectedSubjectLogIsReadable(t *testing.T) {
+	for name, sub := range map[string]string{
+		// Byte 256 falls inside a two-byte character.
+		"multi-byte": "idp|a" + strings.Repeat("\u00e9", 300) + "#x",
+		"control":    "idp|a\nlevel=INFO msg=forged\x1b[31m#x",
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logs bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
+			dev, err := auth.IssueDevToken(devSecret, sub, "", "", "org_1", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec, _ := run(t, auth.Config{Mode: "dev", DevSecret: devSecret}, newStore(t), dev)
+			wantError(t, rec, http.StatusUnauthorized, "unauthorized", "")
+			out := logs.String()
+			if !hasLogLine(out, "level=WARN", "token rejected", "idp|a") {
+				t.Fatalf("no single warning line for the sub: %.400s", out)
+			}
+			if strings.Contains(out, `\xc3`) {
+				t.Errorf("the logged sub is cut inside a character: %.400s", out)
+			}
+			if strings.ContainsRune(out, '\x1b') || strings.Contains(out, "\nlevel=INFO msg=forged") {
+				t.Errorf("a control character reached the log raw: %q", out)
+			}
+		})
+	}
+}
+
 // hasLogLine reports whether one line of logs contains every part.
 func hasLogLine(logs string, parts ...string) bool {
 	for _, line := range strings.Split(logs, "\n") {
