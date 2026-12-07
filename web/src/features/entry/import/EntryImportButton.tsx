@@ -12,6 +12,7 @@ import { getConfig } from '../../../config'
 import { parsePeriod, periodLabel as labelPeriod } from '../../../lib/period'
 import { FieldMessages, FormError, primaryButton, secondaryButton } from '../../admin/formUi'
 import { putWorkbook } from '../../admin/importModel'
+import { MAX_UPLOAD_BYTES } from '../../import/recordsModel'
 import {
   applyLabel,
   canApply,
@@ -25,8 +26,6 @@ import {
 } from './entryImportModel'
 import { ImportPreview } from './ImportPreview'
 import { TemplateDownload } from './TemplateDownload'
-
-const MAX_BYTES = 20 * 1024 * 1024
 
 export interface EntryImportButtonProps {
   scorecardId: string
@@ -136,7 +135,7 @@ function ImportFlow({
       setFileError(['Choose an Excel workbook (.xlsx).'])
       return
     }
-    if (file.size > MAX_BYTES) {
+    if (file.size > MAX_UPLOAD_BYTES) {
       setFileError(['The file is larger than 20 MB.'])
       return
     }
