@@ -89,19 +89,17 @@ func (c CloseConfig) Validate() error {
 	return nil
 }
 
-// Normalize returns a deep copy of c with redundant entries removed: subject
-// overrides that are empty or equal the metric owner, metric due rules equal
-// to the scorecard rule, and metrics left with nothing set.
+// Normalize returns a deep copy of c without empty entries: subject
+// overrides with no owner and metrics left with nothing set. A value equal
+// to the default it overrides is kept, so it stays put when the default
+// changes.
 func (c CloseConfig) Normalize() CloseConfig {
 	out := c
 	out.Metrics = nil
 	for k, m := range c.Metrics {
-		if m.Due == c.Due {
-			m.Due = DueRule{}
-		}
 		var by map[string]string
 		for s, o := range m.BySubject {
-			if o == "" || o == m.Owner {
+			if o == "" {
 				continue
 			}
 			if by == nil {

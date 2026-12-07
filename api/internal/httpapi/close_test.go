@@ -494,3 +494,45 @@ func TestMCPCloseConfigReadOnly(t *testing.T) {
 		t.Errorf("MCP read = %+v, API read = %+v", got, want)
 	}
 }
+
+func metricRulesOf(cfg CloseConfig) []map[string]any {
+	out := []map[string]any{}
+	for _, m := range cfg.Metrics {
+		if m.DueRule != nil {
+			out = append(out, map[string]any{"metricKey": m.MetricKey, "dueRule": rule(m.DueRule.Days)})
+		}
+	}
+	return out
+}
+
+func TestCloseExplicitValuesSurviveDefaultChanges(t *testing.T) {
+	e := newTestEnv(t)
+	seedDelivery(t, e)
+	admin := e.tokens["t1-admin"]
+
+	cfg := putDue(t, e, rule(8), []map[string]any{{"metricKey": "on_time_pct", "dueRule": rule(8)}}, 0)
+	putDue(t, e, rule(12), metricRulesOf(cfg), cfg.Revision)
+	cfg = getClose(t, e, admin)
+	if m, ok := metricClose(cfg, "on_time_pct"); !ok || m.DueRule == nil || m.DueRule.Days != 8 {
+		t.Errorf("on_time_pct rule after the default moved to 12 = %+v, want its own 8", cfg.Metrics)
+	}
+	var g EntryGrid
+	e.expect(t, 200, admin, "GET", "/scorecards/delivery/entry?period=2026-M09", nil, &g)
+	if d := closeRow(t, g, "on_time", "prod-1").DueDate; d == nil || d.String() != "2026-10-12" {
+		t.Errorf("on_time due = %v, want 2026-10-12 (8 business days after Sep 30)", d)
+	}
+
+	contrib, viewer := "u-t1-contributor", "u-t1-viewer"
+	assign(t, e, map[string]any{"ownerUserId": contrib, "metricKeys": []string{"on_time_pct"}})
+	if res := assign(t, e, map[string]any{"ownerUserId": contrib, "metricKeys": []string{"on_time_pct"}, "orgUnitId": "prod-1"}); res.Changed != 1 {
+		t.Errorf("subtree owner equal to the default changed %d, want 1", res.Changed)
+	}
+	assign(t, e, map[string]any{"ownerUserId": viewer, "metricKeys": []string{"on_time_pct"}})
+	e.expect(t, 200, admin, "GET", "/scorecards/delivery/entry?period=2026-M09", nil, &g)
+	if got := ownerIDs(closeRow(t, g, "on_time", "prod-1").Owners); len(got) != 1 || got[0] != contrib {
+		t.Errorf("prod-1 owners after the default moved = %v, want the subject override %s", got, contrib)
+	}
+	if got := ownerIDs(closeRow(t, g, "on_time", "prod-2").Owners); len(got) != 1 || got[0] != viewer {
+		t.Errorf("prod-2 owners = %v, want the new default %s", got, viewer)
+	}
+}

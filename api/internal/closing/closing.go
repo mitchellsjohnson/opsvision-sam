@@ -202,22 +202,18 @@ func Apply(c domain.CloseConfig, b Bulk) (domain.CloseConfig, int) {
 		subjects := slices.Clone(b.Subjects[k])
 		slices.Sort(subjects)
 		for _, s := range slices.Compact(subjects) {
-			want := b.Owner
-			if want == mc.Owner {
-				want = ""
-			}
-			if mc.BySubject[s] == want {
+			if mc.BySubject[s] == b.Owner {
 				continue
 			}
 			changed++
-			if want == "" {
+			if b.Owner == "" {
 				delete(mc.BySubject, s)
 				continue
 			}
 			if mc.BySubject == nil {
 				mc.BySubject = map[string]string{}
 			}
-			mc.BySubject[s] = want
+			mc.BySubject[s] = b.Owner
 		}
 		out.Metrics[k] = mc
 	}

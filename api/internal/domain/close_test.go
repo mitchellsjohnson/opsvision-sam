@@ -18,8 +18,9 @@ func TestCloseConfigNormalize(t *testing.T) {
 		},
 	}
 	want := map[string]MetricClose{
+		"same_due":  {Due: eight},
 		"own_due":   {Due: DueRule{Kind: DueBusinessDaysAfterMonthEnd, Days: 3}},
-		"redundant": {Owner: "u1", BySubject: map[string]string{"s2": "u2"}},
+		"redundant": {Owner: "u1", BySubject: map[string]string{"s1": "u1", "s2": "u2"}},
 	}
 	got := in.Normalize()
 	if !reflect.DeepEqual(got.Metrics, want) {
@@ -28,8 +29,8 @@ func TestCloseConfigNormalize(t *testing.T) {
 	if len(in.Metrics["redundant"].BySubject) != 3 {
 		t.Error("Normalize changed its input")
 	}
-	if n := got.OverrideCount(); n != 1 {
-		t.Errorf("OverrideCount = %d, want 1", n)
+	if n := got.OverrideCount(); n != 2 {
+		t.Errorf("OverrideCount = %d, want 2", n)
 	}
 }
 
