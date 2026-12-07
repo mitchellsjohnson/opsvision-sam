@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { ApiError } from '../../../api/errors'
 import {
+  applyFailureMessage,
   applyLabel,
   canApply,
   importReducer,
@@ -179,5 +181,21 @@ describe('applyLabel', () => {
   it('names the count and the month', () => {
     expect(applyLabel(4, 'Jul 2026')).toBe('Apply 4 changes to Jul 2026')
     expect(applyLabel(1, 'Jul 2026')).toBe('Apply 1 change to Jul 2026')
+  })
+})
+
+describe('applyFailureMessage', () => {
+  const MAYBE = 'The import may not have been applied. Preview the file again to check.'
+
+  it('says nothing was applied when the server refused the apply', () => {
+    const forbidden = new ApiError({ status: 403, code: 'forbidden', message: 'You cannot enter data for Unit A.' })
+    expect(applyFailureMessage(forbidden)).toBe('Nothing was applied. You cannot enter data for Unit A.')
+  })
+
+  it('does not claim nothing was applied when the write may have committed', () => {
+    expect(applyFailureMessage(new ApiError({ status: 500, code: 'error', message: 'Internal Server Error' }))).toBe(MAYBE)
+    expect(applyFailureMessage(new ApiError({ status: 502, code: 'invalid', message: 'Bad gateway' }))).toBe(MAYBE)
+    expect(applyFailureMessage(new TypeError('Failed to fetch'))).toBe(MAYBE)
+    expect(applyFailureMessage(new ApiError({ status: 409, code: 'conflict', message: 'Conflict' }))).toBe(MAYBE)
   })
 })

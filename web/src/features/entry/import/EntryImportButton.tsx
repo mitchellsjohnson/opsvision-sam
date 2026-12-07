@@ -14,6 +14,7 @@ import { FieldMessages, FormError, primaryButton, secondaryButton } from '../../
 import { putWorkbook } from '../../admin/importModel'
 import { MAX_UPLOAD_BYTES } from '../../import/recordsModel'
 import {
+  applyFailureMessage,
   applyLabel,
   canApply,
   importReducer,
@@ -173,7 +174,7 @@ function ImportFlow({
           message: 'This file was already applied. Choose it again to see whether anything is left to change.',
         })
       } else {
-        send({ type: 'applyFailed', message: `Nothing was applied. ${messageOf(err)}` })
+        send({ type: 'applyFailed', message: applyFailureMessage(err) })
       }
     }
   }

@@ -1,3 +1,4 @@
+import { ApiError } from '../../../api/errors'
 import type { components } from '../../../api/schema'
 import { plainNumber } from '../../scorecard/viewHelpers'
 
@@ -89,6 +90,17 @@ export function importReducer(s: ImportState, e: ImportEvent): ImportState {
 
 export function canApply(s: ImportState, unsavedCount: number): boolean {
   return s.step === 'preview' && s.preview.counts.changes > 0 && unsavedCount === 0
+}
+
+const REFUSED_BEFORE_WRITING = new Set(['invalid', 'unauthorized', 'forbidden', 'not_found', 'too_large'])
+
+// A 5xx, a dropped connection or a store conflict (409 conflict, which can follow a partly written apply) can come after
+// the server wrote data, so only a refusal proves nothing changed.
+export function applyFailureMessage(err: unknown): string {
+  if (err instanceof ApiError && err.status < 500 && REFUSED_BEFORE_WRITING.has(err.code)) {
+    return `Nothing was applied. ${err.message}`
+  }
+  return 'The import may not have been applied. Preview the file again to check.'
 }
 
 export function plural(n: number, one: string, many: string): string {
