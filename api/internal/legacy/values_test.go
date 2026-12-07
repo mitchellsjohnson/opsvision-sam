@@ -143,10 +143,15 @@ func TestParseValuesQuotesWorkbookTextWithinTheEchoLimit(t *testing.T) {
 	if size > n*400 {
 		t.Errorf("%d findings that quote the cell are %d bytes together, want at most %d", n, size, n*400)
 	}
+	explained := false
 	for _, f := range vals.Findings {
 		if strings.Contains(f.Message, "xxxx") && !strings.Contains(f.Message, "…") {
 			t.Errorf("finding %q quotes the text without marking the cut", f.Message)
 		}
+		explained = explained || strings.HasSuffix(f.Message, "but the text is not in a known format")
+	}
+	if !explained {
+		t.Errorf("no finding keeps the converter's whole explanation: %+v", vals.Findings)
 	}
 
 	whole := ParseWorkbook(openSheets(t, sheets[:1]), sampleTemplate(), sampleBase(t))

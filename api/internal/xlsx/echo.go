@@ -6,15 +6,17 @@ package xlsx
 const EchoRunes = 40
 
 // Echo is s cut to EchoRunes runes, ending in an ellipsis when it was cut.
-// It reads at most EchoRunes+1 runes of s, so it costs the same for a short
-// string and a huge one.
-func Echo(s string) string {
-	n := 0
+func Echo(s string) string { return Cut(s, EchoRunes) }
+
+// Cut is s cut to n runes, ending in an ellipsis when it was cut. It reads at
+// most n+1 runes of s, so it costs the same for a short string and a huge one.
+func Cut(s string, n int) string {
+	seen := 0
 	for i := range s {
-		if n == EchoRunes {
+		if seen == n {
 			return s[:i] + "…"
 		}
-		n++
+		seen++
 	}
 	return s
 }

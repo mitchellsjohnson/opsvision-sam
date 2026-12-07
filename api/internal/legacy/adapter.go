@@ -132,6 +132,17 @@ func (p *parser) file(s string) string {
 	return s
 }
 
+// explainRunes bounds a converter's explanation. It is longer than an echo
+// because it says what was wrong, but it can quote part of the cell.
+const explainRunes = 200
+
+func (p *parser) explain(err error) string {
+	if p.echo {
+		return xlsx.Cut(err.Error(), explainRunes)
+	}
+	return err.Error()
+}
+
 func (p *parser) find(severity, sheet, cell, format string, a ...any) {
 	sheet = p.file(sheet)
 	msg := fmt.Sprintf(format, a...)
@@ -429,7 +440,7 @@ func (p *parser) importCell(sheet string, rm RowMap, cp colPeriod, cref string, 
 	}
 	out, err := p.convert(rm, parsed, cp.p)
 	if err != nil {
-		p.find(changeset.SeverityWarn, sheet, cref, "cannot import %q with converter %s: %v", p.file(strings.TrimSpace(cell.Text)), rm.Convert, p.file(err.Error()))
+		p.find(changeset.SeverityWarn, sheet, cref, "cannot import %q with converter %s: %v", p.file(strings.TrimSpace(cell.Text)), rm.Convert, p.explain(err))
 		return importedCell{}, false
 	}
 
@@ -492,7 +503,7 @@ func (p *parser) ytdCell(sh *xlsx.Sheet, sm SheetMap, rm RowMap, r int, last row
 	through := period.Period{Grain: period.Month, FY: last.fy, Index: last.month}
 	out, err := p.convert(rm, parsed, through)
 	if err != nil {
-		p.find(changeset.SeverityWarn, sh.Name, yref, "cannot read the YTD value %q with converter %s: %v", p.file(strings.TrimSpace(cell.Text)), rm.Convert, p.file(err.Error()))
+		p.find(changeset.SeverityWarn, sh.Name, yref, "cannot read the YTD value %q with converter %s: %v", p.file(strings.TrimSpace(cell.Text)), rm.Convert, p.explain(err))
 		return
 	}
 	if out.reported == nil { // a derived value, such as a ratio's percent, is not compared
