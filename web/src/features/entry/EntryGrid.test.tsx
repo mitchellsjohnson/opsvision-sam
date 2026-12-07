@@ -5,7 +5,8 @@ import { Link, useLocation } from 'react-router'
 import { axe } from 'vitest-axe'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { components } from '../../api/schema'
-import { API, server } from '../../test/server'
+import { lockHandlers, periodLock, periodLockedResponse } from '../../test/lockFixtures'
+import { API, server, state } from '../../test/server'
 import { renderApp } from '../../test/utils'
 import { viewHandlers } from '../../test/viewFixtures'
 import { EntryGrid, PREVIEW_DEBOUNCE_MS } from './EntryGrid'
@@ -783,6 +784,30 @@ describe('save failures', () => {
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Saved 1 value.'))
     expect(h.saves).toHaveLength(2)
     expect(screen.queryByText(/Nothing was saved/)).toBeNull()
+  })
+})
+
+describe('a month locked while editing', () => {
+  it('says nothing was saved, offers no Retry, and turns the rows read-only', async () => {
+    state.role = 'contributor'
+    const fake = lockHandlers()
+    server.use(...fake.handlers)
+    const { h, user } = setup()
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    h.failNextSave = () => {
+      fake.locks.push(periodLock(PERIOD))
+      for (const r of h.rows) r.canEdit = false
+      return periodLockedResponse([PERIOD])
+    }
+    await user.click(saveButton())
+    expect((await screen.findByText(/was locked while you were editing/)).textContent).toBe(
+      'Oct 2026 was locked while you were editing. Nothing was saved.',
+    )
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    await waitFor(() => expect(value('Total items', 'Unit A').getAttribute('aria-readonly')).toBe('true'))
+    expect(h.saves).toHaveLength(1)
   })
 })
 

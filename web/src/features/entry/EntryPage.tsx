@@ -2,6 +2,7 @@ import { useSearchParams } from 'react-router'
 import { useScorecards } from '../../api/queries'
 import { endMonth, parsePeriod, periodLabel } from '../../lib/period'
 import { usePeriodState } from '../../shell/usePeriodState'
+import { PeriodLockControl, PeriodLockNotice } from '../locks/PeriodLock'
 import { EntryGrid } from './EntryGrid'
 
 /** The URL parameter that remembers which scorecard is being entered. */
@@ -45,7 +46,7 @@ export function EntryPage() {
                   return next
                 })
               }
-              className="w-64 rounded-md border border-ink/30 bg-white px-2 py-1 text-sm"
+              className="w-64 max-w-full rounded-md border border-ink/30 bg-white px-2 py-1 text-sm"
             >
               {list.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -58,6 +59,10 @@ export function EntryPage() {
             Entering <strong className="font-semibold text-ink">{label}</strong>. Type a value, paste from a
             spreadsheet, or use the arrow keys and Enter to move between rows.
           </p>
+          <div className="mt-2 flex flex-wrap items-start gap-2 empty:hidden">
+            <PeriodLockNotice scorecardId={chosen.id} period={month} periodLabel={label} where="entry" />
+            <PeriodLockControl scorecardId={chosen.id} period={month} periodLabel={label} />
+          </div>
           <div className="mt-2">
             <EntryGrid
               key={`${chosen.id}|${month}`}

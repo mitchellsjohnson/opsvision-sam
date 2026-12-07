@@ -1,9 +1,11 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useLocation } from 'react-router'
 import { describe, expect, it } from 'vitest'
-import { API, server } from '../../test/server'
+import { axe } from 'vitest-axe'
+import { lockHandlers, periodLock } from '../../test/lockFixtures'
+import { API, server, state } from '../../test/server'
 import { renderApp } from '../../test/utils'
 import { viewHandlers } from '../../test/viewFixtures'
 import { PeriodPicker } from '../../shell/PeriodPicker'
@@ -14,7 +16,7 @@ function Search() {
   return <output data-testid="search">{search}</output>
 }
 
-function entryRows(period: string, subjectName: string) {
+function entryRows(period: string, subjectName: string, canEdit = true) {
   return [
     {
       measureKey: 'closed',
@@ -26,12 +28,16 @@ function entryRows(period: string, subjectName: string) {
       value: 40,
       naReason: '',
       revision: 1,
-      canEdit: true,
+      canEdit,
     },
   ]
 }
 
-function setup(route: string, scorecards = [{ id: 'sc-main', name: 'Main scorecard' }]) {
+function setup(
+  route: string,
+  scorecards = [{ id: 'sc-main', name: 'Main scorecard' }],
+  { canEdit = true }: { canEdit?: boolean } = {},
+) {
   const requested: string[] = []
   server.use(
     ...viewHandlers(),
@@ -41,11 +47,11 @@ function setup(route: string, scorecards = [{ id: 'sc-main', name: 'Main scoreca
       requested.push(`${params.sc}:${period}`)
       return HttpResponse.json({
         period,
-        rows: entryRows(period, params.sc === 'sc-two' ? 'Unit Z' : 'Unit A'),
+        rows: entryRows(period, params.sc === 'sc-two' ? 'Unit Z' : 'Unit A', canEdit),
       })
     }),
   )
-  renderApp(
+  const view = renderApp(
     <>
       <PeriodPicker monthOnly />
       <EntryPage />
@@ -53,7 +59,7 @@ function setup(route: string, scorecards = [{ id: 'sc-main', name: 'Main scoreca
     </>,
     { route },
   )
-  return { requested, user: userEvent.setup() }
+  return { requested, user: userEvent.setup(), ...view }
 }
 
 describe('EntryPage', () => {
@@ -89,5 +95,69 @@ describe('EntryPage', () => {
   it('says so when there are no scorecards', async () => {
     setup('/entry?period=2026-M10', [])
     expect(await screen.findByText(/no scorecards to enter data for/i)).toBeTruthy()
+  })
+})
+
+describe('EntryPage with a locked month', () => {
+  const ROUTE = '/entry?period=2026-M10'
+  const valueInput = () => screen.getByRole('textbox', { name: 'Value, Closed items, Unit A' })
+
+  it('a contributor sees why the month is read-only, and cannot import', async () => {
+    state.role = 'contributor'
+    server.use(...lockHandlers([periodLock('2026-M10', { reason: 'Board pack sent' })]).handlers)
+    // The server derives the rows' editability from the lock.
+    const { container } = setup(ROUTE, undefined, { canEdit: false })
+    await screen.findByRole('table', { name: 'Main scorecard, Oct 2026' })
+    expect((await screen.findByText(/is locked/)).textContent).toBe(
+      'Oct 2026 is locked. Only an admin can change its values. Reason: Board pack sent',
+    )
+    expect(valueInput().getAttribute('aria-readonly')).toBe('true')
+    expect(screen.queryByRole('button', { name: /Import from Excel/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /lock month/i })).toBeNull()
+    expect(screen.queryByText('You can view these values but not change them.')).toBeNull()
+    expect((await axe(container)).violations).toEqual([])
+  })
+
+  it('an admin can still edit, is told changes are revisions, and can unlock', async () => {
+    const fake = lockHandlers([periodLock('2026-M10')])
+    server.use(...fake.handlers)
+    const { container, user } = setup(ROUTE)
+    await screen.findByRole('table', { name: 'Main scorecard, Oct 2026' })
+    expect((await screen.findByText(/is locked/)).textContent).toBe(
+      'Oct 2026 is locked. Changes you save are recorded as revisions.',
+    )
+    expect(valueInput().getAttribute('aria-readonly')).toBeNull()
+    expect((await axe(container)).violations).toEqual([])
+
+    await user.click(screen.getByRole('button', { name: 'Unlock month' }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Unlock Oct 2026?' })
+    expect((await axe(document.body)).violations).toEqual([])
+    await user.click(within(dialog).getByRole('button', { name: 'Unlock month' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(fake.requests).toEqual([{ method: 'DELETE', period: '2026-M10' }])
+    expect(await screen.findByRole('button', { name: 'Lock month' })).toBeTruthy()
+    expect(screen.queryByText(/is locked/)).toBeNull()
+  })
+
+  it('an admin locks the month with a reason', async () => {
+    const fake = lockHandlers()
+    server.use(...fake.handlers)
+    const { user } = setup(ROUTE)
+    await user.click(await screen.findByRole('button', { name: 'Lock month' }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Lock Oct 2026?' })
+    await user.type(within(dialog).getByRole('textbox', { name: 'Reason (optional)' }), 'Board pack sent')
+    await user.click(within(dialog).getByRole('button', { name: 'Lock month' }))
+    expect((await screen.findByText(/is locked/)).textContent).toBe(
+      'Oct 2026 is locked. Changes you save are recorded as revisions. Reason: Board pack sent',
+    )
+    expect(fake.requests).toEqual([{ method: 'PUT', period: '2026-M10', body: { reason: 'Board pack sent' } }])
+  })
+
+  it('an open month shows no lock notice', async () => {
+    setup(ROUTE)
+    // The Lock month button shows once the locks have loaded.
+    await screen.findByRole('button', { name: 'Lock month' })
+    expect(screen.queryByText(/is locked/)).toBeNull()
+    expect(valueInput().getAttribute('aria-readonly')).toBeNull()
   })
 })

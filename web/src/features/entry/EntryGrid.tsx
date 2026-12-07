@@ -14,8 +14,8 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { useBlocker } from 'react-router'
-import { ApiError } from '../../api/errors'
-import { useEntry, useMe, usePreview, useSaveData, useView } from '../../api/queries'
+import { ApiError, isPeriodLocked } from '../../api/errors'
+import { useEntry, useMe, usePeriodLock, usePreview, useSaveData, useView } from '../../api/queries'
 import type { components } from '../../api/schema'
 import { StatusBadge } from '../../ui/StatusBadge'
 import { plainNumber } from '../scorecard/viewHelpers'
@@ -172,6 +172,7 @@ function GridBody({
   const view = useView(scorecardId, { periods: [period] })
   const save = useSaveData(scorecardId)
   const preview = usePreview(scorecardId)
+  const lock = usePeriodLock(scorecardId, period)
 
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [bases, setBases] = useState<Record<string, Base>>({})
@@ -490,9 +491,11 @@ function GridBody({
           const conflicting = error instanceof ApiError ? conflictsOf(error) : null
           if (conflicting) setConflicts((prev) => ({ ...prev, ...conflicting }))
           setBanner({
-            message: conflicting
-              ? 'Nothing was changed. This value was changed by someone else; choose Use theirs or Keep mine.'
-              : `Nothing was changed. ${error instanceof Error ? error.message : 'Something went wrong.'}`,
+            message: isPeriodLocked(error)
+              ? `${periodLabel} was locked while you were editing. Nothing was changed.`
+              : conflicting
+                ? 'Nothing was changed. This value was changed by someone else; choose Use theirs or Keep mine.'
+                : `Nothing was changed. ${error instanceof Error ? error.message : 'Something went wrong.'}`,
             retry: false,
           })
         },
@@ -552,7 +555,9 @@ function GridBody({
         },
         onError: (error) => {
           const conflicting = error instanceof ApiError ? conflictsOf(error) : null
-          if (conflicting) {
+          if (isPeriodLocked(error)) {
+            setBanner({ message: `${periodLabel} was locked while you were editing. Nothing was saved.`, retry: false })
+          } else if (conflicting) {
             setConflicts(conflicting)
             const n = Object.keys(conflicting).length
             setBanner({
@@ -625,7 +630,7 @@ function GridBody({
         {blockedReason !== '' && (writes.length > 0 || issues.length > 0 || conflictCount > 0) && (
           <p className="text-sm text-ink/80">{blockedReason}</p>
         )}
-        {!canEditAny && (
+        {!canEditAny && !lock && (
           <p className="text-sm text-ink/80">
             <Lock aria-hidden="true" size={14} className="mr-1 inline" />
             You can view these values but not change them.
