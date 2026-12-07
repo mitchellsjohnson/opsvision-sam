@@ -24,7 +24,7 @@ export function ImportPreview({
   return (
     <div className="space-y-4">
       {previewSections(preview, periodLabel, labelOf).map((s) => {
-        const Icon = s.key === 'changes' && s.lines.length === 0 && s.empty ? Info : ICON[s.key]
+        const Icon = s.empty ? Info : ICON[s.key]
         const headingId = `${uid}-${s.key}`
         return (
           <section key={s.key} aria-labelledby={headingId} className="rounded-md border border-ink/20 p-3">

@@ -346,13 +346,9 @@ func (s *Server) readOffer(ctx context.Context, p auth.Principal, scorecardID st
 	}
 	for _, c := range vals.Cells {
 		dp := c.Write.Point
-		r := entryimport.NA(dp.NAReason)
-		if dp.Value != nil {
-			r = entryimport.Number(*dp.Value)
-		}
 		o.Cells = append(o.Cells, entryimport.Cell{
 			Key:     entryimport.Key{Measure: dp.MeasureKey, Subject: dp.SubjectID, Period: dp.Period},
-			Reading: r,
+			Reading: entryimport.ReadingOf(dp),
 			Origin:  c.Sheet + "!" + c.Ref,
 		})
 	}
