@@ -184,6 +184,9 @@ describe('whyName', () => {
     expect(whyName({ ...base, compact: true, summary: { state: 'missing', canEdit: false } })).toBe(
       'Why is Uptime 99.06% in Oct 2026? Exec summary needed',
     )
+  })
+
+  it('keeps the usual names on compact cells that show Why or Summary', () => {
     expect(whyName({ ...base, compact: true, summary: { state: 'missing', canEdit: false, neededFor: 'Jun 2026' } })).toBe(
       'Why is Uptime 99.06% in Oct 2026? No exec summary yet',
     )
