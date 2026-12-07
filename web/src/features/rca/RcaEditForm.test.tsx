@@ -233,8 +233,9 @@ describe('RcaEditForm: races, deletes and drafts (Review Focus 2, 3)', () => {
 
   it('keeps focus on Save through a 409, holding it with aria-disabled while the save runs', async () => {
     let release = () => {}
+    const released = new Promise<void>((r) => (release = r))
     capturePut(async () => {
-      await new Promise<void>((r) => (release = r))
+      await released
       return HttpResponse.json(
         { error: { code: 'conflict', message: 'Someone else changed this exec summary while you were editing.' }, current: uptimeSummary },
         { status: 409 },
