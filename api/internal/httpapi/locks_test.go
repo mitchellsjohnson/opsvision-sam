@@ -1,9 +1,13 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 
 	"opsvision/internal/domain"
@@ -261,4 +265,45 @@ func TestPeriodLockedBetweenCheckAndWrite(t *testing.T) {
 		e.expect(t, 200, e.tokens["t1-admin"], "POST", batchPath, batchBody(wr("on_time", "prod-1", "2026-M10", 5, 0)), nil)
 		e.wantStored(t, "on_time", "prod-1", "2026-M10", 5, domain.SourceGrid)
 	})
+}
+
+// failingRevise fails every period.revise audit append.
+type failingRevise struct{ store.Store }
+
+func (f failingRevise) AppendAudit(ctx context.Context, tenantID string, e domain.AuditEntry) error {
+	if e.Action == "period.revise" {
+		return errors.New("injected audit failure")
+	}
+	return f.Store.AppendAudit(ctx, tenantID, e)
+}
+
+func TestFailedRevisionAuditKeepsTheRevisionInTheLog(t *testing.T) {
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	e := newTestEnvWith(t, func(st store.Store) store.Store { return failingRevise{st} })
+	seedEntry(t, e)
+	lockMonth(t, e, "ops", "2026-M10")
+	e.expectError(t, 500, "internal", e.tokens["t1-admin"], "POST", batchPath, batchBody(wr("on_time", "prod-1", "2026-M10", 5, 0)))
+
+	e.wantStored(t, "on_time", "prod-1", "2026-M10", 5, domain.SourceGrid)
+	if n := len(auditPayloads(t, e, "data.batch")); n != 1 {
+		t.Errorf("data.batch audits = %d, want 1: the write and its channel audit come before the revision audit", n)
+	}
+	if n := len(auditPayloads(t, e, "period.revise")); n != 0 {
+		t.Errorf("period.revise audits = %d, want 0", n)
+	}
+	var line string
+	for l := range strings.Lines(logs.String()) {
+		if strings.Contains(l, "period.revise audit failed") {
+			line = l
+		}
+	}
+	for _, want := range []string{"scorecard=ops", "2026-M10", "on_time/prod-1/2026-M10"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("log line %q does not name %s", line, want)
+		}
+	}
 }

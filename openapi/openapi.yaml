@@ -1883,6 +1883,7 @@ paths:
       operationId: putOverride
       tags: [Data]
       summary: Create or replace an override on a metric cell
+      description: An override on a locked month is also recorded as a `period.revise` audit entry.
       requestBody:
         required: true
         content:
@@ -1902,7 +1903,10 @@ paths:
       operationId: deleteOverride
       tags: [Data]
       summary: Remove an override from a metric cell
-      description: The cell is identified by query parameters; DELETE has no body.
+      description: |
+        The cell is identified by query parameters; DELETE has no body.
+        Removing an override on a locked month is also recorded as a
+        `period.revise` audit entry.
       parameters:
         - name: metricKey
           in: query

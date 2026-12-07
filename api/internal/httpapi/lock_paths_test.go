@@ -408,6 +408,31 @@ var lockCases = []struct {
 		if len(ovs) != 1 || ovs[0].Period.String() != "2026-M10" || ovs[0].Status != "R" {
 			t.Errorf("overrides = %+v, want the admin's override on the locked month", ovs)
 		}
+		r := wantOneRevision(t, e, "ops", "override.put", "2026-M10")
+		if !slices.Equal(r.Keys, []string{"on_time_pct/prod-1/2026-M10"}) {
+			t.Errorf("revision keys = %v, want the override's cell", r.Keys)
+		}
+	}},
+
+	{"override/admin delete on a locked month", func(t *testing.T) {
+		e := newTestEnv(t)
+		seedEntry(t, e)
+		admin := e.tokens["t1-admin"]
+		body := map[string]any{"metricKey": "on_time_pct", "subjectId": "prod-1", "period": "2026-M10", "status": "R"}
+		e.expect(t, 200, admin, "PUT", "/scorecards/ops/overrides", body, nil)
+		lockMonth(t, e, "ops", "2026-M10")
+		e.expect(t, 204, admin, "DELETE", "/scorecards/ops/overrides?metricKey=on_time_pct&subjectId=prod-1&period=2026-M10", nil, nil)
+		_, ovs, err := e.store.ListData(context.Background(), "t1", "ops", []int{2026})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ovs) != 0 {
+			t.Errorf("overrides = %+v, want the override removed", ovs)
+		}
+		r := wantOneRevision(t, e, "ops", "override.delete", "2026-M10")
+		if !slices.Equal(r.Keys, []string{"on_time_pct/prod-1/2026-M10"}) {
+			t.Errorf("revision keys = %v, want the override's cell", r.Keys)
+		}
 	}},
 }
 
@@ -503,7 +528,7 @@ var lockCoverage = map[string]lockDecision{
 	"previewRecordsImport": {lockCase: "records import/admin/preview and apply per scorecard"},
 	"publishVersion":       {lockCase: "methodology publish/admin"},
 	"putOverride":          {lockCase: "override/admin on a locked month"},
-	"deleteOverride":       {reason: "admin only, and overrides stay allowed on locked months"},
+	"deleteOverride":       {lockCase: "override/admin delete on a locked month"},
 
 	"lockPeriod":                  {reason: "writes the lock itself"},
 	"unlockPeriod":                {reason: "writes the lock itself"},

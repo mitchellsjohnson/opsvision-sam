@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"unicode/utf8"
 
@@ -127,8 +128,10 @@ func (s *Server) UnlockPeriod(ctx context.Context, req UnlockPeriodRequestObject
 }
 
 const (
-	revisionDataBatch   = "data.batch"
-	revisionImportApply = "import.apply"
+	revisionDataBatch      = "data.batch"
+	revisionImportApply    = "import.apply"
+	revisionOverridePut    = "override.put"
+	revisionOverrideDelete = "override.delete"
 )
 
 const maxRevisionKeys = 500
@@ -147,7 +150,14 @@ func (s *Server) auditRevision(ctx context.Context, p auth.Principal, scorecardI
 		Periods  []string `json:"periods"`
 		Keys     []string `json:"keys"`
 	}{via, importID, periods, keys[:min(len(keys), maxRevisionKeys)]}
-	return s.audit(ctx, p, p.Tenant.ID, "period.revise", "scorecard", scorecardID, nil, after)
+	if err := s.audit(ctx, p, p.Tenant.ID, "period.revise", "scorecard", scorecardID, nil, after); err != nil {
+		// The revision is already saved; the log is what records it now.
+		slog.Error("httpapi: period.revise audit failed after the revision was saved",
+			"tenant", p.Tenant.ID, "scorecard", scorecardID, "actor", p.UserID, "via", via, "importId", importID,
+			"months", periods, "keys", keys, "err", err)
+		return err
+	}
+	return nil
 }
 
 // lockGuards make a non-admin's data writes fail at commit when a month they

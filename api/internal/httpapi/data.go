@@ -944,11 +944,18 @@ func (s *Server) PutOverride(ctx context.Context, req PutOverrideRequestObject) 
 		By:        p.UserID,
 		At:        s.now(),
 	}
+	locks, err := periodlock.Load(ctx, s.store, p.Tenant.ID, sc.ID)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.store.PutOverride(ctx, p.Tenant.ID, sc.ID, o); err != nil {
 		return nil, err
 	}
 	out := apiOverride(o)
 	if err := s.audit(ctx, p, p.Tenant.ID, "override.put", "override", overrideTarget(o), nil, out); err != nil {
+		return nil, err
+	}
+	if err := s.auditRevision(ctx, p, sc.ID, revisionOverridePut, "", locks.Months(per), []string{overrideTarget(o)}); err != nil {
 		return nil, err
 	}
 	return PutOverride200JSONResponse(out), nil
@@ -974,6 +981,10 @@ func (s *Server) DeleteOverride(ctx context.Context, req DeleteOverrideRequestOb
 	if err := pr.err(); err != nil {
 		return nil, err
 	}
+	locks, err := periodlock.Load(ctx, s.store, p.Tenant.ID, sc.ID)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.store.DeleteOverride(ctx, p.Tenant.ID, sc.ID, req.Params.MetricKey, req.Params.SubjectId, per); err != nil {
 		return nil, err // ErrNotFound is a 404
 	}
@@ -984,6 +995,9 @@ func (s *Server) DeleteOverride(ctx context.Context, req DeleteOverrideRequestOb
 		Period    string `json:"period"`
 	}{target.MetricKey, target.SubjectID, per.String()}
 	if err := s.audit(ctx, p, p.Tenant.ID, "override.delete", "override", overrideTarget(target), before, nil); err != nil {
+		return nil, err
+	}
+	if err := s.auditRevision(ctx, p, sc.ID, revisionOverrideDelete, "", locks.Months(per), []string{overrideTarget(target)}); err != nil {
 		return nil, err
 	}
 	return DeleteOverride204Response{}, nil

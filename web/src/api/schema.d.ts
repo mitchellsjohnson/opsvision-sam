@@ -1248,12 +1248,17 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Create or replace an override on a metric cell */
+        /**
+         * Create or replace an override on a metric cell
+         * @description An override on a locked month is also recorded as a `period.revise` audit entry.
+         */
         put: operations["putOverride"];
         post?: never;
         /**
          * Remove an override from a metric cell
          * @description The cell is identified by query parameters; DELETE has no body.
+         *     Removing an override on a locked month is also recorded as a
+         *     `period.revise` audit entry.
          */
         delete: operations["deleteOverride"];
         options?: never;
