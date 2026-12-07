@@ -610,7 +610,7 @@ The explainer loads once per request: the engine input and the computed view for
 
 | Response | Limit that applies | Budget (asserted) |
 |---|---|---|
-| Demo Overview view | 1 MB as sent, MCP 512 KB raw, SAM 64 KB cut | gzipped size grows ≤ 2% with `Cell.summary`; raw under 512 KB |
+| Overview view, on a fixed fixture sized like the demo (so demo updates do not move it) | 1 MB as sent, MCP 512 KB raw, SAM 64 KB cut | gzipped size grows ≤ 2% with `Cell.summary`; raw under 512 KB |
 | `getMetricSummary` at the maximum (280 characters, 25 links at the 16 KB cap, 5 evidence keys) | SAM 64 KB cut | raw under 24 KB |
 | `getCellAttribution` first page (5 incidents, 10 records, 3 children, summary excerpt) and each further page (up to 50, its incidents or records at most 20 KB) | SAM 64 KB cut | raw under 32 KB per page |
 | `listMetricSummaries`, 200 metrics, default (excerpts, first 3 links) | MCP 512 KB raw | raw under 384 KB (worst case 3 × 2 KB URLs per row) |

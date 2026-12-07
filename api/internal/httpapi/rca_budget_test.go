@@ -101,25 +101,22 @@ func cpuCost(t *testing.T, n int, a, b func() []byte) (costA, costB time.Duratio
 	return costA, costB, outA, outB
 }
 
-// TestBudgetOverview: summary state grows the demo Overview's gzipped body by
-// at most 2% and its raw body by at most 1%, keeps it under 1 MB as sent,
-// and costs at most half again the CPU time of the view without it. The view
-// without summary state is already over 512 KB raw (every subject, 18
-// columns and year to date), so that limit is the view's, not this state's.
+// TestBudgetOverview: summary state grows an Overview sized like the
+// demo's (newBudgetFixture) by at most 2% gzipped and 1% raw, keeps it under
+// 1 MB as sent, and costs at most half again the CPU time of the view
+// without it. The view without summary state is already over 512 KB raw
+// (every subject, 18 columns and year to date), so that limit is the
+// view's, not this state's. The fixture, not the demo, is measured, so a
+// change to the demo seed cannot move the ratio.
 func TestBudgetOverview(t *testing.T) {
-	e := newDemoEnv(t)
-	tenant, _ := e.store.GetTenant(context.Background(), demo.TenantID)
-	m, err := e.store.GetMembership(context.Background(), demo.TenantID, "dev|admin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := withMember(tenant, m)
+	e, ctx := newBudgetFixture(t)
 	var params GetScorecardViewParams
 	months := []string{"2025-M11", "2025-M12", "2026-M01", "2026-M02", "2026-M03", "2026-M04", "2026-M05", "2026-M06",
 		"2026-M07", "2026-M08", "2026-M09", "2026-M10", "2025-Q4", "2026-Q1", "2026-Q2", "2026-Q3", "2025-H2", "2026-H1"}
 	ytd := []string{"2026-M10"}
 	params.Periods, params.Ytd = &months, &ytd
-	req := GetScorecardViewRequestObject{Sc: demo.ScorecardID, Params: params}
+	req := GetScorecardViewRequestObject{Sc: fixtureScorecard, Params: params}
+	var last ScorecardView
 	view := func(summaries bool) func() []byte {
 		return func() []byte {
 			v, err := e.api.scorecardView(ctx, req, summaries)
@@ -130,6 +127,7 @@ func TestBudgetOverview(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			last = v
 			return b
 		}
 	}
@@ -139,9 +137,22 @@ func TestBudgetOverview(t *testing.T) {
 	if !bytes.Contains(annotated, []byte(`"summary"`)) || bytes.Contains(plain, []byte(`"summary"`)) {
 		t.Fatal("the annotated view should carry summary state and the plain one none")
 	}
+	cells, states := 0, map[SummaryState]int{}
+	for _, r := range last.Rows {
+		for _, c := range r.Cells {
+			cells++
+			if c.Summary != nil {
+				states[c.Summary.State]++
+			}
+		}
+	}
 	gzPlain, gzAnnotated := gzipped(t, plain), gzipped(t, annotated)
-	t.Logf("Overview: raw %d → %d bytes, gzipped %d → %d (%.2f%%), CPU over 9 runs %v → %v (%.2f×)", len(plain), len(annotated), gzPlain, gzAnnotated,
+	t.Logf("Overview: %d rows, %d cells, summary on %d missing, %d written, %d stale; raw %d → %d bytes, gzipped %d → %d (%.2f%%), CPU over 9 runs %v → %v (%.2f×)",
+		len(last.Rows), cells, states[SummaryStateMissing], states[SummaryStateWritten], states[SummaryStateStale], len(plain), len(annotated), gzPlain, gzAnnotated,
 		100*float64(gzAnnotated-gzPlain)/float64(gzPlain), without, with, float64(with)/float64(without))
+	if states[SummaryStateMissing] == 0 || states[SummaryStateWritten] == 0 || states[SummaryStateStale] == 0 {
+		t.Fatalf("the fixture should show missing, written and stale summaries, shows %v", states)
+	}
 	if float64(gzAnnotated) > 1.02*float64(gzPlain) {
 		t.Errorf("gzipped Overview grows from %d to %d bytes, over 2%%", gzPlain, gzAnnotated)
 	}
