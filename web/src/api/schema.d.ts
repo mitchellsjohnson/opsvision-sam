@@ -488,7 +488,9 @@ export interface paths {
         /**
          * Save the due rules (admin only)
          * @description Sets the scorecard default due rule and replaces every per-metric
-         *     due rule override. Owners are unchanged; use assignCloseOwners.
+         *     due rule override. A metric rule equal to the default is still
+         *     stored, so it stays when the default changes. Owners are unchanged;
+         *     use assignCloseOwners. Unknown or missing fields are a 400.
          */
         put: operations["putCloseConfig"];
         post?: never;
@@ -517,9 +519,11 @@ export interface paths {
          *     `orgUnitId` it sets each metric's default owner. With `orgUnitId` it
          *     sets an owner for the unit, its active descendants, and (unless
          *     `includeItems` is false) their tracked items, on each metric only at
-         *     the subjects the metric is reported at. A missing or null
-         *     `ownerUserId` unassigns: default owners are cleared, and subject
-         *     owners fall back to the metric default.
+         *     the subjects the metric is reported at. A null `ownerUserId`
+         *     unassigns: default owners are cleared, and subject owners fall back
+         *     to the metric default. A subject owner equal to the metric default
+         *     is still stored, so it stays when the default changes. Unknown or
+         *     missing fields are a 400.
          */
         post: operations["assignCloseOwners"];
         delete?: never;
@@ -2748,8 +2752,8 @@ export interface components {
             expectedRevision: number;
         };
         AssignCloseOwnersRequest: {
-            /** @description A member of this tenant. Absent or null unassigns. */
-            ownerUserId?: string | null;
+            /** @description A member of this tenant. Null unassigns. */
+            ownerUserId: string | null;
             categoryIds?: components["schemas"]["Id"][];
             metricKeys?: components["schemas"]["Key"][];
             /** @description The subtree root. Absent sets the metrics' default owners. */

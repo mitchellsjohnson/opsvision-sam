@@ -829,7 +829,9 @@ paths:
       summary: Save the due rules (admin only)
       description: |
         Sets the scorecard default due rule and replaces every per-metric
-        due rule override. Owners are unchanged; use assignCloseOwners.
+        due rule override. A metric rule equal to the default is still
+        stored, so it stays when the default changes. Owners are unchanged;
+        use assignCloseOwners. Unknown or missing fields are a 400.
       requestBody:
         required: true
         content:
@@ -860,9 +862,11 @@ paths:
         `orgUnitId` it sets each metric's default owner. With `orgUnitId` it
         sets an owner for the unit, its active descendants, and (unless
         `includeItems` is false) their tracked items, on each metric only at
-        the subjects the metric is reported at. A missing or null
-        `ownerUserId` unassigns: default owners are cleared, and subject
-        owners fall back to the metric default.
+        the subjects the metric is reported at. A null `ownerUserId`
+        unassigns: default owners are cleared, and subject owners fall back
+        to the metric default. A subject owner equal to the metric default
+        is still stored, so it stays when the default changes. Unknown or
+        missing fields are a 400.
       requestBody:
         required: true
         content:
@@ -4104,17 +4108,20 @@ components:
           minimum: 0
     AssignCloseOwnersRequest:
       type: object
+      required: [ownerUserId]
       properties:
         ownerUserId:
           type: string
           minLength: 1
           nullable: true
-          description: A member of this tenant. Absent or null unassigns.
+          description: A member of this tenant. Null unassigns.
         categoryIds:
           type: array
+          maxItems: 200
           items: { $ref: '#/components/schemas/Id' }
         metricKeys:
           type: array
+          maxItems: 1000
           items: { $ref: '#/components/schemas/Key' }
         orgUnitId:
           allOf: [{ $ref: '#/components/schemas/Id' }]

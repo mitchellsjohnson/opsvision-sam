@@ -218,9 +218,6 @@ func (s *Server) PutCloseConfig(ctx context.Context, req PutCloseConfigRequestOb
 	if body.ExpectedRevision < 0 {
 		pr.add("expectedRevision", "must be 0 or more")
 	}
-	if len(body.MetricDueRules) > 1000 {
-		pr.add("metricDueRules", "at most 1000 metrics")
-	}
 	overrides := map[string]domain.DueRule{}
 	for i, md := range body.MetricDueRules {
 		path := indexPath("metricDueRules", i)

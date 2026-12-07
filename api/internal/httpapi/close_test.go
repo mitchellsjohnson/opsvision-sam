@@ -236,7 +236,7 @@ func TestCloseBulkAssign(t *testing.T) {
 		t.Errorf("re-POST added audit entries: %d -> %d", before, n)
 	}
 
-	res = assign(t, e, map[string]any{"categoryIds": []string{"flow"}, "orgUnitId": "acme"})
+	res = assign(t, e, map[string]any{"ownerUserId": nil, "categoryIds": []string{"flow"}, "orgUnitId": "acme"})
 	for _, m := range res.Config.Metrics {
 		if len(m.SubjectOwners) != 0 || m.Owner == nil || m.Owner.UserId != contrib {
 			t.Errorf("after subtree unassign %s = %+v, want only the default owner", m.MetricKey, m)
@@ -534,5 +534,50 @@ func TestCloseExplicitValuesSurviveDefaultChanges(t *testing.T) {
 	}
 	if got := ownerIDs(closeRow(t, g, "on_time", "prod-2").Owners); len(got) != 1 || got[0] != viewer {
 		t.Errorf("prod-2 owners = %v, want the new default %s", got, viewer)
+	}
+}
+
+func TestCloseStrictBodies(t *testing.T) {
+	e := newTestEnv(t)
+	seedDelivery(t, e)
+	admin := e.tokens["t1-admin"]
+	assign(t, e, map[string]any{"ownerUserId": "u-t1-contributor", "metricKeys": []string{"on_time_pct"}})
+	putDue(t, e, rule(8), []map[string]any{{"metricKey": "reviews_score", "dueRule": rule(10)}}, 1)
+	before := getClose(t, e, admin)
+	audits := len(closeAudits(t, e))
+
+	tooMany := make([]string, 1001)
+	for i := range tooMany {
+		tooMany[i] = "on_time_pct"
+	}
+	for _, c := range []struct {
+		name, method, url string
+		body              map[string]any
+		path, message     string
+	}{
+		{"misspelled owner field", "POST", assignPath, map[string]any{"owner_user_id": "u-t1-viewer", "ownerUserId": nil, "metricKeys": []string{"on_time_pct"}}, "owner_user_id", "unknown field"},
+		{"missing owner", "POST", assignPath, map[string]any{"metricKeys": []string{"on_time_pct"}}, "ownerUserId", "is required"},
+		{"too many metric keys", "POST", assignPath, map[string]any{"ownerUserId": nil, "metricKeys": tooMany}, "metricKeys", "at most 1000 items"},
+		{"null includeItems", "POST", assignPath, map[string]any{"ownerUserId": nil, "metricKeys": []string{"on_time_pct"}, "includeItems": nil}, "includeItems", "must not be null"},
+		{"missing metricDueRules", "PUT", closePath, map[string]any{"dueRule": rule(8), "expectedRevision": 2}, "metricDueRules", "is required"},
+		{"missing expectedRevision", "PUT", closePath, map[string]any{"metricDueRules": []any{}}, "expectedRevision", "is required"},
+		{"unknown nested field", "PUT", closePath, map[string]any{"metricDueRules": []any{map[string]any{"metricKey": "on_time_pct", "dueRule": map[string]any{"kind": "business_days_after_month_end", "days": 3, "weekends": true}}}, "expectedRevision": 2}, "metricDueRules[0].dueRule.weekends", "unknown field"},
+		{"null default rule", "PUT", closePath, map[string]any{"dueRule": nil, "metricDueRules": []any{}, "expectedRevision": 2}, "dueRule", "must not be null"},
+	} {
+		got := e.expectError(t, 400, "invalid", admin, c.method, c.url, c.body)
+		if len(got.Error.Details) != 1 || got.Error.Details[0].Path != c.path || got.Error.Details[0].Message != c.message {
+			t.Errorf("%s: details = %+v, want %s %q", c.name, got.Error.Details, c.path, c.message)
+		}
+	}
+	if after := getClose(t, e, admin); !reflect.DeepEqual(after, before) {
+		t.Errorf("refused bodies changed the config:\n got %+v\nwant %+v", after, before)
+	}
+	if n := len(closeAudits(t, e)); n != audits {
+		t.Errorf("refused bodies left audit entries: %d -> %d", audits, n)
+	}
+
+	res := assign(t, e, map[string]any{"ownerUserId": nil, "metricKeys": []string{"on_time_pct"}})
+	if _, ok := metricClose(res.Config, "on_time_pct"); res.Changed != 1 || ok {
+		t.Errorf("null owner: changed %d, config %+v, want the default owner cleared", res.Changed, res.Config.Metrics)
 	}
 }
