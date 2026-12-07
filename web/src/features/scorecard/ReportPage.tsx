@@ -14,6 +14,7 @@ import {
   useMembers,
   useMetricSummaries,
   useOrgUnits,
+  usePeriodLocks,
   usePublishReport,
   usePutReportSummary,
   useReportDocument,
@@ -26,6 +27,7 @@ import {
   type MetricSummary,
   type MetricSummaryListQuery,
 } from '../../api/queries'
+import { PeriodLockControl, PeriodLockNotice } from '../locks/PeriodLock'
 import { LinkList } from '../rca/LinkList'
 import { RCA_LINKS_SHOWN, safeHref } from '../rca/rcaText'
 import { ApiError } from '../../api/errors'
@@ -683,6 +685,8 @@ export function ReportPage() {
   const isMonth = parsed?.grain === 'month'
   const revision = params.get('revision') === 'live' ? 'live' : ''
   const months = useReportMonths(isMonth ? scorecardId : undefined)
+  const locks = usePeriodLocks(isMonth ? scorecardId : undefined)
+  const lockedMonths = useMemo(() => new Set(locks.data?.locks.map((l) => l.period)), [locks.data])
   const doc = useReportDocument(isMonth && period.ready ? scorecardId : undefined, period.period, revision)
   const summary = useReportSummary(scorecardId, period.period, isAdmin && isMonth && companyScope)
   const members = useMembers({ enabled: isAdmin })
@@ -919,13 +923,20 @@ export function ReportPage() {
       {`Publishing needs ${missing.length} more exec ${missing.length === 1 ? 'summary' : 'summaries'}.`}
     </span>
   )
-  const subtitle = [scorecardName, parsed ? periodLabel(parsed, fy) : period.period, companyScope ? `All of ${companyName}` : scopeName]
+  const monthLabel = parsed ? periodLabel(parsed, fy) : period.period
+  const subtitle = [scorecardName, monthLabel, companyScope ? `All of ${companyName}` : scopeName]
+  const lockProps = { scorecardId, period: period.period, periodLabel: monthLabel }
 
   return (
     <div className="min-w-0">
       <h1 className="text-2xl font-semibold text-accent-deep">Report</h1>
       <p className="mt-1 text-sm text-ink/80">{subtitle.join(' · ')}</p>
-      {isMonth && statusLine && <p className="mt-1 text-sm font-medium">{statusLine}</p>}
+      {isMonth && statusLine && (
+        <p className="mt-1 text-sm font-medium">
+          {statusLine}
+          {!isAdmin && lockedMonths.has(period.period) && ' · Locked'}
+        </p>
+      )}
 
       <div role="toolbar" aria-label="Report controls" className="mt-3 flex flex-wrap items-center gap-2">
         {phone && isAdmin && publishButton}
@@ -970,9 +981,10 @@ export function ReportPage() {
             {!phone && publishButton}
             {!phone && gateLine}
             {isMonth && (
-              <span id={warningId} className="rounded-md border border-amber bg-cream px-2 py-1 text-sm">
-                This month is not locked.
-              </span>
+              <>
+                <PeriodLockNotice {...lockProps} where="report" id={warningId} />
+                <PeriodLockControl {...lockProps} />
+              </>
             )}
             {isMonth && summaryDirty && (
               <span id={unsavedId} className="rounded-md border border-amber bg-cream px-2 py-1 text-sm">
@@ -1168,6 +1180,7 @@ export function ReportPage() {
                 m.status === 'published'
                   ? `Published${m.publishedAt ? ` on ${dateLabel(m.publishedAt)}` : ''}${name ? ` by ${name}` : ''}`
                   : 'Live'
+              const locked = lockedMonths.has(m.period) ? ' · Locked' : ''
               return (
                 <li key={m.period}>
                   <Link
@@ -1183,7 +1196,7 @@ export function ReportPage() {
                   >
                     {p ? periodLabel(p, fy) : m.period}
                   </Link>
-                  {` · ${status}`}
+                  {` · ${status}${locked}`}
                 </li>
               )
             })}

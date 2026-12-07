@@ -76,6 +76,25 @@ describe('queries', () => {
     )
   })
 
+  it('useSaveData reads an open report again, so a revision since publication shows at once', async () => {
+    const { wrapper } = setup()
+    let reads = 0
+    server.use(
+      http.get(`${API}/v1/scorecards/sc/reports/:period`, () => {
+        reads++
+        return HttpResponse.json({ dataRevised: reads > 1 })
+      }),
+      http.post(`${API}/v1/scorecards/sc/data:batch`, () => HttpResponse.json({ saved: [] })),
+    )
+    const { result } = renderHook(
+      () => ({ report: useReportDocument('sc', '2026-M10', ''), save: useSaveData('sc') }),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.report.isSuccess).toBe(true))
+    result.current.save.mutate({ writes: [] })
+    await waitFor(() => expect(result.current.report.data?.dataRevised).toBe(true))
+  })
+
   function setup() {
     const client = newQueryClient()
     const wrapper = ({ children }: { children: ReactNode }) => (
