@@ -23,12 +23,18 @@ func TestEntryImportOpensWorkbooksWithinTheEnterDataLimits(t *testing.T) {
 			}
 		}
 		id := e.upload(t, c, edit(t, wb, cells))
-		e.expectError(t, 400, "invalid", c, "POST", "/scorecards/ops/entry/imports/"+id+"/preview", map[string]string{"period": "2026-M10"})
+		got := e.expectError(t, 400, "invalid", c, "POST", "/scorecards/ops/entry/imports/"+id+"/preview", map[string]string{"period": "2026-M10"})
+		if got.Error.Message != entryWorkbookTooLarge {
+			t.Errorf("message = %q, want the Enter data one", got.Error.Message)
+		}
 	})
 
 	t.Run("a cell with far more text than a value needs", func(t *testing.T) {
 		id := e.upload(t, c, edit(t, wb, map[string]any{"C4": strings.Repeat("x", 20<<10)}))
-		e.expectError(t, 400, "invalid", c, "POST", "/scorecards/ops/entry/imports/"+id+"/preview", map[string]string{"period": "2026-M10"})
+		got := e.expectError(t, 400, "invalid", c, "POST", "/scorecards/ops/entry/imports/"+id+"/preview", map[string]string{"period": "2026-M10"})
+		if got.Error.Message != entryWorkbookTooLarge {
+			t.Errorf("message = %q, want the Enter data one", got.Error.Message)
+		}
 	})
 }
 
@@ -48,7 +54,7 @@ func TestOnlyEnterDataReadsWorkbooksWithTighterLimits(t *testing.T) {
 	if _, err := readWorkbook(context.Background(), objs, "k"); err != nil {
 		t.Errorf("Admin > Import no longer reads 150,000 cells: %v", err)
 	}
-	if _, err := readWorkbookWith(context.Background(), objs, "k", entryImportLimits); err == nil {
+	if _, err := readEntryWorkbook(context.Background(), objs, "k"); err == nil {
 		t.Error("Enter data read 150,000 cells in one sheet")
 	}
 }

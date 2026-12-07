@@ -281,15 +281,11 @@ func readUpload(ctx context.Context, objs objects.Store, key string) ([]byte, er
 // readWorkbook loads and opens an uploaded workbook with the reader's
 // default limits.
 func readWorkbook(ctx context.Context, objs objects.Store, key string) (*xlsx.Workbook, error) {
-	return readWorkbookWith(ctx, objs, key, xlsx.DefaultLimits())
-}
-
-func readWorkbookWith(ctx context.Context, objs objects.Store, key string, lim xlsx.Limits) (*xlsx.Workbook, error) {
 	data, err := readUpload(ctx, objs, key)
 	if err != nil {
 		return nil, err
 	}
-	wb, err := xlsx.OpenWithLimits(bytes.NewReader(data), int64(len(data)), lim)
+	wb, err := xlsx.Open(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, badRequest(err.Error())
 	}

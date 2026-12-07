@@ -47,6 +47,26 @@ var entryImportLimits = xlsx.Limits{
 	MaxCellBytes: 16 << 10,
 }
 
+const entryWorkbookTooLarge = "This file is larger than an import from Enter data takes. Import fewer sheets or rows at a time."
+
+// readEntryWorkbook loads and opens an Enter data upload with
+// entryImportLimits. A file over a limit gets a message a contributor can act
+// on rather than the reader's.
+func readEntryWorkbook(ctx context.Context, objs objects.Store, key string) (*xlsx.Workbook, error) {
+	data, err := readUpload(ctx, objs, key)
+	if err != nil {
+		return nil, err
+	}
+	wb, err := xlsx.OpenWithLimits(bytes.NewReader(data), int64(len(data)), entryImportLimits)
+	switch {
+	case errors.Is(err, xlsx.ErrLimit):
+		return nil, badRequest(entryWorkbookTooLarge)
+	case err != nil:
+		return nil, badRequest(err.Error())
+	}
+	return wb, nil
+}
+
 func entryPlanKey(tenantID, importID string) string {
 	return "t/" + tenantID + "/imports/" + importID + ".entry-plan.json"
 }
@@ -248,7 +268,7 @@ func (s *Server) PreviewEntryImport(ctx context.Context, req PreviewEntryImportR
 	if im.Status == importApplied {
 		return nil, alreadyApplied("this import was already applied")
 	}
-	wb, err := readWorkbookWith(ctx, objs, im.ObjectKey, entryImportLimits)
+	wb, err := readEntryWorkbook(ctx, objs, im.ObjectKey)
 	if err != nil {
 		return nil, err
 	}
