@@ -157,6 +157,17 @@ describe('WhyButton: WCAG 2.5.3 label in name', () => {
       from = at + ignoringPunctuation(label).length
     }
   })
+
+  it('has no axe violations in any combination', async () => {
+    const { container } = render(
+      <div>
+        {cases.map(({ prefix, compact, summary }, i) => (
+          <WhyButton key={i} prefix={prefix} compact={compact} summary={summary} onOpen={() => {}} {...common} />
+        ))}
+      </div>,
+    )
+    expect((await axe(container)).violations).toEqual([])
+  })
 })
 
 describe('WhyButton: compact and hints', () => {

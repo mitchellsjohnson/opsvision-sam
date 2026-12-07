@@ -185,6 +185,13 @@ describe('RcaEditForm: links', () => {
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Link 3 title' }))
   })
 
+  it('brings Add link back, focused, when a link is removed at 25', async () => {
+    const { user } = renderForm({ ...uptimeSummary, links: linksOf(25), linksTotal: 25 })
+    await user.click(await screen.findByRole('button', { name: 'Remove link 25' }))
+    expect(screen.getByText('24 / 25 links')).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add link' }))
+  })
+
   it('removes a link with its 32px button', async () => {
     const { user } = renderForm(uptimeSummary)
     const remove = await screen.findByRole('button', { name: 'Remove link 12' })

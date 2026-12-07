@@ -643,7 +643,7 @@ One component, `WhyButton` (`web/src/features/rca/WhyButton.tsx`). Text 12/16, 5
 
 Unlike the earlier design, the missing tag shows to **everyone** on company-standing surfaces (the summary is required for the whole company and blocks the report); only admins get the call to action. `{subject}` is dropped when the surface names it.
 
-Every word the button shows, except the summary excerpt, is in its accessible name, so voice-control users can say what they see (WCAG 2.5.3). The excerpt is the summary's content, not the control's label, and is read as the description.
+Every word a `WhyButton` shows, except the summary excerpt, is in its accessible name, so voice-control users can say what they see (WCAG 2.5.3). The excerpt is the summary's content, not the control's label, and is read as the description.
 
 Placement:
 
