@@ -237,7 +237,7 @@ func (s *Server) PublishReport(ctx context.Context, req PublishReportRequestObje
 	if res.blocked != nil {
 		return PublishReport409JSONResponse(*res.blocked), nil
 	}
-	locks, err := s.lockedMonths(ctx, p.Tenant.ID, sc.ID)
+	locks, err := periodlock.Load(ctx, s.store, p.Tenant.ID, sc.ID)
 	if err != nil {
 		return nil, err
 	}

@@ -16,6 +16,7 @@ import (
 	"opsvision/internal/importer"
 	"opsvision/internal/objects"
 	"opsvision/internal/period"
+	"opsvision/internal/periodlock"
 	"opsvision/internal/store"
 	"opsvision/internal/xlsx"
 )
@@ -360,7 +361,7 @@ func (s *Server) ApplyImport(ctx context.Context, req ApplyImportRequestObject) 
 
 	// Only admins apply, so a lock never refuses this path; it is recorded
 	// as a revision of the locked months the workbook writes.
-	locks, err := s.lockedMonths(ctx, tenantID, stored.ScorecardID)
+	locks, err := periodlock.Load(ctx, s.store, tenantID, stored.ScorecardID)
 	if err != nil {
 		return nil, err
 	}

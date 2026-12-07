@@ -58,7 +58,7 @@ func (s *Server) loadEntryMonth(ctx context.Context, p auth.Principal, scorecard
 	if err != nil {
 		return nil, err
 	}
-	locks, err := s.lockedMonths(ctx, p.Tenant.ID, scorecardID)
+	locks, err := periodlock.Load(ctx, s.store, p.Tenant.ID, scorecardID)
 	if err != nil {
 		return nil, err
 	}

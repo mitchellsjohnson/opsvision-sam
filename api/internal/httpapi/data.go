@@ -322,7 +322,7 @@ func (s *Server) prepareWrites(ctx context.Context, p auth.Principal, scorecardI
 	if err != nil {
 		return nil, err
 	}
-	locks, err := s.lockedMonths(ctx, p.Tenant.ID, scorecardID)
+	locks, err := periodlock.Load(ctx, s.store, p.Tenant.ID, scorecardID)
 	if err != nil {
 		return nil, err
 	}

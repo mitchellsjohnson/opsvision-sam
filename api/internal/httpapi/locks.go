@@ -32,12 +32,6 @@ func lockAdmin(p auth.Principal) error {
 	return nil
 }
 
-// lockedMonths loads a scorecard's locks for paths that do not build an
-// access (workbook apply, publish).
-func (s *Server) lockedMonths(ctx context.Context, tenantID, scorecardID string) (periodlock.Set, error) {
-	return periodlock.Load(ctx, s.store, tenantID, scorecardID)
-}
-
 // ListPeriodLocks lists a scorecard's locked months. Any member.
 func (s *Server) ListPeriodLocks(ctx context.Context, req ListPeriodLocksRequestObject) (ListPeriodLocksResponseObject, error) {
 	p, err := member(ctx)

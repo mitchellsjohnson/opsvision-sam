@@ -119,7 +119,7 @@ func (s *Server) GetEntryTemplate(ctx context.Context, req GetEntryTemplateReque
 	if err != nil {
 		return nil, err
 	}
-	locks, err := s.lockedMonths(ctx, p.Tenant.ID, sc.ID)
+	locks, err := periodlock.Load(ctx, s.store, p.Tenant.ID, sc.ID)
 	if err != nil {
 		return nil, err
 	}
