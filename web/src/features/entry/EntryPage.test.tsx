@@ -27,6 +27,7 @@ function entryRows(period: string, subjectName: string) {
       naReason: '',
       revision: 1,
       canEdit: true,
+      owners: [],
     },
   ]
 }

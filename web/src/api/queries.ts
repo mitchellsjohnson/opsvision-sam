@@ -65,6 +65,11 @@ export type MetricSummaryDraft = Schemas['MetricSummaryDraft']
 export type MetricSummaryConflict = Schemas['MetricSummaryConflict']
 export type PutMetricSummaryRequest = Schemas['PutMetricSummaryRequest']
 export type PublishBlocked = Schemas['PublishBlocked']
+export type CloseConfig = Schemas['CloseConfig']
+export type DueRule = Schemas['DueRule']
+export type OwnerRef = Schemas['OwnerRef']
+export type PutCloseConfigRequest = Schemas['PutCloseConfigRequest']
+export type AssignCloseOwnersRequest = Schemas['AssignCloseOwnersRequest']
 export type RcaLink = Schemas['RcaLink']
 /** One metric cell whose attribution a card shows. */
 export type RcaCellRef = { metric: string; subject: string; period: string }
@@ -99,6 +104,7 @@ export const keys = {
   itemKinds: ['itemKinds'] as const,
   items: ['items'] as const,
   members: ['members'] as const,
+  closeConfig: (sc: string) => ['closeConfig', sc] as const,
   view: (sc: string, req: ViewRequest) => ['view', sc, req] as const,
   entry: (sc: string, period: string) => ['entry', sc, period] as const,
   versions: (sc: string) => ['versions', sc] as const,
@@ -443,6 +449,48 @@ export function useInviteMember() {
   return useMutation({
     mutationFn: (body: InviteMemberRequest) => unwrap(api.POST('/members', { body })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.members }),
+  })
+}
+
+async function refreshClose(queryClient: ReturnType<typeof useQueryClient>, sc: string, config: CloseConfig) {
+  queryClient.setQueryData(keys.closeConfig(sc), config)
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: keys.closeConfig(sc) }),
+    queryClient.invalidateQueries({ queryKey: ['entry', sc] }),
+    queryClient.invalidateQueries({ queryKey: ['view', sc] }),
+  ])
+}
+
+/** A scorecard's metric owners and due rules; revision 0 when never saved. */
+export function useCloseConfig(sc: string | undefined) {
+  const api = useApi()
+  return useQuery({
+    queryKey: keys.closeConfig(sc ?? ''),
+    enabled: sc !== undefined,
+    queryFn: () =>
+      unwrap(api.GET('/scorecards/{sc}/close-config', { params: { path: { sc: sc ?? '' } } })),
+  })
+}
+
+/** Saves the due rules against `expectedRevision` (409 when stale). Owners are unchanged. */
+export function usePutCloseConfig(sc: string) {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: PutCloseConfigRequest) =>
+      unwrap(api.PUT('/scorecards/{sc}/close-config', { params: { path: { sc } }, body })),
+    onSuccess: (config) => refreshClose(queryClient, sc, config),
+  })
+}
+
+/** Sets or clears owners by category, metric and org subtree. */
+export function useAssignCloseOwners(sc: string) {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: AssignCloseOwnersRequest) =>
+      unwrap(api.POST('/scorecards/{sc}/close-config/owners:assign', { params: { path: { sc } }, body })),
+    onSuccess: (result) => refreshClose(queryClient, sc, result.config),
   })
 }
 

@@ -39,6 +39,7 @@ function row(
     naReason: '',
     revision: 0,
     canEdit: true,
+    owners: [],
     ...extra,
   }
 }
