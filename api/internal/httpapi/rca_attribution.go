@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	"math"
 	"slices"
 	"strconv"
@@ -184,7 +185,9 @@ func (e *explainer) core(v domain.MethodologyVersion, m domain.Metric, subject s
 			}
 		}
 		if children {
-			e.addChildren(&out, v, m, below, per)
+			if err := e.addChildren(&out, v, m, below, per); err != nil {
+				return CellAttribution{}, err
+			}
 		}
 		return out, nil
 	}
@@ -233,7 +236,9 @@ func (e *explainer) core(v domain.MethodologyVersion, m domain.Metric, subject s
 		e.downtimeRows(&out, *dt, g, subject, per)
 	}
 	if children && len(below) > 0 {
-		e.addChildren(&out, v, m, below, per)
+		if err := e.addChildren(&out, v, m, below, per); err != nil {
+			return CellAttribution{}, err
+		}
 	}
 	return out, nil
 }
@@ -353,7 +358,7 @@ func rankSubjects(m domain.Metric, scale []domain.StatusLevel, subs []rca.Subjec
 
 // addChildren sets the worst three readable children that have attribution
 // (spec §4.6), each with its own attribution line, and how many there are.
-func (e *explainer) addChildren(out *CellAttribution, v domain.MethodologyVersion, m domain.Metric, below []rca.SubjectFacts, per period.Period) {
+func (e *explainer) addChildren(out *CellAttribution, v domain.MethodologyVersion, m domain.Metric, below []rca.SubjectFacts, per period.Period) error {
 	mm := m
 	mm.ChartKind = engine.ChartKind(m)
 	scale := e.base.scale
@@ -393,13 +398,16 @@ func (e *explainer) addChildren(out *CellAttribution, v domain.MethodologyVersio
 	ranked := rankSubjects(mm, scale, cands, impact)
 	out.ChildrenTotal = len(ranked)
 	for _, s := range ranked[:min(len(ranked), maxChildren)] {
-		line := ""
-		if a, err := e.core(v, m, s.ID, per, false); err == nil {
-			line = attributionLine(a)
+		a, err := e.core(v, m, s.ID, per, false)
+		if err != nil {
+			slog.Error("httpapi: a child's attribution failed", "tenant", e.tenant.ID, "metric", m.Key, "parent", out.SubjectId,
+				"subject", s.ID, "period", per.String(), "err", err)
+			return err
 		}
 		out.Children = append(out.Children, RcaChild{SubjectId: s.ID, SubjectName: s.Name, Display: s.Cell.Display, Status: s.Cell.Status,
-			ImpactDisplay: shown[s.ID], AttributionLine: line})
+			ImpactDisplay: shown[s.ID], AttributionLine: attributionLine(a)})
 	}
+	return nil
 }
 
 func measureAgg(v domain.MethodologyVersion, key string) domain.Agg {

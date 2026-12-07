@@ -706,3 +706,61 @@ func TestAttributionRollupSources(t *testing.T) {
 		t.Errorf("DUP-1 rows = %+v, want %+v", got, want)
 	}
 }
+
+// failingRecordsStore fails every ListRecords while fail is set.
+type failingRecordsStore struct {
+	store.Store
+	fail *bool
+}
+
+func (f failingRecordsStore) ListRecords(ctx context.Context, tenantID, typeID string) ([]domain.Record, error) {
+	if *f.fail {
+		return nil, fmt.Errorf("injected record read failure")
+	}
+	return f.Store.ListRecords(ctx, tenantID, typeID)
+}
+
+// TestAttributionChildError: when a child's attribution cannot be read the
+// card fails like any other store error instead of reading "Nothing
+// linked". From October the epics measures do not roll up, so the company
+// cell has no value and only its children derive records.
+func TestAttributionChildError(t *testing.T) {
+	fail := false
+	e := newDemoEnvDeps(t, func(d *Deps) { d.Store = failingRecordsStore{Store: d.Store, fail: &fail} })
+	ctx := context.Background()
+	versions, err := e.store.ListVersions(ctx, demo.TenantID, demo.ScorecardID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(versions, func(v domain.MethodologyVersion) bool { return v.ID == "v2026-2" })
+	if i < 0 {
+		t.Fatal("no version v2026-2")
+	}
+	v := versions[i]
+	v.ID, v.Name, v.Revision, v.EffectiveFrom = "v2026-3", "2026 v3", 0, oct2026
+	at := time.Date(2026, time.October, 2, 0, 0, 0, 0, time.UTC)
+	v.PublishedAt = &at
+	v.Content.Measures = slices.Clone(v.Content.Measures)
+	for j, ms := range v.Content.Measures {
+		if ms.Key == "epics_committed" || ms.Key == "epics_on_time" {
+			v.Content.Measures[j].OrgAgg = domain.AggNone
+		}
+	}
+	if err := e.store.PutVersion(ctx, demo.TenantID, v, store.MustNotExist); err != nil {
+		t.Fatal(err)
+	}
+	admin := e.tokens["admin"]
+
+	a := getAttribution(t, e, admin, "epics_on_time", "acme", "2026-M10")
+	if len(a.Children) == 0 {
+		t.Fatalf("the company card has no children: %+v", a)
+	}
+	for _, c := range a.Children {
+		if c.AttributionLine == "" {
+			t.Errorf("child %s has no attribution line", c.SubjectId)
+		}
+	}
+
+	fail = true
+	e.expectError(t, 500, "internal", admin, "GET", attributionPath("epics_on_time", "acme", "2026-M10"), nil)
+}
