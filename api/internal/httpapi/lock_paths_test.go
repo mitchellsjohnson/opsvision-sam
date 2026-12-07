@@ -18,8 +18,8 @@ type revisionJSON struct {
 	Keys     []string `json:"keys"`
 }
 
-// revisions lists the period.revise audit entries of t1.
-func revisions(t *testing.T, e *testEnv) []revisionJSON {
+// revisions lists the period.revise audit entries of t1's scorecard sc.
+func revisions(t *testing.T, e *testEnv, sc string) []revisionJSON {
 	t.Helper()
 	all, err := e.store.ListAudit(context.Background(), "t1", time.Time{}, time.Now().Add(24*time.Hour))
 	if err != nil {
@@ -30,8 +30,8 @@ func revisions(t *testing.T, e *testEnv) []revisionJSON {
 		if a.Action != "period.revise" {
 			continue
 		}
-		if a.TargetType != "scorecard" || a.TargetID != "ops" {
-			t.Errorf("period.revise target = %s %s, want scorecard ops", a.TargetType, a.TargetID)
+		if a.TargetType != "scorecard" || a.TargetID != sc {
+			t.Errorf("period.revise target = %s %s, want scorecard %s", a.TargetType, a.TargetID, sc)
 		}
 		var r revisionJSON
 		if err := json.Unmarshal(a.After, &r); err != nil {
@@ -42,9 +42,9 @@ func revisions(t *testing.T, e *testEnv) []revisionJSON {
 	return out
 }
 
-func wantOneRevision(t *testing.T, e *testEnv, via string, periods ...string) revisionJSON {
+func wantOneRevision(t *testing.T, e *testEnv, sc, via string, periods ...string) revisionJSON {
 	t.Helper()
-	rs := revisions(t, e)
+	rs := revisions(t, e, sc)
 	if len(rs) != 1 || rs[0].Via != via || !slices.Equal(rs[0].Periods, periods) {
 		t.Fatalf("period.revise entries = %+v, want one via %s naming %v", rs, via, periods)
 	}
@@ -188,7 +188,7 @@ func TestPeriodLockWritePaths(t *testing.T) {
 			wr("on_time", "prod-1", "2026-M10", 5, 0), wr("on_time", "prod-1", "2026-M11", 6, 0),
 		), nil)
 		e.wantStored(t, "on_time", "prod-1", "2026-M10", 5, domain.SourceGrid)
-		r := wantOneRevision(t, e, "data.batch", "2026-M10")
+		r := wantOneRevision(t, e, "ops", "data.batch", "2026-M10")
 		if !slices.Equal(r.Keys, []string{"on_time/prod-1/2026-M10"}) {
 			t.Errorf("revision keys = %v, want only the locked month's write", r.Keys)
 		}
@@ -197,7 +197,7 @@ func TestPeriodLockWritePaths(t *testing.T) {
 	t.Run("batch/admin/open month only", func(t *testing.T) {
 		e := lockedOps(t)
 		e.save(t, wr("on_time", "prod-1", "2026-M11", 6, 0))
-		if rs := revisions(t, e); len(rs) != 0 {
+		if rs := revisions(t, e, "ops"); len(rs) != 0 {
 			t.Errorf("period.revise entries = %+v, want none for an open month", rs)
 		}
 	})
@@ -288,9 +288,33 @@ func TestPeriodLockWritePaths(t *testing.T) {
 			t.Fatalf("written = %d, want 1", n)
 		}
 		e.wantStored(t, "on_time", "prod-1", "2026-M10", 8, domain.SourceImport)
-		r := wantOneRevision(t, e, "import.apply", "2026-M10")
+		r := wantOneRevision(t, e, "ops", "import.apply", "2026-M10")
 		if r.ImportID != id || !slices.Equal(r.Keys, []string{"on_time/prod-1/2026-M10"}) {
 			t.Errorf("revision = %+v, want import %s and its one key", r, id)
+		}
+	})
+
+	t.Run("workbook import/admin", func(t *testing.T) {
+		e := newTestEnv(t)
+		seedLegacy(t, e)
+		admin := e.tokens["t1-admin"]
+		e.putTemplate(t, admin, sampleTemplate(t, "legacy-1"))
+		up := e.createImport(t, readSample(t))
+		e.parse(t, up.ImportID, "legacy-1")
+		lockMonth(t, e, "sc", "2025-M02")
+		e.expect(t, 200, admin, "POST", "/imports/"+up.ImportID+"/apply", nil, nil)
+		pts, _, err := e.store.ListData(context.Background(), "t1", "sc", []int{2025})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(pts, func(dp domain.DataPoint) bool {
+			return writeKey(dp) == "epics_done/north/2025-M02" && dp.Value != nil && *dp.Value == 50
+		}) {
+			t.Errorf("the workbook's 2025-M02 value was not stored")
+		}
+		r := wantOneRevision(t, e, "sc", "import.apply", "2025-M02")
+		if r.ImportID != up.ImportID || !slices.Contains(r.Keys, "epics_done/north/2025-M02") || slices.Contains(r.Keys, "epics_done/north/2025-M01") {
+			t.Errorf("revision = %+v, want import %s and only 2025-M02 keys", r, up.ImportID)
 		}
 	})
 }

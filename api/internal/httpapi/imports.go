@@ -15,6 +15,7 @@ import (
 	"opsvision/internal/domain"
 	"opsvision/internal/importer"
 	"opsvision/internal/objects"
+	"opsvision/internal/period"
 	"opsvision/internal/store"
 	"opsvision/internal/xlsx"
 )
@@ -357,6 +358,18 @@ func (s *Server) ApplyImport(ctx context.Context, req ApplyImportRequestObject) 
 		return nil, badRequest("the change set no longer fits the methodology; parse the import again", problemList...)
 	}
 
+	// Only admins apply, so a lock never refuses this path; it is recorded
+	// as a revision of the locked months the workbook writes.
+	locks, err := s.lockedMonths(ctx, tenantID, stored.ScorecardID)
+	if err != nil {
+		return nil, err
+	}
+	written := make([]domain.DataPoint, len(cs.Data))
+	periods := make([]period.Period, len(cs.Data))
+	for i, w := range cs.Data {
+		written[i], periods[i] = w.Point, w.Point.Period
+	}
+
 	res, err := changeset.ApplyVia(ctx, s.store, tenantID, stored.ScorecardID, cs, p.UserID, p.Channel)
 	if err != nil {
 		return nil, fmt.Errorf("httpapi: apply import %s: %w", im.ID, err)
@@ -366,6 +379,11 @@ func (s *Server) ApplyImport(ctx context.Context, req ApplyImportRequestObject) 
 		return nil, err
 	}
 	// changeset.Apply records the import.apply audit entry itself.
+	if res.DataPoints > 0 {
+		if err := s.auditRevision(ctx, p, stored.ScorecardID, revisionImportApply, im.ID, locks.Months(periods...), lockedKeys(locks, written)); err != nil {
+			return nil, err
+		}
+	}
 
 	counts := ImportCounts{DataPoints: res.DataPoints, Overrides: res.Overrides, VersionText: res.VersionText, LegacyNotes: len(cs.Notes)}
 	findings := append(slices.Clone(cs.Findings), res.Findings...)
