@@ -22,15 +22,22 @@ type closeIndex struct {
 	cal period.Calendar
 }
 
+// closeConfig returns the scorecard's stored close config, or the empty
+// revision 0 config when none was ever stored.
+func (s *Server) closeConfig(ctx context.Context, tenantID, scorecardID string) (domain.CloseConfig, error) {
+	cfg, err := s.store.GetCloseConfig(ctx, tenantID, scorecardID)
+	if errors.Is(err, store.ErrNotFound) {
+		return domain.CloseConfig{ScorecardID: scorecardID}, nil
+	}
+	return cfg, err
+}
+
 // loadCloseIndex loads what resolving owners and due dates for p needs.
 // Owner names fall back to member emails only for tenant admins, who alone
 // may list members.
 func (s *Server) loadCloseIndex(ctx context.Context, p auth.Principal, scorecardID string) (closeIndex, error) {
 	tenant := *p.Tenant
-	cfg, err := s.store.GetCloseConfig(ctx, tenant.ID, scorecardID)
-	if errors.Is(err, store.ErrNotFound) {
-		cfg, err = domain.CloseConfig{ScorecardID: scorecardID}, nil
-	}
+	cfg, err := s.closeConfig(ctx, tenant.ID, scorecardID)
 	if err != nil {
 		return closeIndex{}, err
 	}
@@ -251,10 +258,7 @@ func (s *Server) PutCloseConfig(ctx context.Context, req PutCloseConfigRequestOb
 		return nil, err
 	}
 
-	cur, err := s.store.GetCloseConfig(ctx, p.Tenant.ID, sc.ID)
-	if errors.Is(err, store.ErrNotFound) {
-		cur, err = domain.CloseConfig{ScorecardID: sc.ID}, nil
-	}
+	cur, err := s.closeConfig(ctx, p.Tenant.ID, sc.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -392,10 +396,7 @@ func (s *Server) AssignCloseOwners(ctx context.Context, req AssignCloseOwnersReq
 	var cur, stored domain.CloseConfig
 	changed := 0
 	for attempt := 0; ; attempt++ {
-		cur, err = s.store.GetCloseConfig(ctx, p.Tenant.ID, sc.ID)
-		if errors.Is(err, store.ErrNotFound) {
-			cur, err = domain.CloseConfig{ScorecardID: sc.ID}, nil
-		}
+		cur, err = s.closeConfig(ctx, p.Tenant.ID, sc.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -449,23 +450,14 @@ func subtreeSubjects(in *engine.Input, unitID string, month period.Period, inclu
 	}
 	out := make(map[string][]string, len(metrics))
 	for _, m := range metrics {
-		levels, kinds := map[string]bool{}, map[string]bool{}
-		for _, r := range m.ReportedAt {
-			switch r.Kind {
-			case domain.SubjectLevel:
-				levels[r.ID] = true
-			case domain.SubjectItemKind:
-				kinds[r.ID] = true
-			}
-		}
 		subjects := []string{}
 		for _, id := range units {
-			if u, ok := in.Tree.Unit(id); ok && levels[u.LevelID] {
+			if u, ok := in.Tree.Unit(id); ok && m.ReportsAt(domain.SubjectLevel, u.LevelID) {
 				subjects = append(subjects, id)
 			}
 		}
 		for _, it := range items {
-			if kinds[it.KindID] {
+			if m.ReportsAt(domain.SubjectItemKind, it.KindID) {
 				subjects = append(subjects, it.ID)
 			}
 		}

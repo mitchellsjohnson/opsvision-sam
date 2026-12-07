@@ -772,17 +772,8 @@ func (s *Server) GetDataEntry(ctx context.Context, req GetDataEntryRequestObject
 		if end, ok := lastMonth(in.Cal, dataPeriod); !ok || end != month {
 			continue
 		}
-		levels, kinds := map[string]bool{}, map[string]bool{}
-		for _, r := range m.ReportedAt {
-			switch r.Kind {
-			case domain.SubjectLevel:
-				levels[r.ID] = true
-			case domain.SubjectItemKind:
-				kinds[r.ID] = true
-			}
-		}
 		for _, sub := range subjects {
-			if !(sub.level != "" && levels[sub.level]) && !(sub.kind != "" && kinds[sub.kind]) {
+			if !(sub.level != "" && m.ReportsAt(domain.SubjectLevel, sub.level)) && !(sub.kind != "" && m.ReportsAt(domain.SubjectItemKind, sub.kind)) {
 				continue
 			}
 			for _, measure := range vi.idents[m.Key] {

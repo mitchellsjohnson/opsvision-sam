@@ -441,18 +441,9 @@ func listOrg(tree *orgtree.Tree, at period.Period) orgListing {
 // plus their ancestors in tree order, then tracked items of its reported
 // kinds.
 func subjectsFor(m domain.Metric, org orgListing, items []domain.TrackedItem) []subject {
-	levels, kinds := map[string]bool{}, map[string]bool{}
-	for _, s := range m.ReportedAt {
-		switch s.Kind {
-		case domain.SubjectLevel:
-			levels[s.ID] = true
-		case domain.SubjectItemKind:
-			kinds[s.ID] = true
-		}
-	}
 	include := map[string]bool{}
 	for _, u := range org.units {
-		if !levels[org.level[u.id]] {
+		if !m.ReportsAt(domain.SubjectLevel, org.level[u.id]) {
 			continue
 		}
 		for id := u.id; id != "" && !include[id]; id = org.parent[id] {
@@ -467,7 +458,7 @@ func subjectsFor(m domain.Metric, org orgListing, items []domain.TrackedItem) []
 	}
 	var its []domain.TrackedItem
 	for _, it := range items {
-		if kinds[it.KindID] {
+		if m.ReportsAt(domain.SubjectItemKind, it.KindID) {
 			its = append(its, it)
 		}
 	}

@@ -3,7 +3,10 @@
 // only; persistence, calculation, and transport live in other packages.
 package domain
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Role is a member's permission level within a tenant.
 type Role string
@@ -69,3 +72,10 @@ type Membership struct {
 	Scope     Scope     `json:"scope"`
 	CreatedAt time.Time `json:"createdAt"`
 }
+
+// PendingUserPrefix prefixes the UserID of an invited member who has not yet
+// signed in. The full UserID is PendingUserPrefix + lowercase(email).
+const PendingUserPrefix = "pending:"
+
+// Pending reports whether m is an invitation not yet bound to a sign-in.
+func (m Membership) Pending() bool { return strings.HasPrefix(m.UserID, PendingUserPrefix) }

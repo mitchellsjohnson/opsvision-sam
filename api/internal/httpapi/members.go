@@ -204,7 +204,7 @@ func (s *Server) otherSignedInAdmins(ctx context.Context, tenantID, userID strin
 	}
 	n := 0
 	for _, m := range ms {
-		if m.Role == domain.RoleAdmin && m.UserID != userID && !strings.HasPrefix(m.UserID, store.PendingUserPrefix) {
+		if m.Role == domain.RoleAdmin && m.UserID != userID && !m.Pending() {
 			n++
 		}
 	}

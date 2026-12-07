@@ -4,12 +4,10 @@ package closing
 
 import (
 	"slices"
-	"strings"
 	"time"
 
 	"opsvision/internal/domain"
 	"opsvision/internal/period"
-	"opsvision/internal/store"
 )
 
 // Directory maps the tenant's active members to display names.
@@ -28,7 +26,7 @@ const UnnamedMember = "Unnamed member"
 func NewDirectory(ms []domain.Membership, withEmails bool) Directory {
 	names := make(map[string]string, len(ms))
 	for _, m := range ms {
-		if strings.HasPrefix(m.UserID, store.PendingUserPrefix) {
+		if m.Pending() {
 			continue
 		}
 		name := m.Name

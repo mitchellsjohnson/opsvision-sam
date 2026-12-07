@@ -30,9 +30,8 @@ var (
 	ErrConflict = errors.New("conflict")
 )
 
-// PendingUserPrefix prefixes the UserID of an invited member who has not yet
-// signed in. The full UserID is PendingUserPrefix + lowercase(email).
-const PendingUserPrefix = "pending:"
+// PendingUserPrefix is domain.PendingUserPrefix.
+const PendingUserPrefix = domain.PendingUserPrefix
 
 // ExpectedRevision values for DataWrite.
 const (
