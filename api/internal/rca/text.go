@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"opsvision/internal/domain"
 )
@@ -73,6 +74,7 @@ func dayCount(n int) string {
 
 // listKeys joins keys as "A", "A and B", or "A, B and C".
 func listKeys(keys []string) string {
+	keys = namedKeys(keys)
 	switch len(keys) {
 	case 0:
 		return ""
@@ -80,4 +82,33 @@ func listKeys(keys []string) string {
 		return keys[0]
 	}
 	return strings.Join(keys[:len(keys)-1], ", ") + " and " + keys[len(keys)-1]
+}
+
+// Imported keys are named at most keysNamed at a time, each cut to
+// KeyRunes, so a list of them stays short however many there are.
+const (
+	KeyRunes  = 128
+	keysNamed = 5
+)
+
+// namedKeys is keys cut to KeyRunes each, with those past the fifth
+// replaced by one "N more".
+func namedKeys(keys []string) []string {
+	out := make([]string, 0, min(len(keys), keysNamed+1))
+	for i, k := range keys {
+		if i == keysNamed {
+			out = append(out, fmt.Sprintf("%d more", len(keys)-keysNamed))
+			break
+		}
+		out = append(out, Clip(k, KeyRunes))
+	}
+	return out
+}
+
+// Clip is s cut to n runes, its last an ellipsis, when it is longer.
+func Clip(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n-1]) + "…"
 }

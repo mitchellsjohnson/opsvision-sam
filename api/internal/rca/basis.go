@@ -32,14 +32,19 @@ func StaleReasons(stored, current domain.RCABasis, statusLabel func(string) stri
 	switch len(added) {
 	case 0:
 	case 1:
-		out = append(out, fmt.Sprintf("1 new incident since it was written: %s.", added[0]))
+		out = append(out, fmt.Sprintf("1 new incident since it was written: %s.", Clip(added[0], KeyRunes)))
 	default:
-		out = append(out, fmt.Sprintf("%d new incidents since it was written: %s.", len(added), strings.Join(added, ", ")))
+		named := namedKeys(added)
+		list := strings.Join(named, ", ")
+		if len(added) > keysNamed {
+			list = strings.Join(named[:keysNamed], ", ") + " and " + named[keysNamed]
+		}
+		out = append(out, fmt.Sprintf("%d new incidents since it was written: %s.", len(added), list))
 	}
 	switch len(removed) {
 	case 0:
 	case 1:
-		out = append(out, fmt.Sprintf("%s no longer counts.", removed[0]))
+		out = append(out, fmt.Sprintf("%s no longer counts.", Clip(removed[0], KeyRunes)))
 	default:
 		out = append(out, fmt.Sprintf("%s no longer count.", listKeys(removed)))
 	}

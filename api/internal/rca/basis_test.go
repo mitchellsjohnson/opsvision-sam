@@ -1,7 +1,9 @@
 package rca_test
 
 import (
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"opsvision/internal/domain"
@@ -72,5 +74,30 @@ func TestStaleReasons(t *testing.T) {
 	// Without labels the status keys are used.
 	if r := rca.StaleReasons(domain.RCABasis{Status: "Y"}, domain.RCABasis{Status: "R"}, nil); !reflect.DeepEqual(r, []string{"The status changed from Y to R."}) {
 		t.Fatalf("no labels: %q", r)
+	}
+}
+
+// TestStaleReasonsBounded: the reasons name at most five incidents each way,
+// each key cut to 128 runes, however many changed or however long their keys.
+func TestStaleReasonsBounded(t *testing.T) {
+	keys := func(prefix string, n int) []string {
+		out := make([]string, 0, n)
+		for i := range n {
+			out = append(out, fmt.Sprintf("t:%s-%d", prefix, i+1))
+		}
+		return out
+	}
+	got := rca.StaleReasons(domain.RCABasis{Evidence: keys("OLD", 7)}, domain.RCABasis{Evidence: keys("NEW", 12)}, nil)
+	want := []string{
+		"12 new incidents since it was written: NEW-1, NEW-2, NEW-3, NEW-4, NEW-5 and 7 more.",
+		"OLD-1, OLD-2, OLD-3, OLD-4, OLD-5 and 2 more no longer count.",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("reasons = %q, want %q", got, want)
+	}
+	long := strings.Repeat("x", 100<<10)
+	got = rca.StaleReasons(domain.RCABasis{}, domain.RCABasis{Evidence: []string{"t:" + long}}, nil)
+	if want := "1 new incident since it was written: " + strings.Repeat("x", 127) + "…."; len(got) != 1 || got[0] != want {
+		t.Errorf("reasons = %.80q (%d bytes), want the key cut to 128 runes", got, len(got[0]))
 	}
 }

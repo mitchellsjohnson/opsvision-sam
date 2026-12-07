@@ -634,13 +634,22 @@ func (e *explainer) rollupIncidents(out *CellAttribution, m domain.Metric, below
 	return nil
 }
 
+// Imported text is cut to these lengths on the card, so one incident or
+// record stays a small part of a page however long its source fields are.
+const (
+	importedTitleRunes = 200
+	importedKeyRunes   = rca.KeyRunes
+	importedTagRunes   = 64
+)
+
 func apiIncident(in rca.Incident, minutes float64, counted, points string, notes, subjects []string) RcaIncident {
 	state := RcaIncidentState(in.State)
 	if !state.Valid() {
 		state = RcaIncidentStateDone
 	}
-	return RcaIncident{Source: in.Source, ExternalId: in.ExternalID, Key: in.Key, Title: in.Title, Url: httpsOnly(in.URL),
-		Severity: in.Severity, State: state, StartedAt: in.Start, EndedAt: in.End, CountedMinutes: float32(minutes),
+	return RcaIncident{Source: in.Source, ExternalId: rca.Clip(in.ExternalID, importedKeyRunes), Key: rca.Clip(in.Key, importedKeyRunes),
+		Title: rca.Clip(in.Title, importedTitleRunes), Url: httpsOnly(in.URL),
+		Severity: rca.Clip(in.Severity, importedTagRunes), State: state, StartedAt: in.Start, EndedAt: in.End, CountedMinutes: float32(minutes),
 		CountedDisplay: counted, PointsDisplay: points, Notes: nonNil(notes), SubjectIds: subjects}
 }
 
@@ -653,10 +662,10 @@ func incidentNotes(it rca.Counted, counted float64, sources map[string]string, l
 	}
 	slices.Sort(keys)
 	for _, k := range keys {
-		out = append(out, fmt.Sprintf("Overlaps %s for %s", k, rca.Duration(it.Overlaps[k])))
+		out = append(out, fmt.Sprintf("Overlaps %s for %s", rca.Clip(k, importedKeyRunes), rca.Duration(it.Overlaps[k])))
 	}
 	for _, k := range it.SameWindowAs {
-		out = append(out, fmt.Sprintf("Same window as %s (%s)", k, sources[k]))
+		out = append(out, fmt.Sprintf("Same window as %s (%s)", rca.Clip(k, importedKeyRunes), sources[k]))
 	}
 	in := it.Incident
 	whole := rca.Duration(it.TotalMinutes)

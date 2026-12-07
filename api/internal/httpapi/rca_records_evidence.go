@@ -160,7 +160,10 @@ func (e *explainer) recordsEvidence(out *CellAttribution, gin *rca.GapInput, v d
 		ranked = rca.RankAmounts(per1, cs)
 	}
 	for _, r := range ranked {
-		rec := RcaRecord{Contribution: apiContribution(r.C, subjectOf[[2]string{r.C.Source, r.C.ExternalID}]), Note: r.Note}
+		c := apiContribution(r.C, subjectOf[[2]string{r.C.Source, r.C.ExternalID}])
+		c.ExternalId, c.Title, c.Priority = rca.Clip(c.ExternalId, importedKeyRunes), rca.Clip(c.Title, importedTitleRunes), rca.Clip(c.Priority, importedTagRunes)
+		c.Url = httpsOnly(c.Url)
+		rec := RcaRecord{Contribution: c, Note: r.Note}
 		if r.ImpactDisplay != "" {
 			s := r.ImpactDisplay + unit
 			rec.ImpactDisplay = &s

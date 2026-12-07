@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"opsvision/internal/demo"
 	"opsvision/internal/domain"
@@ -73,6 +74,70 @@ func addMissedEpics(t *testing.T, e *testEnv, product string, n int, key func(i 
 	}
 }
 
+// TestAttributionImportedTextClipped: a 100 KB title, key or external ID
+// reaches the card cut to its limit, and a record's URL is checked like an
+// incident's, so one imported row cannot fill a page.
+func TestAttributionImportedTextClipped(t *testing.T) {
+	huge := strings.Repeat("x", 100<<10)
+	e := newDemoEnv(t)
+	setDowntime(t, e, "checkout-api", 600)
+	addIncidentRecords(t, e, "incident-tracker",
+		incidentFixture{key: "HUGE-" + huge, service: "Checkout API", start: oct(7, 9, 0, 0), length: 5 * time.Minute},
+		incidentFixture{key: "NEXT-" + huge, service: "Checkout API", start: oct(7, 9, 2, 0), length: 5 * time.Minute})
+	status, raw := e.call(t, e.tokens["admin"], "GET", attributionPath("uptime", "checkout-api", "2026-M10"), nil)
+	var a CellAttribution
+	if status != 200 || json.Unmarshal(raw, &a) != nil || len(a.Incidents) != 2 {
+		t.Fatalf("status %d: %.300s", status, raw)
+	}
+	if len(raw) >= 16*kb {
+		t.Errorf("page is %d bytes, want under 16 KB", len(raw))
+	}
+	t.Logf("incidents page: %d bytes", len(raw))
+	in := a.Incidents[0]
+	for name, c := range map[string]struct {
+		s string
+		n int
+	}{"key": {in.Key, importedKeyRunes}, "external ID": {in.ExternalId, importedKeyRunes}, "title": {in.Title, importedTitleRunes}} {
+		if utf8.RuneCountInString(c.s) != c.n || !strings.HasSuffix(c.s, "…") {
+			t.Errorf("%s is %d runes (%.20q…), want %d ending in an ellipsis", name, utf8.RuneCountInString(c.s), c.s, c.n)
+		}
+	}
+	for _, note := range in.Notes {
+		if len(note) > 2*importedKeyRunes {
+			t.Errorf("note is %d bytes: %.60q", len(note), note)
+		}
+	}
+
+	addMissedEpics(t, e, "Billing", 1,
+		func(int) string { return "EPIC-" + huge },
+		func(int) string { return huge },
+		func(int) string { return "https://user:pw@tracker.example/browse/EPIC-1" })
+	status, raw = e.call(t, e.tokens["admin"], "GET", attributionPath("epics_on_time", "billing", "2026-M10"), nil)
+	if status != 200 || json.Unmarshal(raw, &a) != nil {
+		t.Fatalf("status %d: %.300s", status, raw)
+	}
+	if len(raw) >= 16*kb {
+		t.Errorf("records page is %d bytes, want under 16 KB", len(raw))
+	}
+	t.Logf("records page: %d bytes", len(raw))
+	found := false
+	for _, r := range a.Records {
+		c := r.Contribution
+		if !strings.HasPrefix(c.ExternalId, "EPIC-") {
+			continue
+		}
+		found = true
+		if utf8.RuneCountInString(c.ExternalId) != importedKeyRunes || utf8.RuneCountInString(c.Title) != importedTitleRunes ||
+			utf8.RuneCountInString(c.Priority) != importedTagRunes || c.Url != "" {
+			t.Errorf("record = %d-rune ID, %d-rune title, %d-rune priority, URL %q", utf8.RuneCountInString(c.ExternalId),
+				utf8.RuneCountInString(c.Title), utf8.RuneCountInString(c.Priority), c.Url)
+		}
+	}
+	if !found {
+		t.Errorf("the missed epic is not among %d records", len(a.Records))
+	}
+}
+
 // TestBudgetAttributionRecords: 60 missed epics at the text limits, with
 // titles that take 6 bytes a rune as JSON and 2 KB links, page by bytes:
 // the first page and every recordsCursor page stay under 32 KB, and all 60
@@ -81,7 +146,7 @@ func TestBudgetAttributionRecords(t *testing.T) {
 	e := newDemoEnv(t)
 	key := func(i int) string { return fmt.Sprintf("BIG-%03d", i+1) }
 	addMissedEpics(t, e, "Billing", 60, key,
-		func(i int) string { return hostile(200) },
+		func(i int) string { return hostile(importedTitleRunes) },
 		func(i int) string {
 			u := "https://tracker.example/browse/" + key(i) + "?q="
 			return u + strings.Repeat("a", domain.MaxRCAURLBytes-len(u))
