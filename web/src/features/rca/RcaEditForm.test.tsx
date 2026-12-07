@@ -157,18 +157,25 @@ describe('RcaEditForm: links', () => {
   }
   const linksOf = (n: number) => Array.from({ length: n }, (_, i) => ({ title: `Doc ${i + 1}`, url: `https://docs.example/${i + 1}` }))
 
-  it('keeps Add link until 25 links are filled, reusing a blank row instead of piling them up', async () => {
+  it('reuses one blank row however often Add link is pressed', async () => {
     renderForm({ ...uptimeSummary, links: linksOf(20), linksTotal: 20 })
     const addLink = await screen.findByRole('button', { name: 'Add link' })
     for (let i = 0; i < 6; i++) fireEvent.click(addLink)
     expect(titles()).toHaveLength(21)
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Link 21 title' }))
     expect(screen.getByText('20 / 25 links')).toBeTruthy()
-    for (let n = 21; n <= 25; n++) {
-      if (n > 21) fireEvent.click(screen.getByRole('button', { name: 'Add link' }))
-      expect(document.activeElement).toBe(screen.getByRole('textbox', { name: `Link ${n} title` }))
-      fillLink(n)
-    }
+    expect(screen.getByRole('button', { name: 'Add link' })).toBeTruthy()
+  })
+
+  it('keeps Add link with 24 links and a blank row, and hides it once the 25th is filled', async () => {
+    renderForm({ ...uptimeSummary, links: linksOf(24), linksTotal: 24 })
+    fireEvent.click(await screen.findByRole('button', { name: 'Add link' }))
+    expect(titles()).toHaveLength(25)
+    expect(screen.getByText('24 / 25 links')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }))
+    expect(titles()).toHaveLength(25)
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Link 25 title' }))
+    fillLink(25)
     expect(screen.getByText('25 / 25 links')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Add link' })).toBeNull()
   })
