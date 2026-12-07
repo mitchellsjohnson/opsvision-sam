@@ -187,7 +187,7 @@ excess      = max(0, explained − reportedMinutes)
 pointsᵢ     = countedᵢ / periodMinutes × 100
 ```
 
-**The remainder or the excess is always shown when it is at least 0.5 minutes after rounding.** The agreement tolerance (`|explained − reportedMinutes| ≤ max(1, 0.01 × reportedMinutes)`) only sets the tone: within it the remainder row reads `Not explained by any incident · 5m (within 1% of the reported downtime)` and no excess callout is drawn.
+**The remainder or the excess is always shown when it is at least 0.5 minutes after rounding, also when the cell shows 100.00%.** The one exception is an excess below 100.00% when the downtime is read from the value (§5.6). The agreement tolerance (`|explained − reportedMinutes| ≤ max(1, 0.01 × reportedMinutes)`) only sets the tone: within it the remainder row reads `Not explained by any incident · 5m (within 1% of the reported downtime)` and no excess callout is drawn.
 
 **Same outage from two sources.** When two incidents from different sources overlap by at least 80% of the shorter one, each row adds `Same window as sp-7h1q ({source})`.
 
@@ -225,7 +225,7 @@ Typed values win, so the value is never changed:
 
 - **Incidents explain less than reported:** the remainder row (`Not explained by any incident · 0.09 pts · 40m of the 7h 00m reported`).
 - **Incidents explain more than reported:** no remainder. Parts are rounded against their own sum (`RoundParts(parts, sum(parts), d)`), and a callout reads: `Incidents add up to 0.20 pts (1h 30m), 15m more than the 1h 15m reported. The value is shown as reported; check the incident times or the reported downtime.` The bar draws the reported downtime at full width and the excess as a dashed outline beyond it.
-- **No downtime measure** (value typed as a percent): `reportedMinutes` comes from the displayed value, and the headline says `3h 36m down (from the value)`. The true downtime can be up to half a display unit more than that, so an excess smaller than half a unit is not shown: the incidents add up to the minutes read, or, at 100.00%, keep their own minutes.
+- **No downtime measure** (value typed as a percent): `reportedMinutes` comes from the displayed value, and the headline says `3h 36m down (from the value)`. The true downtime can be up to half a display unit more than that, so below 100.00% an excess smaller than half a unit is not shown and the incidents add up to the minutes read. At 100.00% an excess of 0.5m or more shows (§5.2).
 
 ### 5.7 Rounding
 
@@ -289,7 +289,7 @@ All of it reads the existing contributions (`records.Derive` with contributions,
 
 ### 6.6 Limits: everything imported is available
 
-Imported incidents and records are **unlimited**. The card shows the first **5 incidents** or **10 records** in evidence order, then `Show all 37 incidents` / `Show all 34 epics`, which expands the list in the card, loading pages of up to 50, fewer when their incidents or records would pass 20 KB as JSON (`attributionCursor`, §9.1), as the reader scrolls to the end of what is loaded; `Show fewer` collapses it. Arithmetic (headline, bar, remainder) always covers every incident, not only the loaded ones. The card cuts imported text where it shows it, so one row stays small: titles to 200 runes, keys to 128, severities and priorities to 64, each ending in `…` when cut; external IDs to 128 ending in `…` and 8 hex digits of their SHA-256, so cut IDs stay distinct; a row names at most five overlapping and five same-window incidents, then `Overlaps 12 more incidents`; record links pass the same https check as incident links (§8.2). Stale reasons name at most five incidents each way (`NEW-1, …, NEW-5 and 7 more`).
+Imported incidents and records are **unlimited**. The card shows the first **5 incidents** or **10 records** in evidence order, then `Show all 37 incidents` / `Show all 34 epics`, which expands the list in the card, loading pages of up to 50, fewer when the page would pass 32 KB as JSON (`attributionCursor`, §9.1), as the reader scrolls to the end of what is loaded; `Show fewer` collapses it. Arithmetic (headline, bar, remainder) always covers every incident, not only the loaded ones. The card cuts imported text where it shows it, so one row stays small however long or hostile its fields: titles to 200 runes and 600 bytes as JSON, keys to 128 and 384, severities, priorities and sources to 64 and 192, each ending in `…` when cut (`<`, `>` and `&` count 6 bytes, as the encoder escapes them); external IDs to 128 and 384 ending in `…` and 8 hex digits of their SHA-256, so cut IDs stay distinct; a row names at most five overlapping and five same-window incidents, then `Overlaps 12 more incidents`; record links pass the same https check as incident links (§8.2), and a link over 2,048 bytes as JSON is dropped, on rows and among an excerpt's first 3 links. A page's incidents or records get what the rest of the page, measured, leaves of 32 KB. Stale reasons name at most five incidents each way (`NEW-1, …, NEW-5 and 7 more`).
 
 ## 7. Incident record type and templates
 
@@ -514,12 +514,12 @@ CellAttribution:          # was CellRca; the per-cell note fields are gone
     status: { type: string }
     attribution: { type: string, enum: [available, none] }
     gap: { $ref: '#/components/schemas/RcaGap' }
-    incidents: { type: array, items: { $ref: '#/components/schemas/RcaIncident' }, description: '5 at most on the first page, then up to 50 a page; a page stops before its incidents and records pass 20 KB as JSON, and has at least one.' }
+    incidents: { type: array, items: { $ref: '#/components/schemas/RcaIncident' }, description: '5 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 32 KB as JSON (measured with the rest of the page), and has at least one.' }
     incidentsTotal: { type: integer, minimum: 0 }
     incidentsCursor: { type: string }
     unexplained: { allOf: [{ $ref: '#/components/schemas/RcaRemainder' }], nullable: true }
     excess: { allOf: [{ $ref: '#/components/schemas/RcaRemainder' }], nullable: true }
-    records: { type: array, items: { $ref: '#/components/schemas/RcaRecord' }, description: '10 at most on the first page, then up to 50 a page; a page stops before its incidents and records pass 20 KB as JSON, and has at least one.' }
+    records: { type: array, items: { $ref: '#/components/schemas/RcaRecord' }, description: '10 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 32 KB as JSON (measured with the rest of the page), and has at least one.' }
     recordsTotal: { type: integer, minimum: 0 }
     recordsCursor: { type: string }
     recordsSummary: { type: string, example: '3 of 11 epics missed' }
@@ -612,7 +612,7 @@ The explainer loads once per request: the engine input and the computed view for
 |---|---|---|
 | Overview view, on a fixed fixture sized like the demo (so demo updates do not move it) | 1 MB as sent, MCP 512 KB raw, SAM 64 KB cut | gzipped size grows ≤ 2% with `Cell.summary`; raw under 512 KB |
 | `getMetricSummary` at the maximum (280 characters, 25 links at the 16 KB cap, 5 evidence keys) | SAM 64 KB cut | raw under 24 KB |
-| `getCellAttribution` first page (5 incidents, 10 records, 3 children, summary excerpt) and each further page (up to 50, its incidents or records at most 20 KB) | SAM 64 KB cut | raw under 32 KB per page |
+| `getCellAttribution` first page (5 incidents, 10 records, 3 children, summary excerpt) and each further page (up to 50, fewer when the page would pass 32 KB) | SAM 64 KB cut | raw under 32 KB per page |
 | `listMetricSummaries`, 200 metrics, default (excerpts, first 3 links) | MCP 512 KB raw | raw under 384 KB (worst case 3 × 2 KB URLs per row) |
 | `listMetricSummaries?full=true`, one page of 16 at the maximum | MCP 512 KB raw; 1 MB as sent | raw under 480 KB |
 | `getReportDocument` (no summaries in it any more) | 1 MB as sent | unchanged from today |
@@ -788,7 +788,7 @@ Only the dashboard type scale and existing tokens. New visual elements: the gap 
 | Every cell n/a | Optional |
 | Quarterly metric | Required for `2026-Q3`; gates the Sep report only |
 | Change rule, Green (improved) | Optional (no ideal) |
-| Value 100.00% but incidents overlap the month | Optional, with no Why button (§4.2); `W` lists the incidents with their own minutes and an excess of 0.5m or more (§5.2), unless the downtime is read from the value and the excess is under half a display unit (§5.6) |
+| Value 100.00% but incidents overlap the month | Optional, with no Why button (§4.2); `W` lists the incidents with their own minutes and an excess of 0.5m or more (§5.2), however the downtime is read |
 | Gap with nothing linked | Attribution says so; the summary is still required |
 | Stale summary at publish | Allowed; the Report flags it |
 | Summary deleted after the Report loaded | Publish returns 409; the block re-renders |
@@ -879,7 +879,7 @@ Every item of the independent review was resolved in the 2026-11-20 revision; th
 | Review item | Resolution (current) |
 |---|---|
 | C1 Overlap test numbers | §5.2: A 50, B 25, explained 75 |
-| C2 Tolerance hid the remainder | §5.2: always shown ≥ 0.5 min; tolerance sets tone only |
+| C2 Tolerance hid the remainder | §5.2: always shown ≥ 0.5 min, also at 100.00%; tolerance sets tone only; below 100.00%, a value-read excess under half a display unit is not shown (§5.6) |
 | C3 Ratio rows don't sum | §6.1: unit cost once; no per-row points |
 | C4 Gap from exact value | §4.4: displayed value in display units |
 | C5 Per-cell explanation | §9.5: one explainer per request |
