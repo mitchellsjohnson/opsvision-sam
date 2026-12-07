@@ -15,6 +15,7 @@ import (
 	"opsvision/internal/auth"
 	"opsvision/internal/domain"
 	"opsvision/internal/engine"
+	"opsvision/internal/entryimport"
 	"opsvision/internal/formula"
 	"opsvision/internal/orgtree"
 	"opsvision/internal/period"
@@ -333,12 +334,13 @@ func (s *Server) prepareWrites(ctx context.Context, p auth.Principal, scorecardI
 			continue
 		}
 		admin := p.Membership.Role == domain.RoleAdmin
+		denial := writeDenial(ws.acc, vi, admin, w.Point.SubjectID, w.Point.MeasureKey, month)
 		switch {
-		case !ws.acc.canWrite(w.Point.SubjectID, vi.uses[w.Point.MeasureKey], month):
+		case denial == entryimport.DeniedScope:
 			forbiddenRows = append(forbiddenRows, detail{Path: path, Message: fmt.Sprintf("not permitted to write %s for %s", w.Point.MeasureKey, w.Point.SubjectID)})
 		case w.Delete && !admin:
 			forbiddenRows = append(forbiddenRows, detail{Path: path, Message: "only admins may clear a stored value"})
-		case vi.derived(w.Point.MeasureKey) && !admin:
+		case denial == entryimport.DeniedDerived:
 			forbiddenRows = append(forbiddenRows, detail{Path: path, Message: fmt.Sprintf("%s comes from records; only admins may type over it", w.Point.MeasureKey)})
 		}
 	}
@@ -727,21 +729,10 @@ type rowKey struct {
 	p                period.Period
 }
 
-// rowAcc is an entry row being built.
-type rowAcc struct {
-	key       rowKey
-	metricIdx int
-	measure   int
-	subject   entrySubject
-	metrics   []string
-}
-
-// GetDataEntry lists the data-entry rows of one month: every measure of the
-// metrics reported then, at each subject the metric is reported at. Quarterly,
-// biannual, and annual metrics are reported in the last month of their period
-// and carry that period. A row whose measure is derived from records is
-// marked derived; only admins may edit it, and when its stored value was
-// typed the row carries the value records give.
+// GetDataEntry lists the data-entry rows of one month (see loadEntryMonth).
+// A row whose measure is derived from records is marked derived; only admins
+// may edit it, and when its stored value was typed the row carries the value
+// records give.
 func (s *Server) GetDataEntry(ctx context.Context, req GetDataEntryRequestObject) (GetDataEntryResponseObject, error) {
 	p, err := member(ctx)
 	if err != nil {
@@ -760,101 +751,41 @@ func (s *Server) GetDataEntry(ctx context.Context, req GetDataEntryRequestObject
 		return nil, err
 	}
 
-	in, err := s.loadInput(ctx, *p.Tenant, sc.ID, []int{month.FY})
+	em, err := s.loadEntryMonth(ctx, p, sc.ID, month, nil)
 	if err != nil {
 		return nil, err
 	}
 	grid := EntryGrid{Period: month.String(), Rows: []EntryRow{}}
-	vi, ok := newVersionLookup(in).at(month)
-	if !ok {
+	if em.vi == nil {
 		return GetDataEntry200JSONResponse(grid), nil
 	}
-
-	stored := make(map[rowKey]domain.DataPoint, len(in.Data))
-	for _, dp := range in.Data {
-		stored[rowKey{dp.MeasureKey, dp.SubjectID, dp.Period}] = dp
-	}
-
-	subjects := entrySubjects(in, month)
-	byKey := map[rowKey]*rowAcc{}
-	var rows []*rowAcc
-	for mi, m := range vi.v.Content.Metrics {
-		g, ok := frequencyGrain(m.Frequency)
-		if !ok {
-			continue
-		}
-		dataPeriod := in.Cal.Parent(month, g)
-		if end, ok := lastMonth(in.Cal, dataPeriod); !ok || end != month {
-			continue
-		}
-		levels, kinds := map[string]bool{}, map[string]bool{}
-		for _, r := range m.ReportedAt {
-			switch r.Kind {
-			case domain.SubjectLevel:
-				levels[r.ID] = true
-			case domain.SubjectItemKind:
-				kinds[r.ID] = true
-			}
-		}
-		for _, sub := range subjects {
-			if !(sub.level != "" && levels[sub.level]) && !(sub.kind != "" && kinds[sub.kind]) {
-				continue
-			}
-			for _, measure := range vi.idents[m.Key] {
-				k := rowKey{measure, sub.id, dataPeriod}
-				r, exists := byKey[k]
-				if !exists {
-					r = &rowAcc{key: k, metricIdx: mi, measure: vi.measureIdx[measure], subject: sub}
-					byKey[k] = r
-					rows = append(rows, r)
-				}
-				r.metrics = append(r.metrics, m.Key)
-			}
-		}
-	}
-	sort.SliceStable(rows, func(i, j int) bool {
-		a, b := rows[i], rows[j]
-		if a.metricIdx != b.metricIdx {
-			return a.metricIdx < b.metricIdx
-		}
-		if a.measure != b.measure {
-			return a.measure < b.measure
-		}
-		return a.subject.order < b.subject.order
-	})
-
-	acc := newAccess(p, in)
-	admin := p.Membership.Role == domain.RoleAdmin
-	var typedDerived []*rowAcc
-	for _, r := range rows {
-		if !acc.canRead(r.subject.id, r.metrics, month) {
-			continue
-		}
-		derived := vi.derived(r.key.measure)
+	var typedDerived []rowKey
+	for _, sl := range em.slots {
 		row := EntryRow{
-			MeasureKey:  r.key.measure,
-			MeasureName: vi.v.Content.Measures[r.measure].Name,
-			MetricKeys:  append([]string{}, r.metrics...),
-			SubjectId:   r.subject.id,
-			SubjectName: r.subject.name,
-			Period:      periodString(r.key.p),
-			CanEdit:     acc.canWrite(r.subject.id, vi.uses[r.key.measure], month) && (!derived || admin),
+			MeasureKey:  sl.key.measure,
+			MeasureName: em.vi.v.Content.Measures[sl.measureIdx].Name,
+			MetricKeys:  append([]string{}, sl.metrics...),
+			SubjectId:   sl.subject.id,
+			SubjectName: sl.subject.name,
+			Period:      periodString(sl.key.p),
+			CanEdit:     sl.denial == entryimport.Allowed,
 		}
-		if derived {
+		if sl.derived {
+			derived := true
 			row.Derived = &derived
 		}
-		if dp, ok := stored[r.key]; ok {
+		if dp := sl.stored; dp != nil {
 			row.Value, row.NaReason, row.Revision = copyValue(dp.Value), dp.NAReason, dp.Revision
 			src := EntryRowSource(dp.Source)
 			row.Source = &src
-			if derived && dp.Source != domain.SourceRecords {
-				typedDerived = append(typedDerived, r)
+			if sl.derived && dp.Source != domain.SourceRecords {
+				typedDerived = append(typedDerived, sl.key)
 			}
 		}
 		grid.Rows = append(grid.Rows, row)
 	}
 	if len(typedDerived) > 0 {
-		vals, err := s.recordsValues(ctx, *p.Tenant, sc.ID, vi, typedDerived)
+		vals, err := s.recordsValues(ctx, *p.Tenant, sc.ID, em.vi, typedDerived)
 		if err != nil {
 			return nil, err
 		}
@@ -875,7 +806,7 @@ func (s *Server) GetDataEntry(ctx context.Context, req GetDataEntryRequestObject
 // recordsValues derives, for entry rows whose derived measure has a typed
 // value, the value records give, by row key. A slot records do not cover is
 // absent; a measure that cannot be derived gets none.
-func (s *Server) recordsValues(ctx context.Context, tenant domain.Tenant, scorecardID string, vi *versionIndex, rows []*rowAcc) (map[rowKey]float64, error) {
+func (s *Server) recordsValues(ctx context.Context, tenant domain.Tenant, scorecardID string, vi *versionIndex, rows []rowKey) (map[rowKey]float64, error) {
 	din, err := recordimport.LoadDeriveInput(ctx, s.store, tenant, scorecardID)
 	if err != nil {
 		return nil, err
@@ -883,13 +814,13 @@ func (s *Server) recordsValues(ctx context.Context, tenant domain.Tenant, scorec
 	periods := map[string][]period.Period{}
 	var order []string
 	want := map[rowKey]bool{}
-	for _, r := range rows {
-		want[r.key] = true
-		if _, ok := periods[r.key.measure]; !ok {
-			order = append(order, r.key.measure)
+	for _, k := range rows {
+		want[k] = true
+		if _, ok := periods[k.measure]; !ok {
+			order = append(order, k.measure)
 		}
-		if !slices.Contains(periods[r.key.measure], r.key.p) {
-			periods[r.key.measure] = append(periods[r.key.measure], r.key.p)
+		if !slices.Contains(periods[k.measure], k.p) {
+			periods[k.measure] = append(periods[k.measure], k.p)
 		}
 	}
 	out := map[rowKey]float64{}
