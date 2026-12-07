@@ -517,6 +517,10 @@ func (s *Server) PublishVersion(ctx context.Context, req PublishVersionRequestOb
 	return out, nil
 }
 
+// recalculate brings a scorecard's derived points up to date with the stored
+// records under the versions in force, and returns the number of points
+// written or removed. Locked months are left unchanged. The writes are
+// audited against the version whose publication caused them.
 func (s *Server) recalculate(ctx context.Context, p auth.Principal, scorecardID, versionID string) (int, error) {
 	tenantID := p.Tenant.ID
 	writes, err := recordimport.Recalculate(ctx, s.store, *p.Tenant, scorecardID, nil, nil)

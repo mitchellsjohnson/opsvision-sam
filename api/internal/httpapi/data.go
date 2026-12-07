@@ -234,6 +234,12 @@ type writeSet struct {
 	guards  []store.WriteGuard
 }
 
+// prepareWrites validates every write of a batch and authorizes the caller
+// for each. Validation problems are a 400 with per-row details; then a
+// non-admin row in a locked month makes the whole batch a 409 period_locked,
+// and any other row the caller may not write a 403, each listing those rows.
+// withData also loads the stored data of the affected fiscal years (and the
+// year before each), which a preview recomputes against.
 func (s *Server) prepareWrites(ctx context.Context, p auth.Principal, scorecardID string, body *DataBatchRequest, withData bool) (*writeSet, error) {
 	if err := dataWriter(p); err != nil {
 		return nil, err
@@ -480,6 +486,10 @@ func (s *Server) BatchSaveData(ctx context.Context, req BatchSaveDataRequestObje
 	return resp, nil
 }
 
+// restoreCleared recalculates a scorecard's derived values when the batch
+// cleared a derived measure's point, and returns the points written, by
+// writeKey. In a locked month only the cells the batch cleared are
+// recalculated.
 func (s *Server) restoreCleared(ctx context.Context, p auth.Principal, scorecardID string, ws *writeSet) (map[string]domain.DataPoint, error) {
 	var cleared []recordimport.CellRef
 	for i, w := range ws.writes {

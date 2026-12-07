@@ -95,6 +95,11 @@ func (s *Server) entryWriter(ctx context.Context, scorecard string) (auth.Princi
 	return p, sc, dataWriter(p)
 }
 
+// GetEntryTemplate serves the one-metric sheet of a fiscal year: a row per
+// subject the caller may edit the metric for in some month of the year, a
+// column per measure and period, filled in with the saved values. Derived
+// measures and locked months are left out for non-admins because they are
+// not editable.
 func (s *Server) GetEntryTemplate(ctx context.Context, req GetEntryTemplateRequestObject) (GetEntryTemplateResponseObject, error) {
 	p, sc, err := s.entryWriter(ctx, req.Sc)
 	if err != nil {
