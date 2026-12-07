@@ -172,6 +172,8 @@ func TestBudgetMetricSummary(t *testing.T) {
 	}
 }
 
+// longestLinks are 3 links, the most a card's summary excerpt shows, each
+// with 80 four-byte runes of title and a URL at the 2,048-byte limit.
 func longestLinks(t *testing.T) []domain.RCALink {
 	t.Helper()
 	out := make([]domain.RCALink, 0, linksShown)
@@ -185,6 +187,11 @@ func longestLinks(t *testing.T) []domain.RCALink {
 	return out
 }
 
+// TestBudgetAttribution: with 120 incidents and a summary at the maximum,
+// every page of the attribution reads under 32 KB, and the pages together
+// list every incident once. The longest case gives each incident a 1 KB
+// title, which the card cuts to 200 runes, and a URL at the 2,048-byte link
+// limit, under a summary whose excerpt shows the longest links.
 func TestBudgetAttribution(t *testing.T) {
 	cases := []struct {
 		name  string

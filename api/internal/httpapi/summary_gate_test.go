@@ -22,6 +22,10 @@ const (
 	summaryOptional = string(SummaryStateOptional)
 )
 
+// GateItem is one metric of a month in the publish gate: the period of its
+// summary slot (the month, or a coarse metric's counted period), whether
+// that summary is required to publish the month, its state and the company
+// standing.
 type GateItem struct {
 	MetricKey, MetricName string
 	Period                period.Period
@@ -30,6 +34,8 @@ type GateItem struct {
 	Standing              MetricSummaryStanding
 }
 
+// summaryGate judges every metric of the methodology in force for month at
+// company scope, as the publish gate does.
 func (s *Server) summaryGate(ctx context.Context, tenant domain.Tenant, sc string, month period.Period) ([]GateItem, error) {
 	if month.Grain != period.Month {
 		return nil, badRequest("request validation failed", detail{Path: "period", Message: "must be a month"})

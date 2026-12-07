@@ -17,12 +17,15 @@ import (
 	"opsvision/internal/records"
 )
 
+// Attribution pages and excerpts (spec §6.6, §9.2). A page stays under
+// attributionResponseBytes: the rest of a first page (3 summary links at
+// the 2,048-byte URL and 80-rune title limits, the excerpt, 3 children, the
+// gap) is under 10 KB, inside firstPageRestBytes, and its incidents and
+// records share what is left, attributionPageBytes.
 const (
-	firstIncidents  = 5
-	firstRecords    = 10
-	attributionPage = 50
-	// The largest first page outside its lists (3 summary links at the URL
-	// and title limits, the excerpt, 3 children, the gap) is under 10 KB.
+	firstIncidents           = 5
+	firstRecords             = 10
+	attributionPage          = 50
 	attributionResponseBytes = 32 << 10
 	firstPageRestBytes       = 12 << 10
 	attributionPageBytes     = attributionResponseBytes - firstPageRestBytes
@@ -32,6 +35,9 @@ const (
 	excerptRunes             = 60
 )
 
+// explainOpts reuse what the request already loaded and say whether stale
+// is judged. in must be the live (not restated) input; view, when set, a
+// live, as-of view over in with every subject and metric.
 type explainOpts struct {
 	in   *engine.Input
 	view *engine.View
@@ -513,6 +519,9 @@ func hasCellStanding(c *rca.CellFacts) bool {
 
 // ---- staleness ---------------------------------------------------------------
 
+// staleReasons compares a stored summary's basis with the current one (spec
+// §8.4), subjects and incidents, unless the explainer reads every summary
+// as written.
 func (e *explainer) staleReasons(f summaryFacts, r domain.CellRCA) ([]string, error) {
 	if e.opts.noStale {
 		return nil, nil
@@ -524,6 +533,7 @@ func (e *explainer) staleReasons(f summaryFacts, r domain.CellRCA) ([]string, er
 	return e.reasons(f, r.Basis, f.basis(incidents)), nil
 }
 
+// incidentEvidence is incidentKeys over the incidents the explainer loaded.
 func (e *explainer) incidentEvidence(f summaryFacts) ([]string, error) {
 	if len(e.base.links[f.metric.Key]) == 0 {
 		return []string{}, nil
@@ -657,6 +667,8 @@ func nonNil(s []string) []string {
 	return s
 }
 
+// ---- incidents -----------------------------------------------------------------
+
 // loadIncidents loads, in one pass over the record types, the incidents of
 // the metrics not loaded yet.
 func (e *explainer) loadIncidents(metrics ...string) error {
@@ -713,6 +725,9 @@ func joinNonEmpty(parts ...string) string {
 	return strings.Join(out, " · ")
 }
 
+// httpsOnly keeps, with its scheme lowercased, a URL a summary link may
+// have (domain.ValidHTTPS, at most domain.MaxRCAURLBytes), as the web's
+// safeHref does, and drops any other.
 func httpsOnly(u string) string {
 	if l := domain.LowerScheme(u); len(u) <= domain.MaxRCAURLBytes && domain.ValidHTTPS(l) {
 		return l

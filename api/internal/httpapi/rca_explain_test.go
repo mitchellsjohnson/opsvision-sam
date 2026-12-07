@@ -103,12 +103,15 @@ func addIncidents(t *testing.T, e *testEnv, service, prefix string, n int, title
 
 func trackerURL(key string) string { return "https://tracker.example/browse/" + key }
 
+// incidentFixture is one incident on a service, at full impact; group, when
+// set, is the group key of a record a multi-service row fanned out to.
 type incidentFixture struct {
 	key, group, service string
 	start               time.Time
 	length              time.Duration
 }
 
+// addIncidentRecords imports incs from source in one snapshot.
 func addIncidentRecords(t *testing.T, e *testEnv, source string, incs ...incidentFixture) {
 	t.Helper()
 	asOf := domain.Date{Time: time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)}
@@ -135,6 +138,7 @@ func addIncidentRecords(t *testing.T, e *testEnv, source string, incs ...inciden
 	}
 }
 
+// setDowntime sets a demo service's reported downtime for October 2026.
 func setDowntime(t *testing.T, e *testEnv, service string, seconds float64) {
 	t.Helper()
 	if _, err := e.store.PutDataPoints(context.Background(), demo.TenantID, demo.ScorecardID, []store.DataWrite{{Point: domain.DataPoint{
@@ -557,17 +561,23 @@ func TestAttributionErrors(t *testing.T) {
 	e.expectError(t, 404, "not_found", admin, "GET", "/scorecards/nope/attribution?metric=uptime&subject=webhooks&period=2026-M10", nil)
 }
 
+// TestAttributionRemainderRounding: the remainder row is shown when its
+// minutes, rounded with the incidents' to the reported total (spec §5.2,
+// §5.7), are not 0; the shown parts add up to the headline either way. In a
+// 31-day month one hundredth of a point is 4.464 minutes.
 func TestAttributionRemainderRounding(t *testing.T) {
 	cases := []struct {
-		name            string
-		reportedSeconds float64
-		incidents       []incidentFixture
-		headline        string
-		rows            []incidentRow
-		remainder       string
+		name      string
+		reported  float64 // seconds
+		incidents []incidentFixture
+		headline  string
+		rows      []incidentRow
+		remainder string
 	}{
 		{
-			name: "rounds to 0m", reportedSeconds: 22 * 60,
+			// 10.7 + 10.7 + 0.6 = 22: the incidents' .7s take the two spare
+			// minutes, so the 0.6 left over rounds to 0m.
+			name: "rounds to 0m", reported: 22 * 60,
 			incidents: []incidentFixture{
 				{key: "RND-1", service: "Billing Worker", start: oct(5, 10, 0, 0), length: 10*time.Minute + 42*time.Second},
 				{key: "RND-2", service: "Billing Worker", start: oct(9, 10, 0, 0), length: 10*time.Minute + 42*time.Second},
@@ -576,7 +586,9 @@ func TestAttributionRemainderRounding(t *testing.T) {
 			rows:     []incidentRow{{"RND-1", "0.03 pts", "11m"}, {"RND-2", "0.02 pts", "11m"}},
 		},
 		{
-			name: "rounds to 1m", reportedSeconds: 20 * 60,
+			// 10.3 + 9.3 + 0.4 = 20: the 0.4 has the largest remainder and
+			// takes the spare minute.
+			name: "rounds to 1m", reported: 20 * 60,
 			incidents: []incidentFixture{
 				{key: "RND-1", service: "Billing Worker", start: oct(5, 10, 0, 0), length: 10*time.Minute + 18*time.Second},
 				{key: "RND-2", service: "Billing Worker", start: oct(9, 10, 0, 0), length: 9*time.Minute + 18*time.Second},
@@ -586,7 +598,12 @@ func TestAttributionRemainderRounding(t *testing.T) {
 			remainder: "0.00 pts · 1m of the 20m reported",
 		},
 		{
-			name: "rounds to 0m with points", reportedSeconds: 21614,
+			// Ten incidents of 35m 56s (8.05 hundredths each) and 0.9m (0.20
+			// hundredths) left of 360.23m, displayed 0.81 pts short. The
+			// incidents' .93 minute remainders take every spare minute, so
+			// the remainder rounds to 0m and its hundredth goes to the
+			// first incident instead.
+			name: "rounds to 0m with points", reported: 21614,
 			incidents: func() []incidentFixture {
 				var out []incidentFixture
 				for i := range 10 {
@@ -604,7 +621,7 @@ func TestAttributionRemainderRounding(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			e := newDemoEnv(t)
-			setDowntime(t, e, "billing-worker", c.reportedSeconds)
+			setDowntime(t, e, "billing-worker", c.reported)
 			addIncidentRecords(t, e, "incident-tracker", c.incidents...)
 			a := getAttribution(t, e, e.tokens["admin"], "uptime", "billing-worker", "2026-M10", "incidentsCursor", "0")
 			if a.Gap.Headline != c.headline {
@@ -627,24 +644,28 @@ func TestAttributionRemainderRounding(t *testing.T) {
 	}
 }
 
+// TestAttributionExcessAtIdeal: a service shown at 100.00% whose incidents
+// count at least half a minute more than its reported downtime states the
+// excess (spec §5.2), with the incidents' points rounded against their own
+// sum (§5.6); it still has nothing to explain.
 func TestAttributionExcessAtIdeal(t *testing.T) {
 	cases := []struct {
-		name            string
-		reportedSeconds float64
-		length          time.Duration
-		row             incidentRow
-		excess          string
+		name     string
+		reported float64 // seconds
+		length   time.Duration
+		row      incidentRow
+		excess   string
 	}{
-		{name: "1m reported", reportedSeconds: 60, length: 10 * time.Minute, row: incidentRow{"OVER-1", "0.02 pts", "10m"},
+		{name: "1m reported", reported: 60, length: 10 * time.Minute, row: incidentRow{"OVER-1", "0.02 pts", "10m"},
 			excess: "0.02 pts · 9m more than the 1m reported"},
-		{name: "none reported", reportedSeconds: 0, length: 10 * time.Minute, row: incidentRow{"OVER-1", "0.02 pts", "10m"},
+		{name: "none reported", reported: 0, length: 10 * time.Minute, row: incidentRow{"OVER-1", "0.02 pts", "10m"},
 			excess: "0.02 pts · 10m more than the 0m reported"},
-		{name: "under half a minute over", reportedSeconds: 60, length: 84 * time.Second, row: incidentRow{"OVER-1", "", "1m"}},
+		{name: "under half a minute over", reported: 60, length: 84 * time.Second, row: incidentRow{"OVER-1", "", "1m"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			e := newDemoEnv(t)
-			setDowntime(t, e, "checkout-api", c.reportedSeconds)
+			setDowntime(t, e, "checkout-api", c.reported)
 			addIncidentRecords(t, e, "incident-tracker", incidentFixture{key: "OVER-1", service: "Checkout API", start: oct(7, 9, 0, 0), length: c.length})
 			a := getAttribution(t, e, e.tokens["admin"], "uptime", "checkout-api", "2026-M10")
 			if a.Display != "100.00%" || a.Attribution != CellAttributionAttributionNone || a.Gap.Kind != RcaGapKindNone {
@@ -745,6 +766,9 @@ func TestAttributionRemainderAtIdeal(t *testing.T) {
 	}
 }
 
+// TestAttributionRollupSources: at a roll-up, incidents are listed once per
+// source and key (spec §4.6, §5.4): the same key from two sources is two
+// incidents, ordered by source when minutes and start tie.
 func TestAttributionRollupSources(t *testing.T) {
 	e := newDemoEnv(t)
 	addIncidentRecords(t, e, "status-monitor", incidentFixture{key: "DUP-1", service: "Billing Worker", start: oct(7, 9, 0, 0), length: 20 * time.Minute})
@@ -766,6 +790,7 @@ func TestAttributionRollupSources(t *testing.T) {
 	}
 }
 
+// failingRecordsStore fails every ListRecords while fail is set.
 type failingRecordsStore struct {
 	store.Store
 	fail *bool
@@ -778,6 +803,10 @@ func (f failingRecordsStore) ListRecords(ctx context.Context, tenantID, typeID s
 	return f.Store.ListRecords(ctx, tenantID, typeID)
 }
 
+// TestAttributionChildError: when a child's attribution cannot be read the
+// card fails like any other store error instead of reading "Nothing
+// linked". From October the epics measures do not roll up, so the company
+// cell has no value and only its children derive records.
 func TestAttributionChildError(t *testing.T) {
 	fail := false
 	e := newDemoEnvDeps(t, func(d *Deps) { d.Store = failingRecordsStore{Store: d.Store, fail: &fail} })
@@ -828,6 +857,9 @@ func TestAttributionChildError(t *testing.T) {
 	}
 }
 
+// TestHTTPSOnly: a link the API sends is one the web would link (safeHref):
+// https in any case, with a host, no user info and no whitespace, at most
+// 2,048 bytes, with its scheme lowercased.
 func TestHTTPSOnly(t *testing.T) {
 	long := "https://docs.example/" + strings.Repeat("a", 2048-len("https://docs.example/"))
 	cases := []struct{ in, want string }{

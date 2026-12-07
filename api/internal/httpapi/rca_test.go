@@ -295,6 +295,10 @@ func TestPutMetricSummaryLinks(t *testing.T) {
 	}
 }
 
+// TestPutMetricSummaryRequirement: the requirement a write returns is the
+// publish gate's verdict for the month that closes the period. A coarse
+// period is judged in its closing month (2026-M06 closes 2026-Q2 and
+// 2026-H1), never in a later month that only lists it.
 func TestPutMetricSummaryRequirement(t *testing.T) {
 	e := newDemoEnv(t)
 	clearSummaries(t, e)
@@ -327,6 +331,7 @@ func TestPutMetricSummaryRequirement(t *testing.T) {
 	}
 }
 
+// dataReadStore records the fiscal years of every data read.
 type dataReadStore struct {
 	store.Store
 	mu    sync.Mutex
@@ -348,6 +353,9 @@ func (d *dataReadStore) reads() [][]int {
 	return out
 }
 
+// TestDeleteMetricSummaryDataReads: a delete reads no data points, since it
+// needs only the org tree to find the company; a delete that loses a race
+// reads data for the standing in its 409 body.
 func TestDeleteMetricSummaryDataReads(t *testing.T) {
 	var ds *dataReadStore
 	e := newDemoEnvDeps(t, func(d *Deps) {
