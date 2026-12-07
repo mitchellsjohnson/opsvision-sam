@@ -160,17 +160,24 @@ func (e *explainer) recordsEvidence(out *CellAttribution, gin *rca.GapInput, v d
 		ranked = rca.RankAmounts(per1, cs)
 	}
 	for _, r := range ranked {
-		c := apiContribution(r.C, subjectOf[[2]string{r.C.Source, r.C.ExternalID}])
-		c.ExternalId, c.Title, c.Priority = rca.ClipID(c.ExternalId, importedKeyRunes), rca.Clip(c.Title, importedTitleRunes), rca.Clip(c.Priority, importedTagRunes)
-		c.Url = httpsOnly(c.Url)
-		rec := RcaRecord{Contribution: c, Note: r.Note}
+		var impact *string
 		if r.ImpactDisplay != "" {
 			s := r.ImpactDisplay + unit
-			rec.ImpactDisplay = &s
+			impact = &s
 		}
-		out.Records = append(out.Records, rec)
+		out.Records = append(out.Records, apiRecord(r.C, subjectOf[[2]string{r.C.Source, r.C.ExternalID}], r.Note, impact))
 	}
 	return nil
+}
+
+// apiRecord is a record as the card shows it: its imported text cut and its
+// link kept only if it is plain HTTPS.
+func apiRecord(c records.Contribution, subject, note string, impact *string) RcaRecord {
+	out := apiContribution(c, subject)
+	out.ExternalId = rca.ClipID(out.ExternalId, importedKeyRunes)
+	out.Title, out.Priority = rca.Clip(out.Title, importedTitleRunes), rca.Clip(out.Priority, importedTagRunes)
+	out.Url = httpsOnly(out.Url)
+	return RcaRecord{Contribution: out, Note: note, ImpactDisplay: impact}
 }
 
 // deriveOf derives measure ms for period per once per request.

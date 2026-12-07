@@ -651,12 +651,15 @@ func (e *explainer) rollupIncidents(out *CellAttribution, m domain.Metric, below
 	return nil
 }
 
-// Imported text is cut to these lengths on the card, so one incident or
-// record stays a small part of a page however long its source fields are.
+// Imported text is cut to these lengths on the card, and a row names at most
+// noteKeys overlapping and noteKeys same-window incidents before it counts
+// the rest, so one incident or record stays a small part of a page however
+// long its source fields are.
 const (
 	importedTitleRunes = 200
 	importedKeyRunes   = rca.KeyRunes
 	importedTagRunes   = 64
+	noteKeys           = 5
 )
 
 func apiIncident(in rca.Incident, minutes float64, counted, points string, notes, subjects []string) RcaIncident {
@@ -671,10 +674,6 @@ func apiIncident(in rca.Incident, minutes float64, counted, points string, notes
 }
 
 // incidentNotes are an incident's notes as the card shows them (spec §5.2–§5.4).
-// noteKeys is how many overlapping and same-window incidents a row names
-// before it counts the rest, so one row's notes stay bounded.
-const noteKeys = 5
-
 func incidentNotes(it rca.Counted, counted float64, sources map[string]string, label string) []string {
 	var out []string
 	keys := make([]string, 0, len(it.Overlaps))
