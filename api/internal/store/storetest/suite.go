@@ -96,6 +96,7 @@ func Run(t *testing.T, newStore func(t *testing.T) store.Store) {
 		{"AssistantDraftIsolation", assistantDraftIsolation},
 		{"AssistantDraftOneWriterWins", assistantDraftOneWriterWins},
 		{"RCAs", rcas},
+		{"CloseConfig", closeConfig},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, newStore(t)) })
