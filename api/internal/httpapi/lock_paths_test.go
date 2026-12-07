@@ -236,6 +236,48 @@ var lockCases = []struct {
 		}
 	}},
 
+	{"entry/lock and canEdit come from one read", func(t *testing.T) {
+		e := lockedOps(t)
+		for _, c := range []struct {
+			month    string
+			wantLock bool
+		}{{"2026-M10", true}, {"2026-M11", false}} {
+			var g struct {
+				Rows []entryRowJSON  `json:"rows"`
+				Lock json.RawMessage `json:"lock"`
+			}
+			e.expect(t, 200, e.tokens["t1-contributor"], "GET", "/scorecards/ops/entry?period="+c.month, nil, &g)
+			if len(g.Rows) == 0 {
+				t.Fatalf("%s: no entry rows", c.month)
+			}
+			var lock *struct {
+				ScorecardID string `json:"scorecardId"`
+				Period      string `json:"period"`
+			}
+			if err := json.Unmarshal(g.Lock, &lock); err != nil || g.Lock == nil {
+				t.Fatalf("%s: lock = %s, want an object or null (%v)", c.month, g.Lock, err)
+			}
+			if (lock != nil) != c.wantLock {
+				t.Fatalf("%s: lock = %s, want locked %v", c.month, g.Lock, c.wantLock)
+			}
+			if lock != nil && (lock.ScorecardID != "ops" || lock.Period != c.month) {
+				t.Errorf("%s: lock = %s, want ops %s", c.month, g.Lock, c.month)
+			}
+			editable := 0
+			for _, r := range g.Rows {
+				if r.CanEdit {
+					editable++
+				}
+			}
+			if c.wantLock && editable != 0 {
+				t.Errorf("%s: %d rows editable in a locked month, want none", c.month, editable)
+			}
+			if !c.wantLock && editable == 0 {
+				t.Errorf("%s: no row editable in an open month", c.month)
+			}
+		}
+	}},
+
 	{"entry template/contributor leaves out the locked month", func(t *testing.T) {
 		e := lockedOps(t)
 		wb, _, _ := e.template(t, e.tokens["t1-contributor"], "on_time_pct", 2026)

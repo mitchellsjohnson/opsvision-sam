@@ -766,6 +766,10 @@ func (s *Server) GetDataEntry(ctx context.Context, req GetDataEntryRequestObject
 		return nil, err
 	}
 	grid := EntryGrid{Period: month.String(), Rows: []EntryRow{}}
+	if l, locked := em.acc.locks.Covering(month); locked {
+		pl := apiPeriodLock(l)
+		grid.Lock = &pl
+	}
 	if em.vi == nil {
 		return GetDataEntry200JSONResponse(grid), nil
 	}

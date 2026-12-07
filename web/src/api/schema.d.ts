@@ -2382,6 +2382,8 @@ export interface components {
         EntryGrid: {
             period: components["schemas"]["Period"];
             rows: components["schemas"]["EntryRow"][];
+            /** @description The month's lock when the response was built, or null for an open month. */
+            lock: components["schemas"]["PeriodLock"] | null;
         };
         DataWrite: {
             measureKey: components["schemas"]["Key"];

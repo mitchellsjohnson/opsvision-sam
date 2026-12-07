@@ -3512,12 +3512,16 @@ components:
             give, when records cover the period.
     EntryGrid:
       type: object
-      required: [period, rows]
+      required: [period, rows, lock]
       properties:
         period: { $ref: '#/components/schemas/Period' }
         rows:
           type: array
           items: { $ref: '#/components/schemas/EntryRow' }
+        lock:
+          allOf: [{ $ref: '#/components/schemas/PeriodLock' }]
+          nullable: true
+          description: The month's lock when the response was built, or null for an open month.
     DataWrite:
       type: object
       required: [measureKey, subjectId, period, expectedRevision]
