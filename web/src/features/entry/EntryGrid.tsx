@@ -41,6 +41,7 @@ import {
   type Field,
   type Saved,
 } from './entryModel'
+import { EntryImportButton } from './import/EntryImportButton'
 import { parseEntryValue, parsePaste } from './pasteParser'
 
 type Cell = components['schemas']['Cell']
@@ -225,6 +226,15 @@ function GridBody({
   const tooMany = writes.length > MAX_WRITES
   const hasUnsaved = writes.length > 0 || issues.length > 0
   const canEditAny = items.some((i) => i.row.canEdit)
+  const unsavedCount = items.filter((i) => i.analysis.dirty || i.analysis.issue).length
+  const editableMetrics = useMemo(() => {
+    const seen = new Map<string, string>()
+    for (const r of rows) {
+      if (!r.canEdit) continue
+      for (const k of r.metricKeys) if (!seen.has(k)) seen.set(k, metricNames.get(k) ?? k)
+    }
+    return Array.from(seen, ([key, name]) => ({ key, name }))
+  }, [rows, metricNames])
 
   // Debounced preview of what the edits would do to the metrics.
   const { mutate: requestPreview } = preview
@@ -601,6 +611,13 @@ function GridBody({
           >
             Discard changes
           </button>
+          <EntryImportButton
+            scorecardId={scorecardId}
+            period={period}
+            periodLabel={periodLabel}
+            metrics={editableMetrics}
+            unsavedCount={unsavedCount}
+          />
           <p role="status" className="text-sm font-medium text-ink">
             {status}
           </p>
