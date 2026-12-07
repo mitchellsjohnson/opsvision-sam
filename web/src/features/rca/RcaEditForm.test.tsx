@@ -171,6 +171,7 @@ describe('RcaEditForm: links', () => {
     renderForm({ ...uptimeSummary, links: linksOf(24), linksTotal: 24 })
     fireEvent.click(await screen.findByRole('button', { name: 'Add link' }))
     expect(titles()).toHaveLength(25)
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Link 25 title' }))
     expect(screen.getByText('24 / 25 links')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Add link' }))
     expect(titles()).toHaveLength(25)
