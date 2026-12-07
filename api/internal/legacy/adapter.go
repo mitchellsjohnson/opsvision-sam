@@ -47,18 +47,7 @@ func ParseWorkbook(wb *xlsx.Workbook, t Template, base *engine.Input) changeset.
 		cs.Findings = append(cs.Findings, fs...)
 		return cs
 	}
-	if base == nil {
-		base = &engine.Input{}
-	}
-	p := &parser{
-		wb: wb, t: t, base: base, cs: &cs,
-		sheets:   map[string]*xlsx.Sheet{},
-		seen:     map[writeKey]string{},
-		consumed: map[string]map[string]bool{},
-	}
-	for i := range wb.Sheets {
-		p.sheets[norm(wb.Sheets[i].Name)] = &wb.Sheets[i]
-	}
+	p := newParser(wb, t, base, &cs)
 	for _, sm := range t.Sheets {
 		p.dataSheet(sm)
 	}
@@ -113,6 +102,22 @@ type parser struct {
 
 	imported []importedCell
 	ytd      []ytdCheck
+}
+
+func newParser(wb *xlsx.Workbook, t Template, base *engine.Input, cs *changeset.ChangeSet) *parser {
+	if base == nil {
+		base = &engine.Input{}
+	}
+	p := &parser{
+		wb: wb, t: t, base: base, cs: cs,
+		sheets:   map[string]*xlsx.Sheet{},
+		seen:     map[writeKey]string{},
+		consumed: map[string]map[string]bool{},
+	}
+	for i := range wb.Sheets {
+		p.sheets[norm(wb.Sheets[i].Name)] = &wb.Sheets[i]
+	}
+	return p
 }
 
 func (p *parser) find(severity, sheet, cell, format string, a ...any) {
