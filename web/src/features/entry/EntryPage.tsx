@@ -59,7 +59,7 @@ export function EntryPage() {
             Entering <strong className="font-semibold text-ink">{label}</strong>. Type a value, paste from a
             spreadsheet, or use the arrow keys and Enter to move between rows.
           </p>
-          <div className="mt-2 flex flex-wrap items-start gap-2 empty:hidden">
+          <div className="flex flex-wrap items-start gap-2 has-[>:not(:empty)]:mt-2">
             <EntryLockStatus scorecardId={chosen.id} period={month} periodLabel={label} />
             <PeriodLockControl scorecardId={chosen.id} period={month} periodLabel={label} />
           </div>

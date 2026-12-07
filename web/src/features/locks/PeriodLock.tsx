@@ -27,7 +27,8 @@ function lockSentence(lock: PeriodLock, isAdmin: boolean, periodLabel: string, f
 
 /**
  * The month's lock on Enter data. Its status node stays mounted, even while the locks
- * load, so a lock or unlock made while the page is open is announced.
+ * load, so a lock or unlock made while the page is open is announced. Empty, it takes
+ * no layout space.
  */
 export function EntryLockStatus({ scorecardId, period, periodLabel }: PeriodLockProps) {
   const me = useMe()
@@ -48,9 +49,9 @@ export function EntryLockStatus({ scorecardId, period, periodLabel }: PeriodLock
   return (
     <p
       role="status"
-      className={clsx(
-        text !== '' && 'flex items-start gap-1.5 rounded-md border border-status-y bg-status-y-bg p-3 text-sm',
-      )}
+      className={
+        text === '' ? 'sr-only' : 'flex items-start gap-1.5 rounded-md border border-status-y bg-status-y-bg p-3 text-sm'
+      }
     >
       {text !== '' && lock && <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />}
       {text !== '' && <span>{text}</span>}
