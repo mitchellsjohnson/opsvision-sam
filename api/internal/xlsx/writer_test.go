@@ -51,6 +51,25 @@ func TestWriteRoundTripsThroughOpen(t *testing.T) {
 	}
 }
 
+func TestWriteRoundTripsXMLSpecialText(t *testing.T) {
+	texts := []string{`R&D <north> "quoted" 'single'`, "  leading and trailing  ", "a & b\nsecond line", "<c r=\"A1\"/>"}
+	row := make([]any, len(texts))
+	for i, s := range texts {
+		row[i] = s
+	}
+	const name = `R&D 'Q4' <draft>`
+	wb := mustOpen(t, build(t, []OutSheet{{Name: name, Rows: [][]any{row}}}))
+	if len(wb.Sheets) != 1 || wb.Sheets[0].Name != name {
+		t.Fatalf("sheets = %+v, want one named %q", wb.Sheets, name)
+	}
+	for i, want := range texts {
+		ref := ColumnName(i+1) + "1"
+		if c := cell(t, wb.Sheets[0], ref); c.Text != want {
+			t.Errorf("%s = %q, want %q", ref, c.Text, want)
+		}
+	}
+}
+
 func TestWriteRefusesWhatExcelRefuses(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
