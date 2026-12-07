@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import clsx from 'clsx'
-import { Lock, Pencil, TriangleAlert, UserCheck } from 'lucide-react'
+import { Check, Lock, Pencil, TriangleAlert, UserCheck } from 'lucide-react'
 import {
   Fragment,
   useCallback,
@@ -644,8 +644,13 @@ function GridBody({
             aria-describedby={anyMine ? undefined : `${uid}-mine-hint`}
             className="inline-flex items-center gap-1 rounded-md border border-ink/30 bg-white px-3 py-2 text-sm font-medium hover:bg-cream aria-pressed:border-accent-deep aria-pressed:bg-accent-deep aria-pressed:text-white disabled:opacity-50"
           >
-            <UserCheck aria-hidden="true" size={16} />
+            {filtering ? <Check aria-hidden="true" size={16} /> : <UserCheck aria-hidden="true" size={16} />}
             My metrics
+            {filtering && (
+              <span aria-hidden="true" className="rounded-full bg-white px-1.5 text-xs font-semibold text-accent-deep">
+                On
+              </span>
+            )}
           </button>
           {!anyMine && (
             <span id={`${uid}-mine-hint`} className="text-sm text-ink/80">

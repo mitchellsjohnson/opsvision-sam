@@ -988,6 +988,19 @@ describe('owners and due dates', () => {
     expect(value('Defects', 'Unit C')).toBeTruthy()
   })
 
+  it('marks My metrics as on with text, not only colour', async () => {
+    const { user } = setup(ownedRows())
+    await ready()
+    await waitFor(() => expect((myMetrics() as HTMLButtonElement).disabled).toBe(false))
+    expect(within(myMetrics()).queryByText('On')).toBeNull()
+    await user.click(myMetrics())
+    expect(myMetrics().getAttribute('aria-pressed')).toBe('true')
+    expect(within(myMetrics()).getByText('On')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'My metrics', pressed: true })).toBe(myMetrics())
+    await user.click(myMetrics())
+    expect(within(myMetrics()).queryByText('On')).toBeNull()
+  })
+
   it("keeps each input's row index into all rows while filtered", async () => {
     const { user } = setup(ownedRows())
     await ready()
