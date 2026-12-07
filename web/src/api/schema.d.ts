@@ -628,7 +628,8 @@ export interface paths {
          * @description The attribution of one cell (metric, subject, period): the gap from
          *     its displayed value to its ideal or best status, the incidents and
          *     records behind it (5 incidents and 10 records on the first page,
-         *     then pages of 50 through the cursors), the rest that nothing
+         *     then pages of up to 50 through the cursors, fewer when their JSON
+         *     would pass 20 KB), the rest that nothing
          *     explains, the worst readable children at a roll-up, and the
          *     metric's exec summary for the period as context. A cell with
          *     nothing to explain is 200 with `attribution: none`. Any member who
@@ -2870,13 +2871,13 @@ export interface components {
             /** @enum {string} */
             attribution: "available" | "none";
             gap: components["schemas"]["RcaGap"];
-            /** @description 5 on the first page, then pages of 50. */
+            /** @description 5 at most on the first page, then up to 50 a page; a page stops before its incidents and records pass 20 KB as JSON, and has at least one. */
             incidents: components["schemas"]["RcaIncident"][];
             incidentsTotal: number;
             incidentsCursor?: string;
             unexplained?: components["schemas"]["RcaRemainder"] | null;
             excess?: components["schemas"]["RcaRemainder"] | null;
-            /** @description 10 on the first page, then pages of 50. */
+            /** @description 10 at most on the first page, then up to 50 a page; a page stops before its incidents and records pass 20 KB as JSON, and has at least one. */
             records: components["schemas"]["RcaRecord"][];
             recordsTotal: number;
             recordsCursor?: string;

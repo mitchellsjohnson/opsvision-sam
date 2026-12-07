@@ -75,7 +75,7 @@ func scopedViewer(t *testing.T, e *testEnv, unit string) string {
 
 // addIncidents stores n one-minute October incidents on one service in a
 // snapshot of its own, from the demo's incident source, each titled by title.
-func addIncidents(t *testing.T, e *testEnv, service, prefix string, n int, title func(i int) string) {
+func addIncidents(t *testing.T, e *testEnv, service, prefix string, n int, title func(i int) string, url func(key string) string) {
 	t.Helper()
 	asOf := domain.Date{Time: time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)}
 	sn := domain.Snapshot{ID: "snap-" + prefix, RecordType: records.IncidentTypeID, Source: "incident-tracker", AsOf: asOf,
@@ -86,7 +86,7 @@ func addIncidents(t *testing.T, e *testEnv, service, prefix string, n int, title
 		day := domain.Date{Time: time.Date(2026, time.October, 1+i%28, 0, 0, 0, 0, time.UTC)}
 		key := fmt.Sprintf("%s-%03d", prefix, i+1)
 		f := domain.RecordFields{SubjectKey: service, Title: title(i), Category: "incident", Priority: "SEV3", Status: "Resolved",
-			URL: "https://tracker.example/browse/" + key, State: domain.StateDone, CreatedAt: day, CompletedAt: &day,
+			URL: url(key), State: domain.StateDone, CreatedAt: day, CompletedAt: &day,
 			Attributes: map[string]any{
 				records.AttrStartedAt: start.Format(time.RFC3339), records.AttrEndedAt: start.Add(time.Minute).Format(time.RFC3339),
 				records.AttrImpactPct: 100.0,
@@ -98,6 +98,8 @@ func addIncidents(t *testing.T, e *testEnv, service, prefix string, n int, title
 		t.Fatal(err)
 	}
 }
+
+func trackerURL(key string) string { return "https://tracker.example/browse/" + key }
 
 // incidentFixture is one incident on a service, at full impact; group, when
 // set, is the group key of a record a multi-service row fanned out to.
@@ -121,7 +123,7 @@ func addIncidentRecords(t *testing.T, e *testEnv, source string, incs ...inciden
 			id = in.group + "@" + in.service
 		}
 		f := domain.RecordFields{SubjectKey: in.service, Title: in.key + " on " + in.service, Category: "incident", Priority: "SEV3",
-			Status: "Resolved", URL: "https://tracker.example/browse/" + in.key, State: domain.StateDone, CreatedAt: day, CompletedAt: &day,
+			Status: "Resolved", URL: trackerURL(in.key), State: domain.StateDone, CreatedAt: day, CompletedAt: &day,
 			GroupKey: in.group, Attributes: map[string]any{
 				records.AttrStartedAt: in.start.Format(time.RFC3339), records.AttrEndedAt: in.start.Add(in.length).Format(time.RFC3339),
 				records.AttrImpactPct: 100.0,
@@ -422,7 +424,7 @@ func TestAttributionCompanyUptime(t *testing.T) {
 // in pages of 50; the arithmetic covers all 37 on every page.
 func TestAttributionPaging(t *testing.T) {
 	e := newDemoEnv(t)
-	addIncidents(t, e, "Billing Worker", "BUS", 37, func(i int) string { return fmt.Sprintf("Event bus partition stall %d", i+1) })
+	addIncidents(t, e, "Billing Worker", "BUS", 37, func(i int) string { return fmt.Sprintf("Event bus partition stall %d", i+1) }, trackerURL)
 	admin := e.tokens["admin"]
 	first := getAttribution(t, e, admin, "uptime", "billing-worker", "2026-M10")
 	if first.Attribution != CellAttributionAttributionAvailable {

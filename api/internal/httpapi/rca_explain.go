@@ -17,15 +17,19 @@ import (
 	"opsvision/internal/records"
 )
 
-// Attribution pages and excerpts (spec §6.6, §9.2).
+// Attribution pages and excerpts (spec §6.6, §9.2). attributionPageBytes
+// bounds a page's incidents and records as JSON: the rest of a first page
+// (3 summary links at the 2,048-byte URL and 80-rune title limits, the
+// excerpt, 3 children, the gap) is under 10 KB, so a page stays under 32 KB.
 const (
-	firstIncidents  = 5
-	firstRecords    = 10
-	attributionPage = 50
-	maxChildren     = 3
-	maxEvidence     = 5
-	linksShown      = 3
-	excerptRunes    = 60
+	firstIncidents       = 5
+	firstRecords         = 10
+	attributionPage      = 50
+	attributionPageBytes = 20 << 10
+	maxChildren          = 3
+	maxEvidence          = 5
+	linksShown           = 3
+	excerptRunes         = 60
 )
 
 // explainOpts reuse what the request already loaded and say whether stale

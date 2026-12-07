@@ -288,7 +288,7 @@ All of it reads the existing contributions (`records.Derive` with contributions,
 
 ### 6.6 Limits: everything imported is available
 
-Imported incidents and records are **unlimited**. The card shows the first **5 incidents** or **10 records** in evidence order, then `Show all 37 incidents` / `Show all 34 epics`, which expands the list in the card, loading pages of 50 (`attributionCursor`, §9.1) as the reader scrolls to the end of what is loaded; `Show fewer` collapses it. Arithmetic (headline, bar, remainder) always covers every incident, not only the loaded ones.
+Imported incidents and records are **unlimited**. The card shows the first **5 incidents** or **10 records** in evidence order, then `Show all 37 incidents` / `Show all 34 epics`, which expands the list in the card, loading pages of up to 50, fewer when their incidents or records would pass 20 KB as JSON (`attributionCursor`, §9.1), as the reader scrolls to the end of what is loaded; `Show fewer` collapses it. Arithmetic (headline, bar, remainder) always covers every incident, not only the loaded ones.
 
 ## 7. Incident record type and templates
 
@@ -513,12 +513,12 @@ CellAttribution:          # was CellRca; the per-cell note fields are gone
     status: { type: string }
     attribution: { type: string, enum: [available, none] }
     gap: { $ref: '#/components/schemas/RcaGap' }
-    incidents: { type: array, items: { $ref: '#/components/schemas/RcaIncident' }, description: '5 on the first page, then pages of 50.' }
+    incidents: { type: array, items: { $ref: '#/components/schemas/RcaIncident' }, description: '5 at most on the first page, then up to 50 a page; a page stops before its incidents and records pass 20 KB as JSON, and has at least one.' }
     incidentsTotal: { type: integer, minimum: 0 }
     incidentsCursor: { type: string }
     unexplained: { allOf: [{ $ref: '#/components/schemas/RcaRemainder' }], nullable: true }
     excess: { allOf: [{ $ref: '#/components/schemas/RcaRemainder' }], nullable: true }
-    records: { type: array, items: { $ref: '#/components/schemas/RcaRecord' }, description: '10 on the first page, then pages of 50.' }
+    records: { type: array, items: { $ref: '#/components/schemas/RcaRecord' }, description: '10 at most on the first page, then up to 50 a page; a page stops before its incidents and records pass 20 KB as JSON, and has at least one.' }
     recordsTotal: { type: integer, minimum: 0 }
     recordsCursor: { type: string }
     recordsSummary: { type: string, example: '3 of 11 epics missed' }
@@ -611,7 +611,7 @@ The explainer loads once per request: the engine input and the computed view for
 |---|---|---|
 | Demo Overview view | 1 MB as sent, MCP 512 KB raw, SAM 64 KB cut | gzipped size grows ≤ 2% with `Cell.summary`; raw under 512 KB |
 | `getMetricSummary` at the maximum (280 characters, 25 links at the 16 KB cap, 5 evidence keys) | SAM 64 KB cut | raw under 24 KB |
-| `getCellAttribution` first page (5 incidents, 10 records, 3 children, summary excerpt) | SAM 64 KB cut | raw under 32 KB; each further page of 50 under 64 KB |
+| `getCellAttribution` first page (5 incidents, 10 records, 3 children, summary excerpt) and each further page (up to 50, its incidents or records at most 20 KB) | SAM 64 KB cut | raw under 32 KB per page |
 | `listMetricSummaries`, 200 metrics, default (excerpts, first 3 links) | MCP 512 KB raw | raw under 384 KB (worst case 3 × 2 KB URLs per row) |
 | `listMetricSummaries?full=true`, one page of 16 at the maximum | MCP 512 KB raw; 1 MB as sent | raw under 480 KB |
 | `getReportDocument` (no summaries in it any more) | 1 MB as sent | unchanged from today |

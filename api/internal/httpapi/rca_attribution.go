@@ -3,6 +3,7 @@ package httpapi
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math"
@@ -35,7 +36,8 @@ type attributionCursors struct {
 
 // attribution is one cell's card (spec §9.2): its gap, evidence and remainder,
 // at the first page (5 incidents, 10 records, the worst 3 children and the
-// metric's summary as context) or a later page of 50 incidents or records.
+// metric's summary as context) or a later page of 50 incidents or records,
+// either list cut short at attributionPageBytes.
 func (e *explainer) attribution(metric, subject string, per period.Period, d explainDepth, c attributionCursors) (CellAttribution, error) {
 	month, ok := lastMonth(e.in.Cal, per)
 	v, vok := engine.VersionFor(e.in.Versions, per, e.in.Cal)
@@ -60,27 +62,25 @@ func (e *explainer) attribution(metric, subject string, per period.Period, d exp
 	}
 	incs, recs := out.Incidents, out.Records
 	out.IncidentsTotal, out.RecordsTotal = len(incs), len(recs)
-	page := func(n, from, size int) (lo, hi int, next *string) {
-		lo = min(from, n)
-		hi = min(lo+size, n)
-		if hi < n {
-			s := strconv.Itoa(hi)
-			next = &s
-		}
-		return lo, hi, next
-	}
 	switch {
 	case c.incidents != nil:
-		lo, hi, next := page(len(incs), *c.incidents, attributionPage)
-		out.Incidents, out.IncidentsCursor, out.Records = incs[lo:hi], next, []RcaRecord{}
+		if out.Incidents, out.IncidentsCursor, _, err = pageOf(incs, *c.incidents, attributionPage, attributionPageBytes); err != nil {
+			return CellAttribution{}, err
+		}
+		out.Records = []RcaRecord{}
 	case c.records != nil:
-		lo, hi, next := page(len(recs), *c.records, attributionPage)
-		out.Records, out.RecordsCursor, out.Incidents = recs[lo:hi], next, []RcaIncident{}
+		if out.Records, out.RecordsCursor, _, err = pageOf(recs, *c.records, attributionPage, attributionPageBytes); err != nil {
+			return CellAttribution{}, err
+		}
+		out.Incidents = []RcaIncident{}
 	default:
-		lo, hi, next := page(len(incs), 0, firstIncidents)
-		out.Incidents, out.IncidentsCursor = incs[lo:hi], next
-		lo, hi, next = page(len(recs), 0, firstRecords)
-		out.Records, out.RecordsCursor = recs[lo:hi], next
+		var left int
+		if out.Incidents, out.IncidentsCursor, left, err = pageOf(incs, 0, firstIncidents, attributionPageBytes); err != nil {
+			return CellAttribution{}, err
+		}
+		if out.Records, out.RecordsCursor, _, err = pageOf(recs, 0, firstRecords, left); err != nil {
+			return CellAttribution{}, err
+		}
 		if d == depthFull {
 			s, err := e.cardSummary(v, m, per, month)
 			if err != nil {
@@ -90,6 +90,32 @@ func (e *explainer) attribution(metric, subject string, per period.Period, d exp
 		}
 	}
 	return out, nil
+}
+
+// pageOf is the page of items that starts at offset from: at most size of
+// them and budget bytes of JSON, but always one when any is left so paging
+// moves on. It returns the next page's cursor (nil at the end) and the
+// budget left.
+func pageOf[T any](items []T, from, size, budget int) ([]T, *string, int, error) {
+	lo := min(from, len(items))
+	hi := lo
+	for hi < len(items) && hi-lo < size {
+		b, err := json.Marshal(items[hi])
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		if hi > lo && len(b)+1 > budget {
+			break
+		}
+		budget -= len(b) + 1
+		hi++
+	}
+	var next *string
+	if hi < len(items) {
+		s := strconv.Itoa(hi)
+		next = &s
+	}
+	return items[lo:hi], next, budget, nil
 }
 
 // cardSummary is the metric's summary shown as context on a cell's card: the
