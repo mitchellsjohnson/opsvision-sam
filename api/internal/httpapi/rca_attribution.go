@@ -19,8 +19,6 @@ import (
 	"opsvision/internal/rca"
 )
 
-// explainDepth is how much the explainer computes for a cell: the
-// attribution alone, or with its worst children and the metric's summary.
 type explainDepth int
 
 const (
@@ -34,10 +32,6 @@ type attributionCursors struct {
 	incidents, records *int
 }
 
-// attribution is one cell's card (spec §9.2): its gap, evidence and remainder,
-// at the first page (5 incidents, 10 records, the worst 3 children and the
-// metric's summary as context) or a later page of 50 incidents or records,
-// either list cut short at attributionPageBytes.
 func (e *explainer) attribution(metric, subject string, per period.Period, d explainDepth, c attributionCursors) (CellAttribution, error) {
 	month, ok := lastMonth(e.in.Cal, per)
 	v, vok := engine.VersionFor(e.in.Versions, per, e.in.Cal)
@@ -92,17 +86,13 @@ func (e *explainer) attribution(metric, subject string, per period.Period, d exp
 	return out, nil
 }
 
-// pageOf is the page of items that starts at offset from: at most size of
-// them and budget bytes of JSON, but always one when any is left so paging
-// moves on. It returns the next page's cursor (nil at the end) and the
-// budget left.
-func pageOf[T any](items []T, from, size, budget int) ([]T, *string, int, error) {
+func pageOf[T any](items []T, from, size, budget int) (page []T, next *string, budgetLeft int, err error) {
 	lo := min(from, len(items))
 	hi := lo
 	for hi < len(items) && hi-lo < size {
-		b, err := json.Marshal(items[hi])
-		if err != nil {
-			return nil, nil, 0, err
+		b, merr := json.Marshal(items[hi])
+		if merr != nil {
+			return nil, nil, 0, merr
 		}
 		if hi > lo && len(b)+1 > budget {
 			break
@@ -110,7 +100,6 @@ func pageOf[T any](items []T, from, size, budget int) ([]T, *string, int, error)
 		budget -= len(b) + 1
 		hi++
 	}
-	var next *string
 	if hi < len(items) {
 		s := strconv.Itoa(hi)
 		next = &s
@@ -543,8 +532,6 @@ func (e *explainer) downtimeRows(out *CellAttribution, dt rca.Downtime, g rca.Ga
 		mins = append(mins, it.Minutes)
 	}
 	excess := dt.Excess >= 0.5
-	// An excess is rounded against its own sum, so it has points even when
-	// the cell shows no gap.
 	withPoints := g.Units != nil || excess
 	remainder := false
 	var ptsR, minsR []float64
@@ -553,8 +540,6 @@ func (e *explainer) downtimeRows(out *CellAttribution, dt rca.Downtime, g rca.Ga
 		minsR = rca.RoundParts(mins, math.Round(sum(mins)), 0)
 	} else {
 		minsR = rca.RoundParts(append(mins, dt.Unexplained), math.Round(dt.ReportedMinutes), 0)
-		// A remainder that rounds to 0m is not shown, so it takes no points
-		// either: the incidents' points alone add up to the headline.
 		remainder = minsR[n] != 0
 		if remainder {
 			pts = append(pts, dt.Unexplained/dt.PeriodMinutes*100)
@@ -592,10 +577,6 @@ func (e *explainer) downtimeRows(out *CellAttribution, dt rca.Downtime, g rca.Ga
 	}
 }
 
-// rollupIncidents lists, at a roll-up, the incidents of the readable
-// reporting subjects below, once per source and group key (one incident
-// that hit three services is listed once, "3 services"), with minutes
-// summed per service and no roll-up points (spec §4.6).
 func (e *explainer) rollupIncidents(out *CellAttribution, m domain.Metric, below []rca.SubjectFacts, per period.Period) error {
 	incs, err := e.incidentsOf(m.Key)
 	if err != nil {

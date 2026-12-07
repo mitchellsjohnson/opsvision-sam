@@ -346,8 +346,6 @@ func (c *summaryContext) noun(m domain.Metric) rca.NounForms {
 	return rca.Nouns(c.levelName[level], "unit")
 }
 
-// incidentEvidence is incidentKeys over the incidents of the facts' metric,
-// loaded for this request.
 func (s *Server) incidentEvidence(ctx context.Context, tenantID, sc string, in *engine.Input, f summaryFacts) ([]string, error) {
 	byMetric, links, err := s.incidentsFor(ctx, tenantID, sc, []string{f.metric.Key}, in)
 	if err != nil {
@@ -357,10 +355,6 @@ func (s *Server) incidentEvidence(ctx context.Context, tenantID, sc string, in *
 	return incidentKeys(in.Cal, f.period, f.rowSubjects, byMetric[f.metric.Key], linked), nil
 }
 
-// incidentKeys is the sorted "source:externalId" of the incidents that
-// count in period per on subjects (incidents by subject): with a downtime
-// link (linked) those with counted minutes, with list links every one
-// listed. It never returns nil.
 func incidentKeys(cal period.Calendar, per period.Period, subjects map[string]bool, incs map[string][]rca.Incident, linked bool) []string {
 	w := rca.PeriodWindow(cal, per, time.UTC)
 	seen := map[string]bool{}
