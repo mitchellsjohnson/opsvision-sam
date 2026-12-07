@@ -21,14 +21,12 @@ import (
 	"opsvision/internal/records"
 )
 
-// explainDepth is how much the explainer computes for a cell: the summary
-// state (standing, requirement, stale), the summary with its top evidence,
-// or the full attribution.
+// explainDepth is how much the explainer computes for a cell: the
+// attribution alone, or with its worst children and the metric's summary.
 type explainDepth int
 
 const (
-	depthState explainDepth = iota
-	depthSummary
+	depthSummary explainDepth = iota
 	depthFull
 )
 
@@ -43,17 +41,14 @@ const (
 	excerptRunes    = 60
 )
 
-// explainOpts reuse what the request already loaded and say how stale is
-// judged. in must be the live (not restated) input; view, when set, a live,
-// as-of view over in with every subject and metric.
+// explainOpts reuse what the request already loaded and say whether stale
+// is judged. in must be the live (not restated) input; view, when set, a
+// live, as-of view over in with every subject and metric.
 type explainOpts struct {
 	in   *engine.Input
 	view *engine.View
 	// noStale reads every stored summary as written (restated views).
 	noStale bool
-	// gate judges stale as the publish gate's cheap check does, from the
-	// standing and subjects only, so nothing reads records.
-	gate bool
 }
 
 // attributionCursors are the offsets of the incidents or records page asked
@@ -392,7 +387,7 @@ func (e *explainer) items(month period.Period) ([]metricItem, error) {
 // whose summary (in the period perOf gives) is stored and that incidents
 // explain, so judging stale reads incident records once per request.
 func (e *explainer) preloadIncidents(v domain.MethodologyVersion, perOf func(domain.Metric) period.Period) error {
-	if e.opts.noStale || e.opts.gate {
+	if e.opts.noStale {
 		return nil
 	}
 	var keys []string
@@ -537,16 +532,10 @@ func hasCellStanding(c *rca.CellFacts) bool {
 // ---- staleness ---------------------------------------------------------------
 
 // staleReasons compares a stored summary's basis with the current one (spec
-// §8.4): fully (subjects and incidents) unless the explainer judges as the
-// gate does or reads every summary as written.
+// §8.4), subjects and incidents, unless the explainer reads every summary
+// as written.
 func (e *explainer) staleReasons(f summaryFacts, r domain.CellRCA) ([]string, error) {
-	switch {
-	case e.opts.noStale:
-		return nil, nil
-	case e.opts.gate:
-		if gateStale(r.Basis, f.basis(nil)) {
-			return []string{"The attribution changed since it was written."}, nil
-		}
+	if e.opts.noStale {
 		return nil, nil
 	}
 	incidents, err := e.incidentEvidence(f)
