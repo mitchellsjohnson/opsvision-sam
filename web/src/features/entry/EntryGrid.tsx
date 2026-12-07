@@ -262,7 +262,8 @@ function GridBody({
   const anyMine = items.some((i) => isMine(i.row))
   const [mineOnly, setMineOnly] = useState(false)
   const filtering = mineOnly && anyMine
-  const needsAttention = (i: Item) => i.analysis.issue !== undefined || i.key in conflicts
+  const needsAttention = (i: Item) =>
+    i.analysis.dirty || i.analysis.issue !== undefined || i.key in conflicts || i.key in serverMessages
   const isVisible = (i: Item) => !filtering || isMine(i.row) || needsAttention(i)
 
   // Debounced preview of what the edits would do to the metrics.

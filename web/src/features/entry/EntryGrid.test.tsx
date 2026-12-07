@@ -1040,6 +1040,78 @@ describe('owners and due dates', () => {
     expect(saveButton().textContent).toBe('Save changes (3)')
   })
 
+  it('with My metrics on, ArrowDown and ArrowUp move through the rows shown only', async () => {
+    const { user } = setup(ownedRows())
+    await ready()
+    await waitFor(() => expect((myMetrics() as HTMLButtonElement).disabled).toBe(false))
+    await user.click(myMetrics())
+    value('Closed items', 'Unit A').focus()
+    await user.keyboard('{ArrowDown}')
+    expect(document.activeElement).toBe(value('Total items', 'Unit A'))
+    await user.keyboard('{ArrowDown}')
+    expect(document.activeElement).toBe(value('Total items', 'Unit B'))
+    await user.keyboard('{ArrowUp}')
+    expect(document.activeElement).toBe(value('Total items', 'Unit A'))
+    await user.keyboard('{Enter}')
+    expect(document.activeElement).toBe(value('Total items', 'Unit B'))
+  })
+
+  it('counts only shown read-only rows as skipped by a paste', async () => {
+    const { user } = setup(ownedRows())
+    await ready()
+    await waitFor(() => expect((myMetrics() as HTMLButtonElement).disabled).toBe(false))
+    await user.click(myMetrics())
+    await user.click(value('Total items', 'Unit A'))
+    await user.paste('1\n2\n')
+    expect(screen.getByRole('status').textContent).toBe('Pasted 2 rows.')
+    expect(value('Total items', 'Unit B').value).toBe('2')
+
+    await user.click(myMetrics())
+    await user.click(value('Total items', 'Unit A'))
+    await user.paste('3\n4\n')
+    expect(screen.getByRole('status').textContent).toBe('Pasted 2 rows; skipped 1 read-only row.')
+    expect(value('Closed items', 'Unit B').value).toBe('4')
+  })
+
+  it('with My metrics on, keeps showing rows I do not own that hold an error or an unsaved edit', async () => {
+    const { user } = setup(ownedRows())
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit B'), 'abc')
+    await typeInto(user, value('Defects', 'Unit C'), '7')
+    await user.tab()
+    await user.click(myMetrics())
+    expect(value('Closed items', 'Unit B').getAttribute('aria-invalid')).toBe('true')
+    expect(value('Defects', 'Unit C').value).toBe('7')
+    expect(screen.queryByRole('textbox', { name: 'Value, Closed items, Unit D' })).toBeNull()
+
+    value('Closed items', 'Unit B').focus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('textbox', { name: 'Value, Closed items, Unit B' })).toBeNull()
+  })
+
+  it('with My metrics on, keeps showing a row I do not own that the server refused', async () => {
+    const { h, user } = setup(ownedRows())
+    await ready()
+    h.failNextSave = () =>
+      HttpResponse.json(
+        {
+          error: {
+            code: 'forbidden',
+            message: 'you may not write one or more of these data points',
+            details: [{ path: 'writes[1]', message: 'not permitted to write defects for unit-c' }],
+          },
+        },
+        { status: 403 },
+      )
+    await typeInto(user, value('Closed items', 'Unit A'), '41')
+    await typeInto(user, value('Defects', 'Unit C'), '7')
+    await user.tab()
+    await user.click(myMetrics())
+    await user.click(saveButton())
+    const message = await screen.findByText('not permitted to write defects for unit-c')
+    expect(message.closest('tr')?.id).toBe(value('Defects', 'Unit C').getAttribute('aria-describedby'))
+  })
+
   it('disables My metrics with a reason when no row is mine', async () => {
     setup()
     await ready()
