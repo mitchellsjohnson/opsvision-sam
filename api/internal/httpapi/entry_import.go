@@ -356,7 +356,7 @@ func (s *Server) readOffer(ctx context.Context, p auth.Principal, scorecardID st
 		dp := c.Write.Point
 		o.Cells = append(o.Cells, entryimport.Cell{
 			Key:     entryimport.Key{Measure: dp.MeasureKey, Subject: dp.SubjectID, Period: dp.Period},
-			Reading: entryimport.ReadingOf(dp),
+			Reading: legacyReading(dp),
 			Origin:  c.Origin,
 		})
 	}
@@ -368,6 +368,17 @@ func (s *Server) readOffer(ctx context.Context, p auth.Principal, scorecardID st
 		o.Problems.Add(entryimport.Problem{Origin: origin, Message: strings.TrimPrefix(f.Message, origin+": ")})
 	}
 	return o, nil
+}
+
+// legacyReading is the reading a legacy workbook cell gave. A bare "N/A"
+// keeps its text as the reason there, but means what a bare NA in a metric
+// sheet means: not available, matching any stored reason.
+func legacyReading(dp domain.DataPoint) entryimport.Reading {
+	r := entryimport.ReadingOf(dp)
+	if reason := r.Reason(); r.IsNA() && (strings.EqualFold(reason, "NA") || strings.EqualFold(reason, "N/A")) {
+		return entryimport.NA("")
+	}
+	return r
 }
 
 func apiEntryPreview(plan entryimport.Plan, b entryimport.Board) EntryImportPreview {
