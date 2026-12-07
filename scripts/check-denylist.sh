@@ -3,8 +3,9 @@
 #
 # Usage: scripts/check-denylist.sh [--quiet] [path...]
 #
-# --quiet stops at the first match and prints only a generic failure, for logs
-# others can read (CI).
+# --quiet (in any position) stops at the first match and prints only a generic
+# failure, for logs others can read (CI). In quiet mode an empty list fails,
+# so a scan that checked nothing never reads as a pass.
 #
 # Terms are newline-separated and come from $OPSVISION_DENYLIST (e.g. a CI
 # secret) or, if that is unset/empty, the untracked file .denylist in the
@@ -12,15 +13,20 @@
 # tracked files only (git grep). Binary files are skipped.
 #
 # Prints file:line:term for each match and exits 1 if any are found.
-# Exits 0 (with a warning on stderr) if no list is configured.
+# Exits 0 (with a warning on stderr) if no list is configured, and 2 if git
+# grep fails.
 set -u
 
 quiet=0
-if [ "${1:-}" = "--quiet" ]; then
-  quiet=1
-  shift
-  set +x
-fi
+paths=()
+for arg in "$@"; do
+  if [ "$arg" = "--quiet" ]; then
+    quiet=1
+    set +x
+  else
+    paths+=("$arg")
+  fi
+done
 
 terms=""
 if [ -n "${OPSVISION_DENYLIST:-}" ]; then
@@ -32,6 +38,11 @@ fi
 # Drop blank lines (an empty pattern would match everything) and CR characters.
 terms="$(printf '%s\n' "$terms" | tr -d '\r' | sed '/^[[:space:]]*$/d')"
 
+if [ -z "$terms" ] && [ "$quiet" -eq 1 ]; then
+  echo "check-denylist: the denylist has no terms, so nothing was scanned" >&2
+  exit 1
+fi
+
 if [ -z "$terms" ]; then
   echo "check-denylist: no denylist configured (set OPSVISION_DENYLIST or create .denylist); skipping" >&2
   exit 0
@@ -41,7 +52,12 @@ found=0
 while IFS= read -r term; do
   [ -z "$term" ] && continue
   # -I skips binary files.
-  matches="$(git grep -n -i -F -I -e "$term" -- "$@" 2>/dev/null)"
+  matches="$(git grep -n -i -F -I -e "$term" -- ${paths[@]+"${paths[@]}"} 2>/dev/null)"
+  rc=$?
+  if [ "$rc" -gt 1 ]; then
+    echo "check-denylist: git grep failed, so the scan is incomplete" >&2
+    exit 2
+  fi
   if [ -n "$matches" ]; then
     found=1
     [ "$quiet" -eq 1 ] && break

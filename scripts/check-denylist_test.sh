@@ -69,4 +69,28 @@ if [ "$rc" -eq 1 ]; then pass "quiet under xtrace exits 1"; else fail "quiet und
 if printf '%s' "$out" | grep -qi -e 'zz-canary-term-7f3a' -e 'unrelated-term'; then fail "quiet under xtrace leaks a term"; else pass "quiet under xtrace withholds terms"; fi
 if printf '%s' "$out" | grep -qF "$LEAK_FILE"; then fail "quiet under xtrace leaks the file name"; else pass "quiet under xtrace withholds the file name"; fi
 
+out="$(OPSVISION_DENYLIST="$QUIET_LIST" bash "$SCRIPT" . --quiet 2>&1)"
+rc=$?
+if [ "$rc" -eq 1 ]; then pass "quiet after a pathspec exits 1"; else fail "quiet after a pathspec: expected exit 1, got $rc"; fi
+if [ "$out" = "$QUIET_MSG" ]; then pass "quiet after a pathspec prints only the generic line"; else fail "quiet after a pathspec is not exactly the generic line"; fi
+
+NO_TERMS_MSG='check-denylist: the denylist has no terms, so nothing was scanned'
+out="$(OPSVISION_DENYLIST="$(printf '  \n\t\n')" bash "$SCRIPT" --quiet 2>&1)"
+rc=$?
+if [ "$rc" -eq 1 ]; then pass "quiet whitespace-only list exits 1"; else fail "quiet whitespace-only list: expected exit 1, got $rc"; fi
+if [ "$out" = "$NO_TERMS_MSG" ]; then pass "quiet whitespace-only list says nothing was scanned"; else fail "quiet whitespace-only list: missing no-terms line: $out"; fi
+
+GREP_FAIL_MSG='check-denylist: git grep failed, so the scan is incomplete'
+NOT_REPO="$(mktemp -d)"
+trap 'rm -rf "$TMP" "$NOT_REPO"' EXIT
+for mode in default quiet; do
+  flag=()
+  [ "$mode" = quiet ] && flag=(--quiet)
+  out="$(cd "$NOT_REPO" && GIT_CEILING_DIRECTORIES="$(dirname "$NOT_REPO")" OPSVISION_DENYLIST="$QUIET_LIST" bash "$SCRIPT" ${flag[@]+"${flag[@]}"} 2>&1)"
+  rc=$?
+  if [ "$rc" -eq 2 ]; then pass "$mode outside a repo exits 2"; else fail "$mode outside a repo: expected exit 2, got $rc"; fi
+  if [ "$out" = "$GREP_FAIL_MSG" ]; then pass "$mode outside a repo prints only the git grep failure"; else fail "$mode outside a repo is not exactly the git grep failure line"; fi
+  if printf '%s' "$out" | grep -qi -e 'zz-canary-term-7f3a' -e 'unrelated-term'; then fail "$mode outside a repo leaks a term"; else pass "$mode outside a repo withholds terms"; fi
+done
+
 exit "$FAILED"
