@@ -731,11 +731,18 @@ func TestRejectsSubjectWithKeySeparator(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	f := newRSAFixture(t, "kid-1")
-	for _, sub := range []string{"auth0|abc#x", "#", "auth0|abc#"} {
+	u := newUserInfoFixture(t, verifiedEmail("pat@example.test"))
+	for _, sub := range []string{"idp|abc#x", "#", "idp|abc#"} {
 		rec, p := run(t, auth0Config(f), newStore(t), f.token(t, tokOpts{subject: sub, extra: orgClaims(nil)}))
 		wantError(t, rec, http.StatusUnauthorized, "unauthorized", "")
 		if p != nil {
-			t.Errorf("auth0 mode accepted sub %q", sub)
+			t.Errorf("hosted sign-in accepted sub %q", sub)
+		}
+
+		rec, p = run(t, singleOrgConfig(f, u), newStore(t), f.token(t, tokOpts{subject: trustedPrefix + sub}))
+		wantError(t, rec, http.StatusUnauthorized, "unauthorized", "")
+		if p != nil {
+			t.Errorf("single-organization mode accepted sub %q", trustedPrefix+sub)
 		}
 
 		dev, err := auth.IssueDevToken(devSecret, sub, "", "", "org_1", false)
@@ -748,9 +755,48 @@ func TestRejectsSubjectWithKeySeparator(t *testing.T) {
 			t.Errorf("dev mode accepted sub %q", sub)
 		}
 	}
-	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), `auth0|abc#x`) {
-		t.Errorf("no warning naming the rejected sub: %s", logs.String())
+	if !hasLogLine(logs.String(), "level=WARN", `\"idp|abc#x\"`) {
+		t.Errorf("no warning line naming the rejected sub: %s", logs.String())
 	}
+}
+
+// The warning quotes the sub, which a signed token can make arbitrarily
+// long; the log line stays bounded.
+func TestRejectedSubjectLogIsBounded(t *testing.T) {
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	sub := "idp|" + strings.Repeat("a", 100_000) + "#x"
+	dev, err := auth.IssueDevToken(devSecret, sub, "", "", "org_1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := run(t, auth.Config{Mode: "dev", DevSecret: devSecret}, newStore(t), dev)
+	wantError(t, rec, http.StatusUnauthorized, "unauthorized", "")
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if strings.Contains(line, "token rejected") && len(line) > 1024 {
+			t.Fatalf("warning line is %d bytes", len(line))
+		}
+	}
+	if !hasLogLine(logs.String(), "level=WARN", "token rejected") {
+		t.Errorf("no warning for the long sub: %.300s", logs.String())
+	}
+}
+
+// hasLogLine reports whether one line of logs contains every part.
+func hasLogLine(logs string, parts ...string) bool {
+	for _, line := range strings.Split(logs, "\n") {
+		ok := true
+		for _, p := range parts {
+			ok = ok && strings.Contains(line, p)
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
 }
 
 func TestRejectsHS256SignedWithRSAPublicKey(t *testing.T) {

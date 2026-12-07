@@ -3,15 +3,18 @@ package dynamostore
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"opsvision/internal/auth"
 	"opsvision/internal/domain"
 	"opsvision/internal/httpapi"
+	"opsvision/internal/store"
 )
 
 // A sub containing '#' would put a member's thread keys inside another
@@ -21,16 +24,25 @@ import (
 
 const crossMemberSecret = "cross-member-test-secret-0123456789"
 
+const crossTenant = "tenant-cross"
+
+var crossNow = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
 func crossMemberAPI(t *testing.T) (http.Handler, string) {
+	h, org, _ := crossMemberStack(t)
+	return h, org
+}
+
+func crossMemberStack(t *testing.T) (http.Handler, string, *Store) {
 	t.Helper()
 	st := New(newMemDynamo(), "test")
 	org := "org_cross"
 	tenant := domain.Tenant{
-		ID: "tenant-cross", Name: "Cross", Auth0OrgID: org,
+		ID: crossTenant, Name: "Cross", Auth0OrgID: org,
 		FiscalYearStartMonth: time.January,
 		StatusScale:          domain.DefaultStatusScale(),
 		DefaultRole:          domain.RoleContributor,
-		CreatedAt:            time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		CreatedAt:            crossNow,
 	}
 	if err := st.CreateTenant(context.Background(), tenant); err != nil {
 		t.Fatal(err)
@@ -39,7 +51,7 @@ func crossMemberAPI(t *testing.T) (http.Handler, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return httpapi.NewHandler(httpapi.NewServer(httpapi.Deps{Store: st}), mw), org
+	return httpapi.NewHandler(httpapi.NewServer(httpapi.Deps{Store: st}), mw), org, st
 }
 
 func crossMemberCall(t *testing.T, h http.Handler, org, sub, method, path string) (int, []byte) {
@@ -48,8 +60,15 @@ func crossMemberCall(t *testing.T, h http.Handler, org, sub, method, path string
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := httptest.NewRequest(method, path, nil)
-	r.Header.Set("Authorization", "Bearer "+tok)
+	return bearerCall(h, tok, method, path, "")
+}
+
+func bearerCall(h http.Handler, bearer, method, path, body string) (int, []byte) {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.Header.Set("Authorization", "Bearer "+bearer)
+	if body != "" {
+		r.Header.Set("Content-Type", "application/json")
+	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	return w.Code, w.Body.Bytes()
@@ -124,34 +143,110 @@ func TestCraftedSubCannotReachAnotherMembersThreads(t *testing.T) {
 	}
 }
 
-// TestNoMemberReachesAThreadThroughAHashInItsID: a member whose sub is a
-// prefix of another member's sub cannot address that member's thread as
-// "<suffix>#<thread>".
-func TestNoMemberReachesAThreadThroughAHashInItsID(t *testing.T) {
-	h, org := crossMemberAPI(t)
+// putMember stores a contributor membership for userID, bypassing the API's
+// checks, the way a row written before the sub check would look.
+func putMember(t *testing.T, st *Store, userID string) {
+	t.Helper()
+	m := domain.Membership{UserID: userID, Email: "", Role: domain.RoleContributor,
+		Scope: domain.Scope{OrgUnitIDs: []string{}, MetricKeys: []string{}}, CreatedAt: crossNow}
+	if err := st.PutMembership(context.Background(), crossTenant, m); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func putThread(t *testing.T, st *Store, userID, id, text string) {
+	t.Helper()
+	th := domain.AssistantThread{ID: id, UserID: userID, Title: text, CreatedAt: crossNow, UpdatedAt: crossNow}
+	msg := domain.AssistantMessage{ID: "m-" + id, Role: domain.AssistantRoleUser, Text: text, Status: domain.AssistantStatusDone, CreatedAt: crossNow}
+	if err := st.PutThread(context.Background(), crossTenant, th, []domain.AssistantMessage{msg}, 0); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestLegacyHashRowsStayWithTheirOwner: rows a sub containing '#' wrote
+// before the sub check (ATHREAD#dev|short#x#t1, AMSG#dev|short#x#t1#..., and
+// the same for drafts) sit inside the key range of the member whose id is the
+// prefix. That member must not list, read, delete or inherit them.
+func TestLegacyHashRowsStayWithTheirOwner(t *testing.T) {
+	h, org, st := crossMemberStack(t)
+	ctx := context.Background()
 	const short = "dev|short"
 	long := short + "#x"
-
-	code, longThread := createThread(t, h, org, long)
-	if code != http.StatusUnauthorized {
-		t.Errorf("long sub %q create thread: got %d, want 401", long, code)
+	putMember(t, st, long)
+	putThread(t, st, long, "t1", "long's question")
+	draft := domain.AssistantDraft{ID: "d1", UserID: long, ScorecardID: "sc", Period: "2026-M01", Status: "done", Text: "long's draft", CreatedAt: crossNow, UpdatedAt: crossNow}
+	if err := st.PutDraft(ctx, crossTenant, draft, 0); err != nil {
+		t.Fatal(err)
 	}
-	if code == http.StatusCreated {
-		// The table holds ATHREAD#dev|short#x#<id>, which the short sub
-		// would address as thread "x#<id>".
-		path := "/v1/assistant/threads/" + url.PathEscape("x#"+longThread)
-		if code, body := crossMemberCall(t, h, org, short, http.MethodGet, path); code != http.StatusNotFound {
-			t.Errorf("short sub reads the long sub's thread: got %d %s, want 404", code, body)
-		}
-		code, body := crossMemberCall(t, h, org, short, http.MethodGet, "/v1/assistant/threads")
-		if code != http.StatusOK {
-			t.Fatalf("short list: %d %s", code, body)
-		}
-		if ids := threadIDs(t, body); len(ids) != 0 {
-			t.Errorf("short sub's thread list = %v, want none", ids)
-		}
-		if code, _ := crossMemberCall(t, h, org, short, http.MethodDelete, path); code != http.StatusNotFound {
-			t.Errorf("short sub deletes the long sub's thread: got %d, want 404", code)
-		}
+	// The short member's own thread "x" shares the message prefix
+	// AMSG#dev|short#x# with every message of the long member.
+	putMember(t, st, short)
+	putThread(t, st, short, "x", "short's question")
+
+	code, body := crossMemberCall(t, h, org, short, http.MethodGet, "/v1/assistant/threads")
+	if code != http.StatusOK {
+		t.Fatalf("short list: %d %s", code, body)
+	}
+	if ids := threadIDs(t, body); len(ids) != 1 || ids[0] != "x" {
+		t.Errorf("short sub's thread list = %v, want only x", ids)
+	}
+	path := "/v1/assistant/threads/" + url.PathEscape("x#t1")
+	if code, body := crossMemberCall(t, h, org, short, http.MethodGet, path); code != http.StatusNotFound {
+		t.Errorf("short sub reads the long sub's thread: got %d %s, want 404", code, body)
+	}
+	if code, _ := crossMemberCall(t, h, org, short, http.MethodDelete, path); code != http.StatusNotFound {
+		t.Errorf("short sub deletes the long sub's thread: got %d, want 404", code)
+	}
+	code, body = crossMemberCall(t, h, org, short, http.MethodGet, "/v1/assistant/threads/x")
+	if code != http.StatusOK {
+		t.Fatalf("short reads its own thread: %d %s", code, body)
+	}
+	if strings.Contains(string(body), "long's question") {
+		t.Errorf("short sub's thread x carries the long sub's messages: %s", body)
+	}
+	if got, err := st.GetThread(ctx, crossTenant, long, "t1"); err != nil || len(got.Messages) != 1 {
+		t.Errorf("long sub's thread after the short sub's calls = %+v, %v; want it intact", got, err)
+	}
+
+	if ds, err := st.ListDrafts(ctx, crossTenant, short); err != nil || len(ds) != 0 {
+		t.Errorf("short sub's drafts = %+v, %v; want none", ds, err)
+	}
+	if _, err := st.GetDraft(ctx, crossTenant, short, "x#d1"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("short sub reads the long sub's draft: err = %v, want not found", err)
+	}
+	if err := st.DeleteDraft(ctx, crossTenant, short, "x#d1"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("short sub deletes the long sub's draft: err = %v, want not found", err)
+	}
+	if _, err := st.GetDraft(ctx, crossTenant, long, "d1"); err != nil {
+		t.Errorf("long sub's draft after the short sub's calls: %v", err)
+	}
+}
+
+// TestAccessTokenOwnerWithHashIsRefused: an access token issued before the
+// sub check to an owner whose id contains '#' must not authenticate, over
+// REST or MCP.
+func TestAccessTokenOwnerWithHashIsRefused(t *testing.T) {
+	h, _, st := crossMemberStack(t)
+	long := "dev|short#x"
+	putMember(t, st, long)
+	secret, hash, prefix, err := auth.NewToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := domain.AccessToken{ID: "tok-1", TenantID: crossTenant, UserID: long, Name: "Script", Prefix: prefix, Hash: hash,
+		CreatedAt: time.Now().Add(-time.Hour), ExpiresAt: time.Now().Add(24 * time.Hour)}
+	if err := st.PutToken(context.Background(), tok); err != nil {
+		t.Fatal(err)
+	}
+
+	if code, body := bearerCall(h, secret, http.MethodPost, "/v1/assistant/threads", ""); code != http.StatusUnauthorized {
+		t.Errorf("REST with the token: got %d %s, want 401", code, body)
+	}
+	mcpCall := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_assistant_thread","arguments":{}}}`
+	if code, body := bearerCall(h, secret, http.MethodPost, "/v1/mcp", mcpCall); code != http.StatusUnauthorized {
+		t.Errorf("MCP with the token: got %d %s, want 401", code, body)
+	}
+	if ths, err := st.ListThreads(context.Background(), crossTenant, long); err != nil || len(ths) != 0 {
+		t.Errorf("threads under the token's owner = %+v, %v; want none", ths, err)
 	}
 }
