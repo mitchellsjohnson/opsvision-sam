@@ -32,7 +32,6 @@ func lockAdmin(p auth.Principal) error {
 	return nil
 }
 
-// ListPeriodLocks lists a scorecard's locked months. Any member.
 func (s *Server) ListPeriodLocks(ctx context.Context, req ListPeriodLocksRequestObject) (ListPeriodLocksResponseObject, error) {
 	p, err := member(ctx)
 	if err != nil {
@@ -53,8 +52,6 @@ func (s *Server) ListPeriodLocks(ctx context.Context, req ListPeriodLocksRequest
 	return ListPeriodLocks200JSONResponse(out), nil
 }
 
-// LockPeriod locks a month. Admins only; locking a locked month returns the
-// existing lock and appends no audit entry.
 func (s *Server) LockPeriod(ctx context.Context, req LockPeriodRequestObject) (LockPeriodResponseObject, error) {
 	p, err := member(ctx)
 	if err != nil {
@@ -99,8 +96,6 @@ func (s *Server) LockPeriod(ctx context.Context, req LockPeriodRequestObject) (L
 	return LockPeriod200JSONResponse(out), nil
 }
 
-// UnlockPeriod unlocks a month. Admins only; unlocking a month that is not
-// locked is a no-op with no audit entry.
 func (s *Server) UnlockPeriod(ctx context.Context, req UnlockPeriodRequestObject) (UnlockPeriodResponseObject, error) {
 	p, err := member(ctx)
 	if err != nil {
@@ -130,17 +125,13 @@ func (s *Server) UnlockPeriod(ctx context.Context, req UnlockPeriodRequestObject
 	return UnlockPeriod204Response{}, nil
 }
 
-// Channels an admin revises a locked month through, for period.revise.
 const (
 	revisionDataBatch   = "data.batch"
 	revisionImportApply = "import.apply"
 )
 
-// maxRevisionKeys caps the keys of one period.revise entry.
 const maxRevisionKeys = 500
 
-// auditRevision appends one period.revise entry when an admin's write
-// touched locked months, after the channel's own audit entry.
 func (s *Server) auditRevision(ctx context.Context, p auth.Principal, scorecardID, via, importID string, months []period.Period, keys []string) error {
 	if len(months) == 0 {
 		return nil
@@ -158,7 +149,6 @@ func (s *Server) auditRevision(ctx context.Context, p auth.Principal, scorecardI
 	return s.audit(ctx, p, p.Tenant.ID, "period.revise", "scorecard", scorecardID, nil, after)
 }
 
-// lockedKeys are the write keys of the points that fall in locked periods.
 func lockedKeys(locks periodlock.Set, pts []domain.DataPoint) []string {
 	keys := []string{}
 	for _, dp := range pts {

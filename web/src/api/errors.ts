@@ -40,7 +40,6 @@ const CODE_BY_STATUS: Record<number, string> = {
   501: 'not_implemented',
 }
 
-/** A write the server refused because a month it touches is locked. */
 export function isPeriodLocked(e: unknown): e is ApiError {
   return e instanceof ApiError && e.code === 'period_locked'
 }

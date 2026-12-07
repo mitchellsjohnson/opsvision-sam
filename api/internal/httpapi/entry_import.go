@@ -95,11 +95,6 @@ func (s *Server) entryWriter(ctx context.Context, scorecard string) (auth.Princi
 	return p, sc, dataWriter(p)
 }
 
-// GetEntryTemplate serves the one-metric sheet of a fiscal year: a row per
-// subject the caller may edit the metric for in some month of the year, a
-// column per measure and period, filled in with the saved values. Derived
-// measures and locked months are left out for non-admins because they are
-// not editable.
 func (s *Server) GetEntryTemplate(ctx context.Context, req GetEntryTemplateRequestObject) (GetEntryTemplateResponseObject, error) {
 	p, sc, err := s.entryWriter(ctx, req.Sc)
 	if err != nil {
@@ -466,7 +461,6 @@ func apiEntryPreview(plan entryimport.Plan, b entryimport.Board) EntryImportPrev
 	return pv
 }
 
-// skipReasons is the wire reason of every denial.
 var skipReasons = map[entryimport.Denial]EntryImportSkipReason{
 	entryimport.DeniedScope:   EntryImportSkipReasonOutsideScope,
 	entryimport.DeniedDerived: EntryImportSkipReasonDerived,
@@ -572,8 +566,6 @@ func loadEntryPlan(ctx context.Context, objs objects.Store, tenantID, importID s
 // Enter data, so a check that must hold for every import write runs here.
 // Whether the caller may write a slot is decided by writeDenial, as on every
 // Enter data path.
-// A lock is refused before the preview is called out of date, because
-// previewing again cannot help; the import applies once the month is unlocked.
 func (s *Server) applyEntryImport(ctx context.Context, p auth.Principal, scorecardID string, plan entryimport.Plan) (changeset.ApplyResult, error) {
 	if err := dataWriter(p); err != nil {
 		return changeset.ApplyResult{}, err

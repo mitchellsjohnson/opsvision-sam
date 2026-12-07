@@ -14,8 +14,6 @@ func q(fy, i int) period.Period { return period.Period{Grain: period.Quarter, FY
 func h(fy, i int) period.Period { return period.Period{Grain: period.Half, FY: fy, Index: i} }
 func y(fy int) period.Period    { return period.Period{Grain: period.Year, FY: fy} }
 
-// Locks: 2026-M03 (end of Q1), 2026-M10 (start of Q4), 2026-M12 (end of
-// Q4, H2 and the year).
 func testSet() Set {
 	return New([]domain.PeriodLock{
 		{ScorecardID: "sc", Period: m(2026, 12), Reason: "year end"},

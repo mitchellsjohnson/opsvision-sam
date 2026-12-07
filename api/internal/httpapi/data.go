@@ -147,8 +147,6 @@ type access struct {
 	locks periodlock.Set
 }
 
-// newAccess takes the scorecard's locks as a required argument so that a path
-// deciding writes cannot forget them; read-only paths pass periodlock.Set{}.
 func newAccess(p auth.Principal, in *engine.Input, locks periodlock.Set) *access {
 	a := &access{p: p, tree: in.Tree, items: make(map[string]domain.TrackedItem, len(in.Items)), locks: locks}
 	for _, it := range in.Items {
@@ -228,22 +226,14 @@ func dataWriter(p auth.Principal) error {
 
 // writeSet is a validated, authorized batch of data writes.
 type writeSet struct {
-	in      *engine.Input
-	acc     *access
-	vers    *versionLookup
-	writes  []store.DataWrite
-	periods []period.Period
-	// revised are the locked months an admin's batch writes, for the
-	// period.revise audit.
-	revised []period.Period
+	in            *engine.Input
+	acc           *access
+	vers          *versionLookup
+	writes        []store.DataWrite
+	periods       []period.Period
+	lockedRevised []period.Period
 }
 
-// prepareWrites validates every write of a batch and authorizes the caller
-// for each. Validation problems are a 400 with per-row details; any row in a
-// locked month makes the whole batch a period_locked 409, and any other row
-// the caller may not write a 403, each listing those rows.
-// withData also loads the stored data of the affected fiscal years (and the
-// year before each), which a preview recomputes against.
 func (s *Server) prepareWrites(ctx context.Context, p auth.Principal, scorecardID string, body *DataBatchRequest, withData bool) (*writeSet, error) {
 	if err := dataWriter(p); err != nil {
 		return nil, err
@@ -370,7 +360,7 @@ func (s *Server) prepareWrites(ctx context.Context, p auth.Principal, scorecardI
 		return nil, &apiError{status: http.StatusForbidden, code: codeForbidden, message: "you may not write one or more of these data points", details: forbiddenRows}
 	}
 	if admin {
-		ws.revised = locks.Months(ws.periods...)
+		ws.lockedRevised = locks.Months(ws.periods...)
 	}
 	return ws, nil
 }
@@ -474,7 +464,7 @@ func (s *Server) BatchSaveData(ctx context.Context, req BatchSaveDataRequestObje
 	if err := s.audit(ctx, p, p.Tenant.ID, "data.batch", "scorecard", sc.ID, nil, after); err != nil {
 		return nil, err
 	}
-	if err := s.auditRevision(ctx, p, sc.ID, revisionDataBatch, "", ws.revised, lockedKeys(ws.acc.locks, saved)); err != nil {
+	if err := s.auditRevision(ctx, p, sc.ID, revisionDataBatch, "", ws.lockedRevised, lockedKeys(ws.acc.locks, saved)); err != nil {
 		return nil, err
 	}
 
@@ -492,10 +482,6 @@ func (s *Server) BatchSaveData(ctx context.Context, req BatchSaveDataRequestObje
 	return resp, nil
 }
 
-// restoreCleared recalculates a scorecard's derived values when the batch
-// cleared a derived measure's point, and returns the points written, by
-// writeKey. Of the locked months, only those the batch wrote are
-// recalculated.
 func (s *Server) restoreCleared(ctx context.Context, p auth.Principal, scorecardID string, ws *writeSet) (map[string]domain.DataPoint, error) {
 	cleared := false
 	for i, w := range ws.writes {

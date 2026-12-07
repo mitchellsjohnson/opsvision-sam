@@ -105,7 +105,6 @@ describe('EntryPage with a locked month', () => {
   it('a contributor sees why the month is read-only, and cannot import', async () => {
     state.role = 'contributor'
     server.use(...lockHandlers([periodLock('2026-M10', { reason: 'Board pack sent' })]).handlers)
-    // The server derives the rows' editability from the lock.
     const { container } = setup(ROUTE, undefined, { canEdit: false })
     await screen.findByRole('table', { name: 'Main scorecard, Oct 2026' })
     expect((await screen.findByText(/is locked/)).textContent).toBe(
@@ -155,7 +154,6 @@ describe('EntryPage with a locked month', () => {
 
   it('an open month shows no lock notice', async () => {
     setup(ROUTE)
-    // The Lock month button shows once the locks have loaded.
     await screen.findByRole('button', { name: 'Lock month' })
     expect(screen.queryByText(/is locked/)).toBeNull()
     expect(valueInput().getAttribute('aria-readonly')).toBeNull()

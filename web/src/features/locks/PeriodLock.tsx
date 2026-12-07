@@ -5,7 +5,6 @@ import { useState, type FormEvent } from 'react'
 import { useLockPeriod, useMe, usePeriodLock, useUnlockPeriod } from '../../api/queries'
 import { FormError, TextAreaField, primaryButton, secondaryButton } from '../admin/formUi'
 
-/** The same cap the API puts on a lock's reason. */
 const MAX_REASON_LENGTH = 280
 
 const dialogClass =
@@ -20,9 +19,7 @@ export interface PeriodLockProps {
 }
 
 export interface PeriodLockNoticeProps extends PeriodLockProps {
-  /** Report shows the state inline in its toolbar, and tells admins when the month is open. */
   where: 'entry' | 'report'
-  /** For a caller's aria-describedby (Report's Publish button). */
   id?: string
 }
 

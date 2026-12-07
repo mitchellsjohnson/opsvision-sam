@@ -196,10 +196,6 @@ func rcaRangeBounds(from, to period.Period) (lo, hi string) {
 	return prefixRCA + rcaMonth(store.RCAPeriodStart(from)) + "#", prefixRCA + rcaMonth(store.RCAPeriodEnd(to)) + "#~"
 }
 
-// Period locks live in the tenant partition, one item per scorecard month.
-// The trailing '#' keeps one scorecard's prefix from matching another whose
-// ID it starts (sc1 and sc10). Month periods are zero-padded, so a prefix
-// query returns them in month order.
 func periodLockPrefix(scID string) string { return prefixPeriodLock + scID + "#" }
 func periodLockSK(scID string, month period.Period) string {
 	return periodLockPrefix(scID) + month.String()

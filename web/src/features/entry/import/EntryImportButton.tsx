@@ -38,7 +38,6 @@ export interface EntryImportButtonProps {
 
 export function EntryImportButton(props: EntryImportButtonProps) {
   const [open, setOpen] = useState(false)
-  // An open dialog stays when the rows turn read-only (a lock refusal), so its message can be read.
   if (props.metrics.length === 0 && !open) return null
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>

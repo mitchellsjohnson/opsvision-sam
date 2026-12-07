@@ -220,7 +220,6 @@ export function useSaveData(sc: string) {
   })
 }
 
-/** A data write can revise a published report, so its "Data revised since publication" shows at once. */
 function invalidateReports(queryClient: QueryClient, sc: string) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: ['report', sc] }),
@@ -228,7 +227,6 @@ function invalidateReports(queryClient: QueryClient, sc: string) {
   ])
 }
 
-/** A write refused because the month was locked meanwhile: reload the locks and the rows, which turn read-only. */
 async function refreshLocksAfterRefusal(queryClient: QueryClient, sc: string, e: unknown) {
   if (!isPeriodLocked(e)) return
   await Promise.all([
@@ -924,7 +922,6 @@ export function useDeleteToken() {
   })
 }
 
-/** The scorecard's locked months, earliest first. Enter data and Report read the same list. */
 export function usePeriodLocks(sc: string | undefined) {
   const api = useApi()
   return useQuery({
@@ -941,7 +938,6 @@ export function usePeriodLock(sc: string | undefined, month: string): PeriodLock
   return locks.data.locks.find((l) => l.period === month) ?? null
 }
 
-/** Whether a month is locked decides which rows can be edited and what a report says, so both reload. */
 function invalidateAfterLockChange(queryClient: QueryClient, sc: string) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: keys.periodLocks(sc) }),
@@ -950,7 +946,6 @@ function invalidateAfterLockChange(queryClient: QueryClient, sc: string) {
   ])
 }
 
-/** Locks a month (admin), with an optional reason. */
 export function useLockPeriod(sc: string) {
   const api = useApi()
   const queryClient = useQueryClient()
@@ -966,7 +961,6 @@ export function useLockPeriod(sc: string) {
   })
 }
 
-/** Unlocks a month (admin). */
 export function useUnlockPeriod(sc: string) {
   const api = useApi()
   const queryClient = useQueryClient()

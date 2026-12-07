@@ -19,7 +19,6 @@ type Set struct {
 	byMonth map[period.Period]domain.PeriodLock
 }
 
-// New builds a Set from a scorecard's locks.
 func New(locks []domain.PeriodLock) Set {
 	s := Set{byMonth: make(map[period.Period]domain.PeriodLock, len(locks))}
 	for _, l := range locks {
@@ -28,7 +27,6 @@ func New(locks []domain.PeriodLock) Set {
 	return s
 }
 
-// Load reads one scorecard's locks.
 func Load(ctx context.Context, st store.PeriodLockStore, tenantID, scorecardID string) (Set, error) {
 	ls, err := st.ListPeriodLocks(ctx, tenantID, scorecardID)
 	if err != nil {
@@ -37,7 +35,6 @@ func Load(ctx context.Context, st store.PeriodLockStore, tenantID, scorecardID s
 	return New(ls), nil
 }
 
-// lastMonth needs no calendar: periods are numbered in fiscal months.
 func lastMonth(p period.Period) period.Period {
 	fy, idx := store.RCAPeriodEnd(p)
 	return period.Period{Grain: period.Month, FY: fy, Index: idx}

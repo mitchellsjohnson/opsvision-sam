@@ -15,21 +15,19 @@ import (
 // Denial is why the caller may not write a slot.
 type Denial int
 
-// Denials. Allowed is the zero value.
+// Denials are stored as numbers in saved import plans, so a value never changes.
 const (
-	Allowed Denial = iota
+	Allowed Denial = 0
 	// DeniedScope: the slot is outside the caller's write scope.
-	DeniedScope
+	DeniedScope Denial = 1
 	// DeniedDerived: the measure is derived from records and the caller is
 	// not an admin.
-	DeniedDerived
+	DeniedDerived Denial = 2
 	// DeniedLocked: the slot's month is locked and the caller is not an
-	// admin. It is last so that the values stored in saved plans keep their
-	// meaning.
-	DeniedLocked
+	// admin.
+	DeniedLocked Denial = 3
 )
 
-// Denials lists every denial.
 func Denials() []Denial { return []Denial{DeniedScope, DeniedDerived, DeniedLocked} }
 
 // Slot is one row Enter data shows the caller in the board's month.

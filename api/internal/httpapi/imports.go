@@ -359,8 +359,6 @@ func (s *Server) ApplyImport(ctx context.Context, req ApplyImportRequestObject) 
 		return nil, badRequest("the change set no longer fits the methodology; parse the import again", problemList...)
 	}
 
-	// Only admins apply, so a lock never refuses this path; it is recorded
-	// as a revision of the locked months the workbook writes.
 	locks, err := periodlock.Load(ctx, s.store, tenantID, stored.ScorecardID)
 	if err != nil {
 		return nil, err

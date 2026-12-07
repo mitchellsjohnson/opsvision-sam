@@ -55,7 +55,6 @@ export function lockHandlers(initial: PeriodLock[] = []) {
   }
 }
 
-/** A 409 refusal for a write into locked months, as the API sends it. */
 export function periodLockedResponse(periods: string[]) {
   return HttpResponse.json(
     {

@@ -12,14 +12,12 @@ import (
 	"opsvision/internal/periodlock"
 )
 
-// writeDenial is the one answer to whether the caller may write a slot now.
-// month is the slot's last month.
-func writeDenial(acc *access, vi *versionIndex, admin bool, subjectID, measure string, month period.Period) entryimport.Denial {
-	_, locked := acc.locks.Covering(month)
+func writeDenial(acc *access, vi *versionIndex, admin bool, subjectID, measure string, endMonth period.Period) entryimport.Denial {
+	_, locked := acc.locks.Covering(endMonth)
 	switch {
 	case locked && !admin:
 		return entryimport.DeniedLocked
-	case !acc.canWrite(subjectID, vi.uses[measure], month):
+	case !acc.canWrite(subjectID, vi.uses[measure], endMonth):
 		return entryimport.DeniedScope
 	case vi.derived(measure) && !admin:
 		return entryimport.DeniedDerived

@@ -13,7 +13,6 @@ type lockKey struct {
 	month     period.Period
 }
 
-// ListPeriodLocks implements store.PeriodLockStore.
 func (s *Store) ListPeriodLocks(_ context.Context, tenantID, scorecardID string) ([]domain.PeriodLock, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -27,7 +26,6 @@ func (s *Store) ListPeriodLocks(_ context.Context, tenantID, scorecardID string)
 	return out, nil
 }
 
-// PutPeriodLock implements store.PeriodLockStore.
 func (s *Store) PutPeriodLock(_ context.Context, tenantID string, l domain.PeriodLock) (domain.PeriodLock, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -43,7 +41,6 @@ func (s *Store) PutPeriodLock(_ context.Context, tenantID string, l domain.Perio
 	return l, true, nil
 }
 
-// DeletePeriodLock implements store.PeriodLockStore.
 func (s *Store) DeletePeriodLock(_ context.Context, tenantID, scorecardID string, month period.Period) (domain.PeriodLock, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

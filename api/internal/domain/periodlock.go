@@ -6,7 +6,6 @@ import (
 	"opsvision/internal/period"
 )
 
-// MaxLockReasonRunes bounds a lock's reason.
 const MaxLockReasonRunes = 280
 
 // PeriodLock is one locked month of a scorecard. Only admins can change the

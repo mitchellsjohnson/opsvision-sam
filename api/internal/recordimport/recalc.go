@@ -39,7 +39,7 @@ type world struct {
 	records   []domain.Record
 	snapshots map[string][]domain.Snapshot // by record type, newest as-of first
 	latest    map[string]domain.Date       // by record type
-	locks     periodlock.Set               // the scorecard's
+	locks     periodlock.Set
 	// draft, when set, is evaluated for every period in place of the
 	// version in force.
 	draft *domain.MethodologyVersion
@@ -347,13 +347,6 @@ func sameValue(a, b float64) bool {
 
 func refOf(dp domain.DataPoint) CellRef { return CellRef{dp.MeasureKey, dp.SubjectID, dp.Period} }
 
-// writesFor returns the writes that bring the stored points cur to the
-// derived values want. The writes into frozen periods are returned as
-// waiting instead, and never stored. A slot whose point did not come from
-// records keeps it unless use lists the slot. A records point no longer
-// derived is deleted, unless its measure could not be derived for the period
-// (notes.failed). Writes are unconditional; both lists are ordered by
-// period, measure, then subject.
 func writesFor(want derived, notes deriveNotes, cur map[CellRef]domain.DataPoint, frozen func(period.Period) bool, use map[CellRef]bool) (writes, waiting []store.DataWrite) {
 	var out []store.DataWrite
 	for k, d := range want {

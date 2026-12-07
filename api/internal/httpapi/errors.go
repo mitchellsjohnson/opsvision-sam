@@ -28,8 +28,7 @@ const (
 	// The assistant cannot serve the request (not configured, or the model
 	// provider is unreachable).
 	codeAssistantUnavailable = "assistant_unavailable"
-	// A non-admin write into a locked month.
-	codePeriodLocked = "period_locked"
+	codePeriodLocked         = "period_locked"
 )
 
 // detail is one validation problem; path looks like `levels[0].id`.
@@ -52,7 +51,6 @@ type apiError struct {
 // Error implements error.
 func (e *apiError) Error() string { return e.code + ": " + e.message }
 
-// errNotImplemented is returned by handler stubs.
 var errNotImplemented = &apiError{
 	status:  http.StatusNotImplemented,
 	code:    codeNotImplemented,
@@ -87,8 +85,6 @@ func previewOutOfDate(msg string) *apiError {
 	return &apiError{status: http.StatusConflict, code: codePreviewOutOfDate, message: msg}
 }
 
-// refuseLocked is the period_locked 409. months are sorted and distinct;
-// rows, when the request has addressable rows, name the refused ones.
 func refuseLocked(months []period.Period, rows []detail) *apiError {
 	names := make([]string, len(months))
 	for i, m := range months {

@@ -13,7 +13,6 @@ import (
 	"opsvision/internal/store"
 )
 
-// periodLockItem is one locked month in the tenant partition.
 type periodLockItem struct {
 	keys
 	ScorecardID string `dynamodbav:"ScorecardID"`
@@ -35,7 +34,6 @@ func (i periodLockItem) domain() (domain.PeriodLock, error) {
 	return domain.PeriodLock{ScorecardID: i.ScorecardID, Period: p, LockedBy: i.LockedBy, LockedAt: at, Reason: i.Reason}, nil
 }
 
-// ListPeriodLocks implements store.PeriodLockStore.
 func (s *Store) ListPeriodLocks(ctx context.Context, tenantID, scorecardID string) ([]domain.PeriodLock, error) {
 	items, err := listPrefix[periodLockItem](ctx, s, tenantPK(tenantID), periodLockPrefix(scorecardID))
 	if err != nil {
@@ -53,9 +51,6 @@ func (s *Store) ListPeriodLocks(ctx context.Context, tenantID, scorecardID strin
 	return out, nil
 }
 
-// PutPeriodLock implements store.PeriodLockStore. The put is conditioned on
-// the month not being locked yet, so two admins locking at once keep the
-// first lock.
 func (s *Store) PutPeriodLock(ctx context.Context, tenantID string, l domain.PeriodLock) (domain.PeriodLock, bool, error) {
 	pk, sk := tenantPK(tenantID), periodLockSK(l.ScorecardID, l.Period)
 	item := periodLockItem{
@@ -82,9 +77,6 @@ func (s *Store) PutPeriodLock(ctx context.Context, tenantID string, l domain.Per
 	return stored, true, err
 }
 
-// DeletePeriodLock implements store.PeriodLockStore. The lock is read first
-// to return it; the delete is conditioned on it still existing, so of two
-// concurrent unlocks only one reports the removed lock.
 func (s *Store) DeletePeriodLock(ctx context.Context, tenantID, scorecardID string, month period.Period) (domain.PeriodLock, bool, error) {
 	pk, sk := tenantPK(tenantID), periodLockSK(scorecardID, month)
 	cur, err := get[periodLockItem](ctx, s, pk, sk)

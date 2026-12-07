@@ -20,7 +20,6 @@ type revisionJSON struct {
 	Keys     []string `json:"keys"`
 }
 
-// revisions lists the period.revise audit entries of t1's scorecard sc.
 func revisions(t *testing.T, e *testEnv, sc string) []revisionJSON {
 	t.Helper()
 	all, err := e.store.ListAudit(context.Background(), "t1", time.Time{}, time.Now().Add(24*time.Hour))
@@ -78,8 +77,6 @@ func wantDetailPaths(t *testing.T, got apiErrorBody, paths ...string) {
 
 const batchPath = "/scorecards/ops/data:batch"
 
-// lockedOps is the ops scorecard of seedEntry with 2026-M10 locked by an
-// admin. The contributor may write seg-a (prod-1, prod-2), not prod-3.
 func lockedOps(t *testing.T) *testEnv {
 	t.Helper()
 	e := newTestEnv(t)
@@ -88,16 +85,12 @@ func lockedOps(t *testing.T) *testEnv {
 	return e
 }
 
-// contributorOctoberFile is a contributor's template for FY2026 with
-// prod-1's October on-time value set to 8, read before any lock.
 func contributorOctoberFile(t *testing.T, e *testEnv) []byte {
 	t.Helper()
 	wb, _, _ := e.template(t, e.tokens["t1-contributor"], "on_time_pct", 2026)
 	return edit(t, wb, map[string]any{findCell(t, wb, "On time", "Oct 2026", "prod-1"): 8.0})
 }
 
-// lockCases drive every write channel against a locked month. Each case
-// reads stored data, the response, or the audit log back.
 var lockCases = []struct {
 	name string
 	run  func(t *testing.T)
@@ -444,7 +437,6 @@ func recordsBodyAsOf(asOf string) map[string]any {
 	return b
 }
 
-// applyDefectsAsOf uploads the defects export again as of asOf and applies it.
 func applyDefectsAsOf(t *testing.T, e *testEnv, asOf string) {
 	t.Helper()
 	id := e.createCSVImport(t, "t1", readDefects(t))
@@ -452,7 +444,6 @@ func applyDefectsAsOf(t *testing.T, e *testEnv, asOf string) {
 	e.expect(t, 200, e.tokens["t1-admin"], "POST", "/imports/"+id+"/apply", map[string]any{"planId": plan, "answers": defectAnswers()}, nil)
 }
 
-// addQualityScorecard adds a second scorecard with seedRecords' methodology.
 func addQualityScorecard(t *testing.T, e *testEnv, id string) {
 	t.Helper()
 	ctx := context.Background()
@@ -498,16 +489,11 @@ func derivedValue(t *testing.T, e *testEnv, sc, measure, subject, per string) fl
 	return 0
 }
 
-// lockDecision is how a write operation treats a locked month: a lockCases
-// case that proves it, or why the operation writes no scorecard data.
 type lockDecision struct {
 	lockCase string
 	reason   string
 }
 
-// lockCoverage classifies every non-GET operation of the API. A new write
-// operation fails TestEveryWriteOperationHasALockDecision until it is
-// classified here.
 var lockCoverage = map[string]lockDecision{
 	"batchSaveData":        {lockCase: "batch/contributor/month row"},
 	"previewData":          {lockCase: "preview/contributor"},

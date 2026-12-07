@@ -131,8 +131,6 @@ func buildStory(in storyInput) (Story, error) {
 	return s, err
 }
 
-// lines are the story lines of writes: the metric cells whose display or
-// status they change, ordered and capped as Story.Lines.
 func (in storyInput) lines(writes []store.DataWrite) ([]StoryLine, int, error) {
 	if len(writes) == 0 {
 		return nil, 0, nil
