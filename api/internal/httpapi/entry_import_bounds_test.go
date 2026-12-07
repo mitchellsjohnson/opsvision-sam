@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"opsvision/internal/auth"
-	"opsvision/internal/xlsx"
-	"opsvision/internal/xlsx/xlsxtest"
 	"strings"
 	"testing"
+
+	"opsvision/internal/auth"
+	"opsvision/internal/domain"
+	"opsvision/internal/entryimport"
+	"opsvision/internal/period"
+	"opsvision/internal/xlsx"
+	"opsvision/internal/xlsx/xlsxtest"
 )
 
 func (e *testEnv) rawPreview(t *testing.T, token, id string) (int, []byte) {
@@ -168,5 +172,59 @@ func TestEntryImportCountsEveryLegacyProblemButKeepsOnlySome(t *testing.T) {
 	}
 	if len(pv.Problems) != maxEntryPreviewList {
 		t.Errorf("%d problems listed, want %d", len(pv.Problems), maxEntryPreviewList)
+	}
+}
+
+// The widest sheet a meta sheet may describe, for as many subjects as fit
+// in the cell limit, with every value the longest reason an import takes.
+func TestEntryImportAppliesTheWidestSheetOfLongReasons(t *testing.T) {
+	e := newTestEnv(t)
+	seedEntry(t, e)
+	ctx := context.Background()
+	const units = 320
+	l := entryimport.Layout{ScorecardID: "ops", MetricKey: "on_time_pct", MetricName: "On-time delivery", VersionID: "v1", FiscalYear: 2026,
+		Values: map[entryimport.Key]entryimport.Reading{}}
+	for i := 0; i < units; i++ {
+		id := fmt.Sprintf("wide-%03d", i)
+		if err := e.store.PutOrgUnit(ctx, "t1", domain.OrgUnit{ID: id, Name: id, LevelID: "product", ParentID: "seg-a", SourceKeys: []string{}}); err != nil {
+			t.Fatal(err)
+		}
+		l.Rows = append(l.Rows, entryimport.RowSubject{ID: id, Name: id})
+	}
+	oct := period.Period{Grain: period.Month, FY: 2026, Index: 10}
+	for fy := 2026; len(l.Columns) < entryimport.MaxColumns; fy-- {
+		for _, g := range []struct {
+			grain period.Grain
+			n     int
+		}{{period.Month, 12}, {period.Quarter, 4}} {
+			for i := 1; i <= g.n && len(l.Columns) < entryimport.MaxColumns; i++ {
+				for _, m := range []string{"on_time", "committed"} {
+					if len(l.Columns) < entryimport.MaxColumns {
+						l.Columns = append(l.Columns, entryimport.Column{Measure: m, MeasureName: m, Period: period.Period{Grain: g.grain, FY: fy, Index: i}, Label: "x"})
+					}
+				}
+			}
+		}
+	}
+	reason := entryimport.NA(strings.Repeat("<", entryimport.MaxNAReasonRunes))
+	for _, s := range l.Rows {
+		for _, c := range l.Columns {
+			l.Values[entryimport.Key{Measure: c.Measure, Subject: s.ID, Period: c.Period}] = reason
+		}
+	}
+	var buf bytes.Buffer
+	if err := xlsx.Write(&buf, entryimport.BuildSheet(l)); err != nil {
+		t.Fatal(err)
+	}
+	c := e.tokens["t1-contributor"]
+	pv := e.preview(t, c, e.upload(t, c, buf.Bytes()), oct.String())
+	if pv.Counts.Changes != 2*units || pv.Counts.Problems != 0 || pv.Counts.OtherMonths+pv.Counts.Skipped != (len(l.Columns)-2)*units {
+		t.Fatalf("preview counts = %s, want %d changes and every other cell listed", pv.counts(), 2*units)
+	}
+	if n := e.planSize(t, pv.ImportID); n > 2<<20 {
+		t.Errorf("the stored plan is %d KiB, want at most 2 MiB", n>>10)
+	}
+	if n := e.apply(t, c, pv); n != 2*units {
+		t.Errorf("written = %d, want %d", n, 2*units)
 	}
 }

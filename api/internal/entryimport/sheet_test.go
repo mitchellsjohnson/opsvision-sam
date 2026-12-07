@@ -194,3 +194,11 @@ func TestDataSheetName(t *testing.T) {
 		}
 	}
 }
+
+func TestSheetSaysOnlyTheMonthSelectedIsSaved(t *testing.T) {
+	title, _ := BuildSheet(layout())[0].Rows[0][0].(string)
+	const want = "An import saves only the month selected on Enter data and lists differences in other months without saving them."
+	if !strings.Contains(title, want) {
+		t.Errorf("instruction row = %q, want it to say %q", title, want)
+	}
+}
