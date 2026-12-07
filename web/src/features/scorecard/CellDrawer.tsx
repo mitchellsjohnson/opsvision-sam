@@ -224,6 +224,10 @@ function DrawerBody({
         <Item label="Methodology">
           {cell.versionId === '' ? 'None applied' : (version?.name ?? (versions.isPending ? 'Loading…' : 'Unknown version'))}
         </Item>
+        <Item label="Owner">
+          {row.owner === undefined ? 'Unassigned' : row.owner.state === 'former' ? 'Former member' : row.owner.name}
+        </Item>
+        <Item label="Due date">{cell.dueDate ? shortDate(cell.dueDate, endYear) : 'No due date'}</Item>
       </dl>
 
       {cell.override && (

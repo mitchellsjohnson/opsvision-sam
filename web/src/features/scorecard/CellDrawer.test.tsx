@@ -273,6 +273,35 @@ describe('CellDrawer', () => {
     expect(within(dialog).queryByRole('button', { name: 'Save override' })).toBeNull()
   })
 
+  it('shows the owner and due date of the cell', async () => {
+    const target = targetFor('on_time_pct', 'root', '2026-M10')
+    open({
+      ...target,
+      row: { ...target.row, owner: { userId: 'x|casey', name: 'Casey Owner', state: 'active' } },
+      cell: { ...target.cell, dueDate: '2026-11-11' },
+    })
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Owner').nextElementSibling?.textContent).toBe('Casey Owner')
+    expect(within(dialog).getByText('Due date').nextElementSibling?.textContent).toBe('Nov 11')
+    await within(dialog).findByText('FY26 published')
+    await within(dialog).findAllByText(/pm@example.test/)
+    expect((await axe(dialog)).violations).toEqual([])
+  })
+
+  it('says Unassigned and No due date when the cell has neither', async () => {
+    open(targetFor('on_time_pct', 'root', '2026-M10'))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Owner').nextElementSibling?.textContent).toBe('Unassigned')
+    expect(within(dialog).getByText('Due date').nextElementSibling?.textContent).toBe('No due date')
+  })
+
+  it('marks an owner who left as Former member', async () => {
+    const target = targetFor('on_time_pct', 'root', '2026-M10')
+    open({ ...target, row: { ...target.row, owner: { userId: 'x|gone', name: '', state: 'former' } } })
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Owner').nextElementSibling?.textContent).toBe('Former member')
+  })
+
   it('has no accessibility violations when open', async () => {
     open(targetFor('on_time_pct', 'root', '2026-M10'))
     const dialog = await screen.findByRole('dialog')
