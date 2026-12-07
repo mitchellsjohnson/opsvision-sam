@@ -59,8 +59,7 @@ func Apply(ctx context.Context, st store.Store, tenantID, scorecardID string, cs
 }
 
 // ApplyVia is Apply recording the audit entry on channel (the caller's
-// channel, such as "token" or "mcp"); "" records "import". The data writes
-// are saved under guards.
+// channel, such as "token" or "mcp"); "" records "import".
 func ApplyVia(ctx context.Context, st store.Store, tenantID, scorecardID string, cs ChangeSet, actor, channel string, guards ...store.WriteGuard) (ApplyResult, error) {
 	res := ApplyResult{Findings: []Finding{}}
 	if channel == "" {

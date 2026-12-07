@@ -136,9 +136,6 @@ const (
 
 const maxRevisionKeys = 500
 
-// auditLockedWrites records an admin's writes into locked months, data
-// points pts and overrides ovs, as one period.revise entry. Writes that touch
-// no locked month record nothing.
 func (s *Server) auditLockedWrites(ctx context.Context, p auth.Principal, scorecardID, via, importID string, locks periodlock.Set, pts []domain.DataPoint, ovs []domain.Override) error {
 	var written []period.Period
 	keys := []string{}
@@ -167,7 +164,6 @@ func (s *Server) auditLockedWrites(ctx context.Context, p auth.Principal, scorec
 		Keys     []string `json:"keys"`
 	}{via, importID, periods, keys[:min(len(keys), maxRevisionKeys)]}
 	if err := s.audit(ctx, p, p.Tenant.ID, "period.revise", "scorecard", scorecardID, nil, after); err != nil {
-		// The revision is already saved; the log is what records it now.
 		slog.Error("httpapi: period.revise audit failed after the revision was saved",
 			"tenant", p.Tenant.ID, "scorecard", scorecardID, "actor", p.UserID, "via", via, "importId", importID,
 			"months", periods, "keys", keys, "err", err)

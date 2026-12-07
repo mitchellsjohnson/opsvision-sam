@@ -12,9 +12,8 @@ import (
 	"testing"
 )
 
-// dataWriters are the functions allowed to write data points, each with why
-// its writes respect the lock. A new write path must refuse non-admins on a
-// locked month (Set.Refuse plus store.RequireUnlocked) before it joins.
+// A new write path must refuse non-admins on a locked month (Set.Refuse plus
+// store.RequireUnlocked) before it joins.
 var dataWriters = map[string]string{
 	"internal/httpapi.(*Server).BatchSaveData":    "checks writeDenial per write and passes lockGuards",
 	"internal/httpapi.(*Server).restoreCleared":   "recalculation after an admin's clear; frozen cells other than the cleared ones are skipped",
@@ -30,10 +29,6 @@ var dataWriters = map[string]string{
 	"internal/store/storetest":                    "the store conformance suite, which exercises the guard itself",
 }
 
-// TestOnlyListedFunctionsWriteDataPoints fails when code under api/ writes
-// data points (PutDataPoints, changeset.Apply, changeset.ApplyVia) from a
-// function dataWriters does not list, so a new write path cannot skip the
-// lock unnoticed.
 func TestOnlyListedFunctionsWriteDataPoints(t *testing.T) {
 	root := filepath.Join("..", "..")
 	used := map[string]bool{}

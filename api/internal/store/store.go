@@ -153,7 +153,6 @@ func (e *ConflictError) Error() string {
 func (e *ConflictError) Is(target error) bool { return target == ErrConflict }
 
 // PeriodLockedError is a write refused because months it touches are locked.
-// It matches ErrPeriodLocked under errors.Is.
 type PeriodLockedError struct {
 	Months []period.Period // sorted, distinct, at least one
 }

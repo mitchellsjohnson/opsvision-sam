@@ -391,7 +391,6 @@ func writesFor(want derived, notes deriveNotes, cur map[CellRef]domain.DataPoint
 	return writes, waiting
 }
 
-// frozen is true for a cell in a locked period that exempt does not list.
 func frozen(locks periodlock.Set, exempt map[CellRef]bool) func(CellRef) bool {
 	return func(c CellRef) bool {
 		_, locked := locks.Covering(c.Period)

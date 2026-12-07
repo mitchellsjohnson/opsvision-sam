@@ -205,8 +205,6 @@ func TestReportRevisedAfterAdminEditOfLockedMonth(t *testing.T) {
 	}
 }
 
-// lockBeforeWrite locks month on the next data write to reach the store,
-// after the handler has checked the locks and before the write commits.
 type lockBeforeWrite struct {
 	store.Store
 	month period.Period
@@ -268,7 +266,6 @@ func TestPeriodLockedBetweenCheckAndWrite(t *testing.T) {
 	})
 }
 
-// failingRevise fails every period.revise audit append.
 type failingRevise struct{ store.Store }
 
 func (f failingRevise) AppendAudit(ctx context.Context, tenantID string, e domain.AuditEntry) error {
@@ -291,9 +288,7 @@ func TestFailedRevisionAuditKeepsTheRevisionInTheLog(t *testing.T) {
 		return ovs
 	}
 	cases := []struct {
-		name string
-		// before runs ahead of the lock; write is the admin's write into the
-		// locked month, which must answer 500.
+		name    string
 		before  func(t *testing.T, e *testEnv)
 		write   func(t *testing.T, e *testEnv)
 		stored  func(t *testing.T, e *testEnv)

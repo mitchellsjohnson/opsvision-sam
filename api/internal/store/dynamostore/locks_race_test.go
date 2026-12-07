@@ -13,8 +13,6 @@ import (
 	"opsvision/internal/store"
 )
 
-// lockBeforeCommit is memDynamo running before once, just ahead of the first
-// transaction: after PutDataPoints has planned and read, before it commits.
 type lockBeforeCommit struct {
 	*memDynamo
 	before func()

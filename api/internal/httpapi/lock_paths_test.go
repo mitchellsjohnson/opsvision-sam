@@ -572,14 +572,12 @@ func derivedValue(t *testing.T, e *testEnv, sc, measure, subject, per string) fl
 	return 0
 }
 
-// lockOutcome is what a lock case must observe from the operation it covers,
-// sent while a month is locked.
 type lockOutcome int
 
 const (
-	refused         lockOutcome = iota + 1 // 409 period_locked
-	revised                                // success, and a period.revise entry appended
-	lockedUntouched                        // success, and no data point in a locked month changed
+	refused lockOutcome = iota + 1
+	revised
+	lockedUntouched
 )
 
 func (o lockOutcome) String() string {
@@ -599,9 +597,6 @@ func (o lockOutcome) met(c opCall) bool {
 	return false
 }
 
-// lockDecision covers one write operation: a data write names the lock case
-// that sends it against a locked month and the outcome that case must see;
-// any other write gives the reason it needs no lock check.
 type lockDecision struct {
 	lockCase string
 	want     lockOutcome
@@ -717,12 +712,11 @@ func operationID(specID string) string {
 	return strings.ToLower(specID[:1]) + specID[1:]
 }
 
-// opCall is one API request a lock case sent, with what it observed.
 type opCall struct {
 	op              string
 	status          int
 	code            string
-	locked          bool // some month of the tenant was locked when it was sent
+	locked          bool
 	revised         bool
 	lockedUntouched bool
 }
@@ -732,8 +726,6 @@ type opRecorder struct {
 	calls []opCall
 }
 
-// opRecorders holds the recorder of a test running a lock case for the
-// coverage guard; a test env that test creates records through it.
 var opRecorders sync.Map // *testing.T -> *opRecorder
 
 func recorderFor(t *testing.T) (*opRecorder, bool) {
@@ -744,8 +736,6 @@ func recorderFor(t *testing.T) (*opRecorder, bool) {
 	return rec.(*opRecorder), true
 }
 
-// wrap records each request next serves whose method and path match an
-// operation of the spec.
 func (r *opRecorder) wrap(t *testing.T, next http.Handler, st *memstore.Store) http.Handler {
 	routes := specRoutes(t)
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -793,7 +783,7 @@ type route struct {
 	method string
 	re     *regexp.Regexp
 	op     string
-	fixed  int // literal characters; the most specific match wins
+	fixed  int
 }
 
 type routeTable []route
@@ -837,12 +827,10 @@ func (rt routeTable) match(method, path string) (string, bool) {
 	return rt[best].op, true
 }
 
-// lockedState is what tenant t1 holds that a lock case's outcome is judged
-// by.
 type lockedState struct {
 	locked    bool
 	revisions int
-	points    map[string]int // revision of each current point in a locked month
+	points    map[string]int
 }
 
 func lockedStateOf(t *testing.T, st *memstore.Store) lockedState {

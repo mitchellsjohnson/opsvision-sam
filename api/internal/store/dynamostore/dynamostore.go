@@ -1027,8 +1027,6 @@ func stepMonths(steps []step) []period.Period {
 	return store.WriteMonths(ws)
 }
 
-// unlockedChecks are the transaction items requiring each month's lock item
-// to be absent, in the order of months.
 func (s *Store) unlockedChecks(tenantID, scorecardID string, months []period.Period) []types.TransactWriteItem {
 	out := make([]types.TransactWriteItem, len(months))
 	for i, m := range months {
