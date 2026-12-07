@@ -744,6 +744,35 @@ describe('Scorecard page: upload records', () => {
   })
 })
 
+describe('RecordsImport changes waiting for locked months', () => {
+  it('lists them with the count beyond the list, with no axe violations', async () => {
+    const base = fake.previews['defects.csv'] as components['schemas']['RecordsPreview']
+    const waiting = {
+      period: '2026-M09',
+      metricKey: 'defect_score',
+      metricName: 'Defect score',
+      subjectId: 'checkout',
+      subjectName: 'Checkout',
+      beforeDisplay: '2.0',
+      afterDisplay: '5.5',
+      beforeStatus: 'G',
+      afterStatus: 'Y',
+      reasons: {},
+    }
+    fake.previews['defects.csv'] = { ...base, story: { ...base.story, lockedWaiting: [waiting], lockedWaitingMore: 12 } }
+    const { container } = await renderImportPage()
+    dropOn(dropZone(), [csv('defects.csv')])
+    const region = await previewed('defects.csv')
+    const list = within(region).getByText('Waiting for locked months').parentElement!
+    const items = within(list).getAllByRole('listitem')
+    expect(items).toHaveLength(1)
+    expect(items[0]?.textContent).toMatch(/^Sep 2026 · Checkout · Defect score /)
+    expect(items[0]?.textContent).toMatch(/2\.0.*5\.5/)
+    expect(within(list).getByText('And 12 more changes.')).toBeTruthy()
+    expect((await axe(container)).violations).toEqual([])
+  })
+})
+
 describe('RecordsImport accessibility', () => {
   it('has no axe violations with previews, questions and an open story line', async () => {
     const { user, container } = await renderImportPage()
