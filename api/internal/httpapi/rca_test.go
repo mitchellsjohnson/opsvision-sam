@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -327,6 +328,53 @@ func TestPutMetricSummaryRequirement(t *testing.T) {
 	}
 	if seen["required"] == 0 || seen["optional"] == 0 || seen["coarse"] < 2 {
 		t.Fatalf("want required, optional and coarse slots checked, got %v", seen)
+	}
+}
+
+// dataReadStore records the fiscal years of every data read.
+type dataReadStore struct {
+	store.Store
+	mu    sync.Mutex
+	years [][]int
+}
+
+func (d *dataReadStore) ListData(ctx context.Context, tenantID, scorecardID string, fiscalYears []int) ([]domain.DataPoint, []domain.Override, error) {
+	d.mu.Lock()
+	d.years = append(d.years, slices.Clone(fiscalYears))
+	d.mu.Unlock()
+	return d.Store.ListData(ctx, tenantID, scorecardID, fiscalYears)
+}
+
+func (d *dataReadStore) reads() [][]int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := d.years
+	d.years = nil
+	return out
+}
+
+// TestDeleteMetricSummaryDataReads: a delete reads no data points, since it
+// needs only the org tree to find the company; a delete that loses a race
+// reads the period's fiscal year and the one before, for the standing in
+// its 409 body.
+func TestDeleteMetricSummaryDataReads(t *testing.T) {
+	var ds *dataReadStore
+	e := newDemoEnvDeps(t, func(d *Deps) {
+		ds = &dataReadStore{Store: d.Store}
+		d.Store = ds
+	})
+	clearSummaries(t, e)
+	admin := e.tokens["admin"]
+	e.expect(t, 200, admin, "PUT", summaryPath("uptime", "2026-M10"), summaryBody("First.", nil, 0), nil)
+	e.expect(t, 200, admin, "PUT", summaryPath("uptime", "2026-M10"), summaryBody("Second.", nil, 1), nil)
+	ds.reads()
+	e.expectError(t, 409, "conflict", admin, "DELETE", summaryPath("uptime", "2026-M10")+"?expectedRevision=1", nil)
+	if got := ds.reads(); !slices.EqualFunc(got, [][]int{{2025, 2026}}, slices.Equal) {
+		t.Errorf("a delete that conflicts reads data for %v, want [[2025 2026]]", got)
+	}
+	e.expect(t, 204, admin, "DELETE", summaryPath("uptime", "2026-M10")+"?expectedRevision=2", nil, nil)
+	if got := ds.reads(); len(got) != 0 {
+		t.Errorf("a delete reads data for %v, want none", got)
 	}
 }
 
