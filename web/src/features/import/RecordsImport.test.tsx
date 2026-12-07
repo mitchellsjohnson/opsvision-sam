@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { delay, http, HttpResponse } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { Route, Routes, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
@@ -521,9 +521,11 @@ describe('RecordsImport: apply', () => {
   })
 
   it('keeps focus on Apply while applying, and says so in a live region', async () => {
+    let release = () => {}
+    const released = new Promise<void>((r) => (release = r))
     server.use(
       http.post(`${API}/v1/imports/:id/apply`, async () => {
-        await delay(150)
+        await released
       }),
     )
     const { user } = await renderImportPage()
@@ -536,6 +538,7 @@ describe('RecordsImport: apply', () => {
     expect(applying.getAttribute('aria-disabled')).toBe('true')
     expect(document.activeElement).toBe(applying)
     expect(screen.getAllByRole('status').some((s) => s.textContent?.startsWith('Applying…'))).toBe(true)
+    release()
     expect(await within(card('epics.xlsx')).findByText('Applied: 7 new and 30 changed records.')).toBeTruthy()
   })
 
@@ -560,10 +563,12 @@ describe('RecordsImport: apply', () => {
   })
 
   it('does not preview an applied file when an answer was still waiting to be sent', async () => {
-    // A slow apply, so an answer can change while it is in flight; then the fake's own handler answers.
+    // A held apply, so an answer can change while it is in flight; then the fake's own handler answers.
+    let release = () => {}
+    const released = new Promise<void>((r) => (release = r))
     server.use(
       http.post(`${API}/v1/imports/:id/apply`, async () => {
-        await delay(150)
+        await released
       }),
     )
     const { user } = await renderImportPage()
@@ -574,6 +579,7 @@ describe('RecordsImport: apply', () => {
     await user.click(apply)
     // An answer changed while the apply is in flight schedules a preview.
     await user.click(within(region).getByRole('checkbox', { name: 'Mark them cancelled' }))
+    release()
     expect(await within(card('epics.xlsx')).findByText('Applied: 7 new and 30 changed records.')).toBeTruthy()
     const afterApply = previews('imp-1').length
     await sleep(DEBOUNCE_WAIT)
