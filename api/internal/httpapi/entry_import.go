@@ -126,8 +126,12 @@ func (s *Server) GetEntryTemplate(ctx context.Context, req GetEntryTemplateReque
 	if len(l.Columns) > entryimport.MaxColumns {
 		return nil, badRequest("request validation failed", detail{Path: "metric", Message: fmt.Sprintf("metric %q has %d columns in FY%d; a sheet takes at most %d", l.MetricKey, len(l.Columns), fy, entryimport.MaxColumns)})
 	}
+	sheets := entryimport.BuildSheet(l)
+	if most, total := sheetCells(sheets); most > entryImportLimits.MaxCells || total > entryImportLimits.MaxWbCells {
+		return nil, badRequest("request validation failed", detail{Path: "metric", Message: fmt.Sprintf("the sheet for metric %q in FY%d would have %d cells, more than an import from Enter data takes (%d); enter these values on the page", l.MetricKey, fy, most, min(entryImportLimits.MaxCells, entryImportLimits.MaxWbCells))})
+	}
 	var buf bytes.Buffer
-	if err := xlsx.Write(&buf, entryimport.BuildSheet(l)); err != nil {
+	if err := xlsx.Write(&buf, sheets); err != nil {
 		return nil, err
 	}
 	disposition := fmt.Sprintf("attachment; filename=%q", fmt.Sprintf("%s-%s-FY%d.xlsx", sc.ID, l.MetricKey, fy))
@@ -137,6 +141,24 @@ func (s *Server) GetEntryTemplate(ctx context.Context, req GetEntryTemplateReque
 		ContentLength: int64(buf.Len()),
 		Headers:       GetEntryTemplate200ResponseHeaders{CacheControl: &noStore, ContentDisposition: &disposition},
 	}, nil
+}
+
+// sheetCells counts the cells xlsx.Write writes for sheets, which is what
+// the reader's MaxCells and MaxWbCells count: the most in one sheet and the
+// total.
+func sheetCells(sheets []xlsx.OutSheet) (most, total int) {
+	for _, sh := range sheets {
+		n := 0
+		for _, row := range sh.Rows {
+			for _, v := range row {
+				if v != nil {
+					n++
+				}
+			}
+		}
+		most, total = max(most, n), total+n
+	}
+	return most, total
 }
 
 func templateLayout(p auth.Principal, in *engine.Input, scorecardID, metric string, fy int) (entryimport.Layout, bool) {

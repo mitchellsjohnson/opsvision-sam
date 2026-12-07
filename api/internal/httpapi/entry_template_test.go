@@ -1,13 +1,17 @@
 package httpapi
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"fmt"
-	"opsvision/internal/domain"
-	"opsvision/internal/period"
+	"io"
 	"strings"
 	"testing"
 	"time"
+
+	"opsvision/internal/domain"
+	"opsvision/internal/period"
 )
 
 func TestEntryTemplateIsNeverCached(t *testing.T) {
@@ -50,4 +54,46 @@ func TestEntryTemplateRefusesAMetricWiderThanASheetTakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.expectError(t, 400, "invalid", e.tokens["t1-contributor"], "GET", "/scorecards/ops/entry/template?metric=wide&fiscalYear=2026", nil)
+}
+
+func TestEntryTemplateServesOnlySheetsAnImportTakesBack(t *testing.T) {
+	e := newTestEnv(t)
+	seedEntry(t, e)
+	c := e.tokens["t1-contributor"]
+	_, raw, _ := e.template(t, c, "on_time_pct", 2026)
+	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	most := 0
+	for _, f := range zr.File {
+		if !strings.HasPrefix(f.Name, "xl/worksheets/") {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		most = max(most, strings.Count(string(b), "<c "))
+	}
+	old := entryImportLimits
+	t.Cleanup(func() { entryImportLimits = old })
+
+	entryImportLimits.MaxCells = most
+	_, raw, _ = e.template(t, c, "on_time_pct", 2026)
+	id := e.upload(t, c, raw)
+	if pv := e.preview(t, c, id, "2026-M10"); pv.Counts.Problems != 0 {
+		t.Errorf("the unchanged sheet of %d cells previews with problems: %+v", most, pv.Problems)
+	}
+
+	entryImportLimits.MaxCells = most - 1
+	got := e.expectError(t, 400, "invalid", c, "GET", "/scorecards/ops/entry/template?metric=on_time_pct&fiscalYear=2026", nil)
+	if len(got.Error.Details) != 1 || !strings.Contains(got.Error.Details[0].Message, fmt.Sprintf("would have %d cells, more than an import from Enter data takes (%d)", most, most-1)) {
+		t.Errorf("error = %+v, want it to say the sheet has more cells than an import takes", got.Error)
+	}
 }
