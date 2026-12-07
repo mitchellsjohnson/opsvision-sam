@@ -166,7 +166,10 @@ describe('WhyButton: WCAG 2.5.3 label in name', () => {
         ))}
       </div>,
     )
-    expect((await axe(container)).violations).toEqual([])
+    // jsdom has no canvas or layout, so these two rules cannot run; the it.each above is the 2.5.3 check.
+    const results = await axe(container, { rules: { 'label-content-name-mismatch': { enabled: false }, 'color-contrast': { enabled: false } } })
+    expect(results.violations).toEqual([])
+    expect(results.incomplete.map((r) => r.id)).toEqual([])
   })
 })
 
