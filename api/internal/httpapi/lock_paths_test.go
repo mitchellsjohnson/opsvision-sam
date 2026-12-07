@@ -325,6 +325,43 @@ var lockCases = []struct {
 		}
 	}},
 
+	{"workbook import/admin/only an override in a locked month", func(t *testing.T) {
+		e := newTestEnv(t)
+		seedLegacy(t, e)
+		admin := e.tokens["t1-admin"]
+		e.putTemplate(t, admin, sampleTemplate(t, "legacy-1"))
+		up := e.createImport(t, readSample(t))
+		e.parse(t, up.ImportID, "legacy-1")
+		key := changeSetKey("t1", up.ImportID)
+		rc, _, err := e.objs.Get(context.Background(), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stored storedChangeSet
+		err = json.NewDecoder(rc).Decode(&stored)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored.ChangeSet.Data = nil
+		if got := len(stored.ChangeSet.Overrides); got != 1 || overrideTarget(stored.ChangeSet.Overrides[0]) != "epics_on_time/south/2025-M01" {
+			t.Fatalf("sample overrides = %+v, want the one on epics_on_time/south/2025-M01", stored.ChangeSet.Overrides)
+		}
+		body, err := json.Marshal(stored)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.objs.Put(context.Background(), key, "application/json", body); err != nil {
+			t.Fatal(err)
+		}
+		lockMonth(t, e, "sc", "2025-M01")
+		e.expect(t, 200, admin, "POST", "/imports/"+up.ImportID+"/apply", nil, nil)
+		r := wantOneRevision(t, e, "sc", "import.apply", "2025-M01")
+		if r.ImportID != up.ImportID || !slices.Equal(r.Keys, []string{"epics_on_time/south/2025-M01"}) {
+			t.Errorf("revision = %+v, want import %s naming the override", r, up.ImportID)
+		}
+	}},
+
 	{"records import/admin/preview and apply per scorecard", func(t *testing.T) {
 		e := newTestEnv(t)
 		seedRecords(t, e)

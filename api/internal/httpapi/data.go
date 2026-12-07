@@ -226,13 +226,12 @@ func dataWriter(p auth.Principal) error {
 
 // writeSet is a validated, authorized batch of data writes.
 type writeSet struct {
-	in            *engine.Input
-	acc           *access
-	vers          *versionLookup
-	writes        []store.DataWrite
-	periods       []period.Period
-	lockedRevised []period.Period
-	guards        []store.WriteGuard
+	in      *engine.Input
+	acc     *access
+	vers    *versionLookup
+	writes  []store.DataWrite
+	periods []period.Period
+	guards  []store.WriteGuard
 }
 
 func (s *Server) prepareWrites(ctx context.Context, p auth.Principal, scorecardID string, body *DataBatchRequest, withData bool) (*writeSet, error) {
@@ -360,9 +359,6 @@ func (s *Server) prepareWrites(ctx context.Context, p auth.Principal, scorecardI
 	if len(forbiddenRows) > 0 {
 		return nil, &apiError{status: http.StatusForbidden, code: codeForbidden, message: "you may not write one or more of these data points", details: forbiddenRows}
 	}
-	if admin {
-		ws.lockedRevised = locks.Months(ws.periods...)
-	}
 	ws.guards = lockGuards(admin)
 	return ws, nil
 }
@@ -466,7 +462,7 @@ func (s *Server) BatchSaveData(ctx context.Context, req BatchSaveDataRequestObje
 	if err := s.audit(ctx, p, p.Tenant.ID, "data.batch", "scorecard", sc.ID, nil, after); err != nil {
 		return nil, err
 	}
-	if err := s.auditRevision(ctx, p, sc.ID, revisionDataBatch, "", ws.lockedRevised, lockedKeys(ws.acc.locks, saved)); err != nil {
+	if err := s.auditLockedWrites(ctx, p, sc.ID, revisionDataBatch, "", ws.acc.locks, saved, nil); err != nil {
 		return nil, err
 	}
 
@@ -955,7 +951,7 @@ func (s *Server) PutOverride(ctx context.Context, req PutOverrideRequestObject) 
 	if err := s.audit(ctx, p, p.Tenant.ID, "override.put", "override", overrideTarget(o), nil, out); err != nil {
 		return nil, err
 	}
-	if err := s.auditRevision(ctx, p, sc.ID, revisionOverridePut, "", locks.Months(per), []string{overrideTarget(o)}); err != nil {
+	if err := s.auditLockedWrites(ctx, p, sc.ID, revisionOverridePut, "", locks, nil, []domain.Override{o}); err != nil {
 		return nil, err
 	}
 	return PutOverride200JSONResponse(out), nil
@@ -997,7 +993,7 @@ func (s *Server) DeleteOverride(ctx context.Context, req DeleteOverrideRequestOb
 	if err := s.audit(ctx, p, p.Tenant.ID, "override.delete", "override", overrideTarget(target), before, nil); err != nil {
 		return nil, err
 	}
-	if err := s.auditRevision(ctx, p, sc.ID, revisionOverrideDelete, "", locks.Months(per), []string{overrideTarget(target)}); err != nil {
+	if err := s.auditLockedWrites(ctx, p, sc.ID, revisionOverrideDelete, "", locks, nil, []domain.Override{target}); err != nil {
 		return nil, err
 	}
 	return DeleteOverride204Response{}, nil

@@ -607,13 +607,8 @@ func (s *Server) applyEntryImport(ctx context.Context, p auth.Principal, scoreca
 		Data:      plan.Writes(p.UserID, now),
 	}
 	res, err := changeset.ApplyVia(ctx, s.store, p.Tenant.ID, scorecardID, cs, p.UserID, p.Channel, lockGuards(admin)...)
-	if err != nil || !admin {
+	if err != nil {
 		return res, err
 	}
-	revised := em.acc.locks.Months(plan.Month)
-	keys := make([]string, 0, len(cs.Data))
-	for _, w := range cs.Data {
-		keys = append(keys, writeKey(w.Point))
-	}
-	return res, s.auditRevision(ctx, p, scorecardID, revisionImportApply, plan.ImportID, revised, keys)
+	return res, s.auditLockedWrites(ctx, p, scorecardID, revisionImportApply, plan.ImportID, em.acc.locks, points(cs.Data), nil)
 }

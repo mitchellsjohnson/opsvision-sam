@@ -15,7 +15,6 @@ import (
 	"opsvision/internal/domain"
 	"opsvision/internal/importer"
 	"opsvision/internal/objects"
-	"opsvision/internal/period"
 	"opsvision/internal/periodlock"
 	"opsvision/internal/store"
 	"opsvision/internal/xlsx"
@@ -363,11 +362,6 @@ func (s *Server) ApplyImport(ctx context.Context, req ApplyImportRequestObject) 
 	if err != nil {
 		return nil, err
 	}
-	written := make([]domain.DataPoint, len(cs.Data))
-	periods := make([]period.Period, len(cs.Data))
-	for i, w := range cs.Data {
-		written[i], periods[i] = w.Point, w.Point.Period
-	}
 
 	res, err := changeset.ApplyVia(ctx, s.store, tenantID, stored.ScorecardID, cs, p.UserID, p.Channel)
 	if err != nil {
@@ -378,8 +372,8 @@ func (s *Server) ApplyImport(ctx context.Context, req ApplyImportRequestObject) 
 		return nil, err
 	}
 	// changeset.Apply records the import.apply audit entry itself.
-	if res.DataPoints > 0 {
-		if err := s.auditRevision(ctx, p, stored.ScorecardID, revisionImportApply, im.ID, locks.Months(periods...), lockedKeys(locks, written)); err != nil {
+	if res.DataPoints+res.Overrides > 0 {
+		if err := s.auditLockedWrites(ctx, p, stored.ScorecardID, revisionImportApply, im.ID, locks, points(cs.Data), cs.Overrides); err != nil {
 			return nil, err
 		}
 	}

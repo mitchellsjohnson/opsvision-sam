@@ -136,7 +136,23 @@ const (
 
 const maxRevisionKeys = 500
 
-func (s *Server) auditRevision(ctx context.Context, p auth.Principal, scorecardID, via, importID string, months []period.Period, keys []string) error {
+// auditLockedWrites records an admin's writes into locked months, data
+// points pts and overrides ovs, as one period.revise entry. Writes that touch
+// no locked month record nothing.
+func (s *Server) auditLockedWrites(ctx context.Context, p auth.Principal, scorecardID, via, importID string, locks periodlock.Set, pts []domain.DataPoint, ovs []domain.Override) error {
+	var written []period.Period
+	keys := []string{}
+	for _, dp := range pts {
+		if _, ok := locks.Covering(dp.Period); ok {
+			written, keys = append(written, dp.Period), append(keys, writeKey(dp))
+		}
+	}
+	for _, o := range ovs {
+		if _, ok := locks.Covering(o.Period); ok {
+			written, keys = append(written, o.Period), append(keys, overrideTarget(o))
+		}
+	}
+	months := locks.Months(written...)
 	if len(months) == 0 {
 		return nil
 	}
@@ -169,12 +185,10 @@ func lockGuards(admin bool) []store.WriteGuard {
 	return []store.WriteGuard{store.RequireUnlocked}
 }
 
-func lockedKeys(locks periodlock.Set, pts []domain.DataPoint) []string {
-	keys := []string{}
-	for _, dp := range pts {
-		if _, ok := locks.Covering(dp.Period); ok {
-			keys = append(keys, writeKey(dp))
-		}
+func points(ws []store.DataWrite) []domain.DataPoint {
+	out := make([]domain.DataPoint, len(ws))
+	for i, w := range ws {
+		out[i] = w.Point
 	}
-	return keys
+	return out
 }
