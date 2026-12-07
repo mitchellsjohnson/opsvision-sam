@@ -225,7 +225,7 @@ Typed values win, so the value is never changed:
 
 - **Incidents explain less than reported:** the remainder row (`Not explained by any incident · 0.09 pts · 40m of the 7h 00m reported`).
 - **Incidents explain more than reported:** no remainder. Parts are rounded against their own sum (`RoundParts(parts, sum(parts), d)`), and a callout reads: `Incidents add up to 0.20 pts (1h 30m), 15m more than the 1h 15m reported. The value is shown as reported; check the incident times or the reported downtime.` The bar draws the reported downtime at full width and the excess as a dashed outline beyond it.
-- **No downtime measure** (value typed as a percent): `reportedMinutes` comes from the displayed value, and the headline says `3h 36m down (from the value)`.
+- **No downtime measure** (value typed as a percent): `reportedMinutes` comes from the displayed value, and the headline says `3h 36m down (from the value)`. The true downtime can be up to half a display unit more than that, so an excess smaller than half a unit is not shown: the incidents add up to the minutes read, or, at 100.00%, keep their own minutes.
 
 ### 5.7 Rounding
 
@@ -289,7 +289,7 @@ All of it reads the existing contributions (`records.Derive` with contributions,
 
 ### 6.6 Limits: everything imported is available
 
-Imported incidents and records are **unlimited**. The card shows the first **5 incidents** or **10 records** in evidence order, then `Show all 37 incidents` / `Show all 34 epics`, which expands the list in the card, loading pages of up to 50, fewer when their incidents or records would pass 20 KB as JSON (`attributionCursor`, §9.1), as the reader scrolls to the end of what is loaded; `Show fewer` collapses it. Arithmetic (headline, bar, remainder) always covers every incident, not only the loaded ones. The card cuts imported text where it shows it, so one row stays small: titles to 200 runes, keys and external IDs to 128, severities and priorities to 64, each ending in `…` when cut; record links pass the same https check as incident links (§8.2). Stale reasons name at most five incidents each way (`NEW-1, …, NEW-5 and 7 more`).
+Imported incidents and records are **unlimited**. The card shows the first **5 incidents** or **10 records** in evidence order, then `Show all 37 incidents` / `Show all 34 epics`, which expands the list in the card, loading pages of up to 50, fewer when their incidents or records would pass 20 KB as JSON (`attributionCursor`, §9.1), as the reader scrolls to the end of what is loaded; `Show fewer` collapses it. Arithmetic (headline, bar, remainder) always covers every incident, not only the loaded ones. The card cuts imported text where it shows it, so one row stays small: titles to 200 runes, keys to 128, severities and priorities to 64, each ending in `…` when cut; external IDs to 128 ending in `…` and 8 hex digits of their SHA-256, so cut IDs stay distinct; a row names at most five overlapping and five same-window incidents, then `Overlaps 12 more incidents`; record links pass the same https check as incident links (§8.2). Stale reasons name at most five incidents each way (`NEW-1, …, NEW-5 and 7 more`).
 
 ## 7. Incident record type and templates
 
@@ -597,7 +597,7 @@ func (e *explainer) summary(metric string, per period.Period, full bool) (Metric
 func (e *explainer) required(per period.Period) ([]MetricSummary, error) // the publish gate's data: every required metric-month and its state
 ```
 
-The explainer loads once per request: the engine input and the computed view for its periods; summaries via one `ListRCAsRange`; incidents only for metrics with a downtime link (for a view, only for metrics whose month has a summary); the derive input lazily; contributions memoized per measure and period.
+The explainer loads once per request: the engine input and the computed view for its periods; summaries via one `ListRCAsRange`; incidents only for metrics with an incident link (for a view, only for metrics whose month has a stored summary); the derive input lazily; contributions memoized per measure and period.
 
 - **View annotation** (`annotateSummaries`): summary state only, company-root cells only.
 - **The list** (`listMetricSummaries`): `summary` per metric; `countsOnly` and the publish check use `required`, with full staleness for written summaries.
@@ -788,7 +788,7 @@ Only the dashboard type scale and existing tokens. New visual elements: the gap 
 | Every cell n/a | Optional |
 | Quarterly metric | Required for `2026-Q3`; gates the Sep report only |
 | Change rule, Green (improved) | Optional (no ideal) |
-| Value 100.00% but incidents overlap the month | Optional; `W` shows `Nothing to explain` and lists the incidents as `0m counted` |
+| Value 100.00% but incidents overlap the month | Optional, with no Why button (§4.2); `W` lists the incidents with their own minutes and an excess of 0.5m or more (§5.2), unless the downtime is read from the value and the excess is under half a display unit (§5.6) |
 | Gap with nothing linked | Attribution says so; the summary is still required |
 | Stale summary at publish | Allowed; the Report flags it |
 | Summary deleted after the Report loaded | Publish returns 409; the block re-renders |
