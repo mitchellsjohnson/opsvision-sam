@@ -990,8 +990,9 @@ export interface paths {
          *     grouped by measure, filled in with the saved values. A hidden sheet
          *     named `_opsvision_meta` lets an upload recognize the file. Derived
          *     measures are left out for non-admins. Contributors and admins only.
-         *     A metric with more columns than a sheet can carry (16 measures by the
-         *     periods of a fiscal year) is refused with 400.
+         *     A metric with more than 304 value columns (one per measure and period
+         *     of the fiscal year), or with more cells than an import from Enter data
+         *     reads back, is refused with 400.
          */
         get: operations["getEntryTemplate"];
         put?: never;
@@ -1048,7 +1049,11 @@ export interface paths {
          *     value with what is saved, and keeps the result as the import's plan.
          *     Nothing is written. Only the selected month can change; differences
          *     in other months are listed and never written. Values outside the
-         *     caller's scope are skipped. A cell that cannot be read is a problem
+         *     caller's scope are skipped. A value in another month that the caller
+         *     may not write, such as a derived measure, is skipped with its reason
+         *     rather than listed in `otherMonths`. A workbook over the read limits
+         *     of an import from Enter data, which are tighter than those of
+         *     Admin > Import, is refused with 400. A cell that cannot be read is a problem
          *     and blocks only itself. Previewing again replaces the plan and
          *     returns a new `planId`. Lists hold at most 200 entries; counts are
          *     exact.
