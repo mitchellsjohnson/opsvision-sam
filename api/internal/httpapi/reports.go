@@ -237,7 +237,12 @@ func (s *Server) PublishReport(ctx context.Context, req PublishReportRequestObje
 	if res.blocked != nil {
 		return PublishReport409JSONResponse(*res.blocked), nil
 	}
-	return PublishReport200JSONResponse(PublishReportResponse{Revision: res.revision, Unlocked: true}), nil
+	locks, err := s.lockedMonths(ctx, p.Tenant.ID, sc.ID)
+	if err != nil {
+		return nil, err
+	}
+	_, locked := locks.Covering(mo)
+	return PublishReport200JSONResponse(PublishReportResponse{Revision: res.revision, Unlocked: !locked}), nil
 }
 
 // published is publishMonth's outcome: the revision stored, or why the

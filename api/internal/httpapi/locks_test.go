@@ -146,3 +146,52 @@ func TestSkipReasonsCoverDenials(t *testing.T) {
 		}
 	}
 }
+
+func TestPublishReportUnlocked(t *testing.T) {
+	e := newTestEnv(t)
+	seedDelivery(t, e)
+	saveSplit(t, e)
+	admin := e.tokens["t1-admin"]
+	writeMissingSummaries(t, e, admin, "delivery", "2026-M10")
+	publish := func() bool {
+		t.Helper()
+		var out struct {
+			Unlocked bool `json:"unlocked"`
+		}
+		e.expect(t, 200, admin, "POST", "/scorecards/delivery/reports/2026-M10/publish", map[string]any{}, &out)
+		return out.Unlocked
+	}
+	if !publish() {
+		t.Error("unlocked = false before the month is locked")
+	}
+	lockMonth(t, e, "delivery", "2026-M10")
+	if publish() {
+		t.Error("unlocked = true for a locked month")
+	}
+}
+
+func TestReportRevisedAfterAdminEditOfLockedMonth(t *testing.T) {
+	e := newTestEnv(t)
+	seedDelivery(t, e)
+	saveSplit(t, e)
+	admin, contributor, viewer := e.tokens["t1-admin"], e.tokens["t1-contributor"], e.tokens["t1-viewer"]
+	writeMissingSummaries(t, e, admin, "delivery", "2026-M10")
+	e.expect(t, 200, admin, "POST", "/scorecards/delivery/reports/2026-M10/publish", map[string]any{}, nil)
+	lockMonth(t, e, "delivery", "2026-M10")
+
+	e.expectError(t, 409, "period_locked", contributor, "POST", "/scorecards/delivery/data:batch", batchBody(wr("on_time", "prod-1", "2026-M10", 220, 1)))
+	var doc map[string]any
+	e.expect(t, 200, viewer, "GET", "/scorecards/delivery/reports/2026-M10", nil, &doc)
+	if doc["dataRevised"] != false {
+		t.Fatalf("dataRevised = %v after a refused write, want false", doc["dataRevised"])
+	}
+
+	e.expect(t, 200, admin, "POST", "/scorecards/delivery/data:batch", batchBody(wr("on_time", "prod-1", "2026-M10", 220, 1)), nil)
+	e.expect(t, 200, viewer, "GET", "/scorecards/delivery/reports/2026-M10", nil, &doc)
+	if doc["live"] != false || doc["dataRevised"] != true {
+		t.Fatalf("report after the admin's revision: live = %v, dataRevised = %v; want a published report flagged revised", doc["live"], doc["dataRevised"])
+	}
+	if n := len(auditPayloads(t, e, "period.revise")); n != 1 {
+		t.Errorf("period.revise entries = %d, want 1", n)
+	}
+}
