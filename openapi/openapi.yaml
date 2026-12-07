@@ -4041,7 +4041,10 @@ components:
         userId: { $ref: '#/components/schemas/UserId' }
         name:
           type: string
-          description: Display name; empty for a former member.
+          description: |
+            Display name; empty for a former member. A member without one
+            shows as their email to tenant admins and as `Unnamed member`
+            to everyone else.
         state:
           type: string
           enum: [active, former]

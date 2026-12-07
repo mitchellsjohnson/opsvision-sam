@@ -22,7 +22,11 @@ type closeIndex struct {
 	cal period.Calendar
 }
 
-func (s *Server) loadCloseIndex(ctx context.Context, tenant domain.Tenant, scorecardID string) (closeIndex, error) {
+// loadCloseIndex loads what resolving owners and due dates for p needs.
+// Owner names fall back to member emails only for tenant admins, who alone
+// may list members.
+func (s *Server) loadCloseIndex(ctx context.Context, p auth.Principal, scorecardID string) (closeIndex, error) {
+	tenant := *p.Tenant
 	cfg, err := s.store.GetCloseConfig(ctx, tenant.ID, scorecardID)
 	if errors.Is(err, store.ErrNotFound) {
 		cfg, err = domain.CloseConfig{ScorecardID: scorecardID}, nil
@@ -34,7 +38,8 @@ func (s *Server) loadCloseIndex(ctx context.Context, tenant domain.Tenant, score
 	if err != nil {
 		return closeIndex{}, err
 	}
-	return closeIndex{cfg: cfg, dir: closing.NewDirectory(ms), cal: s.calendar(tenant)}, nil
+	emails := auth.Can(p, auth.ActionTenantAdmin, auth.Resource{}, nil, period.Period{})
+	return closeIndex{cfg: cfg, dir: closing.NewDirectory(ms, emails), cal: s.calendar(tenant)}, nil
 }
 
 func (ci closeIndex) resolve(m domain.Metric, subjectID string, month period.Period) (closing.Assignment, bool) {
@@ -138,7 +143,7 @@ func (s *Server) GetCloseConfig(ctx context.Context, req GetCloseConfigRequestOb
 	if err != nil {
 		return nil, err
 	}
-	ci, err := s.loadCloseIndex(ctx, *p.Tenant, sc.ID)
+	ci, err := s.loadCloseIndex(ctx, p, sc.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -286,7 +291,7 @@ func (s *Server) PutCloseConfig(ctx context.Context, req PutCloseConfigRequestOb
 	if err != nil {
 		return nil, err
 	}
-	return PutCloseConfig200JSONResponse(apiCloseConfig(stored, closing.NewDirectory(ms), nil)), nil
+	return PutCloseConfig200JSONResponse(apiCloseConfig(stored, closing.NewDirectory(ms, true), nil)), nil
 }
 
 type closeAssignAudit struct {
@@ -322,7 +327,7 @@ func (s *Server) AssignCloseOwners(ctx context.Context, req AssignCloseOwnersReq
 	if err != nil {
 		return nil, err
 	}
-	dir := closing.NewDirectory(ms)
+	dir := closing.NewDirectory(ms, true)
 	var metrics []domain.Metric
 	if vi, ok := newVersionLookup(in).at(month); ok {
 		metrics = vi.v.Content.Metrics
@@ -469,10 +474,15 @@ func subtreeSubjects(in *engine.Input, unitID string, month period.Period, inclu
 	return out
 }
 
-func (ci closeIndex) entryClose(row *EntryRow, metrics map[string]domain.Metric, month period.Period) {
+// entryClose sets row's owners and due date from the row's metrics that
+// acc may read at the row's subject, as GET close-config filters them.
+func (ci closeIndex) entryClose(row *EntryRow, metrics map[string]domain.Metric, month period.Period, acc *access) {
 	seen := map[string]bool{}
 	var due domain.Date
 	for _, k := range row.MetricKeys {
+		if !acc.canRead(row.SubjectId, []string{k}, month) {
+			continue
+		}
 		a, ok := ci.resolve(metrics[k], row.SubjectId, month)
 		if !ok {
 			continue

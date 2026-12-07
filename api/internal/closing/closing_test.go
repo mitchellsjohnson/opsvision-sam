@@ -80,7 +80,7 @@ func TestResolve(t *testing.T) {
 		{UserID: "u-bob", Email: "bob@example.com"},
 		{UserID: "u-cy"},
 		{UserID: "pending:dee@example.com", Email: "dee@example.com"},
-	})
+	}, true)
 	eight := domain.DueRule{Kind: domain.DueBusinessDaysAfterMonthEnd, Days: 8}
 	ten := domain.DueRule{Kind: domain.DueBusinessDaysAfterMonthEnd, Days: 10}
 	cfg := domain.CloseConfig{
@@ -211,6 +211,28 @@ func TestApply(t *testing.T) {
 		again, changed2 := Apply(got, c.bulk)
 		if changed2 != 0 || !reflect.DeepEqual(again, got) {
 			t.Errorf("%s: second Apply changed %d, config %+v", c.name, changed2, again.Metrics)
+		}
+	}
+}
+
+func TestNewDirectoryNames(t *testing.T) {
+	ms := []domain.Membership{
+		{UserID: "u-ann", Name: "Ann", Email: "ann@example.com"},
+		{UserID: "u-bob", Email: "bob@example.com"},
+		{UserID: "u-cy"},
+	}
+	for _, c := range []struct {
+		withEmails bool
+		want       map[string]string
+	}{
+		{true, map[string]string{"u-ann": "Ann", "u-bob": "bob@example.com", "u-cy": "u-cy"}},
+		{false, map[string]string{"u-ann": "Ann", "u-bob": UnnamedMember, "u-cy": UnnamedMember}},
+	} {
+		dir := NewDirectory(ms, c.withEmails)
+		for id, want := range c.want {
+			if got, ok := dir.Name(id); !ok || got != want {
+				t.Errorf("withEmails %v: Name(%s) = %q, %v; want %q", c.withEmails, id, got, ok, want)
+			}
 		}
 	}
 }

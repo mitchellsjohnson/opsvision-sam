@@ -632,3 +632,73 @@ func TestCloseSizeLimits(t *testing.T) {
 		})
 	}
 }
+
+func TestCloseEntryRowsFollowMetricScope(t *testing.T) {
+	e := newTestEnv(t)
+	seedOrg(t, e)
+	admin := e.tokens["t1-admin"]
+	e.expect(t, 201, admin, "POST", "/org/units", unitJSON{ID: "prod-2", Name: "Product Two", LevelID: "product", ParentID: "seg-a", SourceKeys: []string{}}, nil)
+	seedKinds(t, e)
+	seedScorecard(t, e, "delivery")
+	m := deliveryMethodology()
+	m.Metrics[1].Formula, m.Metrics[1].Frequency = "on_time", domain.FrequencyMonthly
+	publishedVersion(t, e, "delivery", "Delivery v1", "2026-M01", m)
+
+	assign(t, e, map[string]any{"ownerUserId": "u-t1-contributor", "metricKeys": []string{"on_time_pct"}})
+	assign(t, e, map[string]any{"ownerUserId": "u-t1-admin", "metricKeys": []string{"reviews_score"}})
+	putDue(t, e, rule(8), []map[string]any{{"metricKey": "reviews_score", "dueRule": rule(3)}}, 2)
+	setScope(t, e, domain.RoleViewer, domain.Scope{MetricKeys: []string{"on_time_pct"}})
+
+	for _, c := range []struct {
+		token  string
+		owners []string
+		due    string
+	}{
+		{"t1-admin", []string{"u-t1-contributor", "u-t1-admin"}, "2026-10-05"},
+		{"t1-viewer", []string{"u-t1-contributor"}, "2026-10-12"},
+	} {
+		var g EntryGrid
+		e.expect(t, 200, e.tokens[c.token], "GET", "/scorecards/delivery/entry?period=2026-M09", nil, &g)
+		row := closeRow(t, g, "on_time", "prod-1")
+		if len(row.MetricKeys) != 2 {
+			t.Fatalf("fixture: on_time feeds %v, want both metrics", row.MetricKeys)
+		}
+		if got := ownerIDs(row.Owners); !reflect.DeepEqual(got, c.owners) {
+			t.Errorf("%s: owners = %v, want %v", c.token, got, c.owners)
+		}
+		if row.DueDate == nil || row.DueDate.String() != c.due {
+			t.Errorf("%s: due = %v, want %s", c.token, row.DueDate, c.due)
+		}
+	}
+}
+
+func TestCloseOwnerNameFallback(t *testing.T) {
+	e := newTestEnv(t)
+	seedDelivery(t, e)
+	ctx := context.Background()
+	m, err := e.store.GetMembership(ctx, "t1", "u-t1-contributor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Name = ""
+	if err := e.store.PutMembership(ctx, "t1", m); err != nil {
+		t.Fatal(err)
+	}
+	assign(t, e, map[string]any{"ownerUserId": "u-t1-contributor", "metricKeys": []string{"on_time_pct"}})
+
+	for tok, want := range map[string]string{"t1-admin": "u-t1-contributor@example.test", "t1-viewer": "Unnamed member", "t1-contributor": "Unnamed member"} {
+		cfg := getClose(t, e, e.tokens[tok])
+		if mc, _ := metricClose(cfg, "on_time_pct"); mc.Owner == nil || mc.Owner.Name != want {
+			t.Errorf("%s: close-config owner = %+v, want name %q", tok, mc.Owner, want)
+		}
+		var g EntryGrid
+		e.expect(t, 200, e.tokens[tok], "GET", "/scorecards/delivery/entry?period=2026-M09", nil, &g)
+		if os := closeRow(t, g, "on_time", "prod-1").Owners; len(os) != 1 || os[0].Name != want {
+			t.Errorf("%s: entry owners = %+v, want name %q", tok, os, want)
+		}
+		status, raw := e.call(t, e.tokens[tok], "GET", "/scorecards/delivery/view?periods=2026-M09", nil)
+		if tok != "t1-admin" && (status != 200 || strings.Contains(string(raw), "@example.test")) {
+			t.Errorf("%s: view %d leaks a member email: %s", tok, status, raw)
+		}
+	}
+}

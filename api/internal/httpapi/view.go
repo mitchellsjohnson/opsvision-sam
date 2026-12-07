@@ -318,7 +318,7 @@ func (s *Server) scorecardView(ctx context.Context, req GetScorecardViewRequestO
 		return acc.canRead(r.SubjectID, []string{r.MetricKey}, asOf)
 	}, cutoffs)
 	setRcaIdeal(&out, in, vr)
-	ci, err := s.loadCloseIndex(ctx, *p.Tenant, sc.ID)
+	ci, err := s.loadCloseIndex(ctx, p, sc.ID)
 	if err != nil {
 		return ScorecardView{}, err
 	}

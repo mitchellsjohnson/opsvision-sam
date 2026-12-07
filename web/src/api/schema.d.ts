@@ -2708,7 +2708,11 @@ export interface components {
         };
         OwnerRef: {
             userId: components["schemas"]["UserId"];
-            /** @description Display name; empty for a former member. */
+            /**
+             * @description Display name; empty for a former member. A member without one
+             *     shows as their email to tenant admins and as `Unnamed member`
+             *     to everyone else.
+             */
             name: string;
             /**
              * @description `former` when the user is no longer a member of the tenant.

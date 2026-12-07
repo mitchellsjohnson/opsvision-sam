@@ -17,19 +17,28 @@ type Directory struct {
 	names map[string]string
 }
 
+// UnnamedMember is the display name of a member with no Name for a reader
+// who may not see member emails.
+const UnnamedMember = "Unnamed member"
+
 // NewDirectory builds a Directory from memberships, skipping pending invitees.
-// A member's name is their Name, else Email, else UserID.
-func NewDirectory(ms []domain.Membership) Directory {
+// A member's name is their Name. Without one it is their Email, else their
+// UserID, when withEmails is set (for readers who may see member emails),
+// and UnnamedMember otherwise.
+func NewDirectory(ms []domain.Membership, withEmails bool) Directory {
 	names := make(map[string]string, len(ms))
 	for _, m := range ms {
 		if strings.HasPrefix(m.UserID, store.PendingUserPrefix) {
 			continue
 		}
 		name := m.Name
-		if name == "" {
+		switch {
+		case name != "":
+		case !withEmails:
+			name = UnnamedMember
+		case m.Email != "":
 			name = m.Email
-		}
-		if name == "" {
+		default:
 			name = m.UserID
 		}
 		names[m.UserID] = name
