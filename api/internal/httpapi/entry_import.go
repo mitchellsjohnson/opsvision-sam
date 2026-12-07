@@ -520,7 +520,7 @@ func (s *Server) ApplyEntryImport(ctx context.Context, req ApplyEntryImportReque
 		return nil, err
 	}
 	if !ok || plan.ID != req.Body.PlanId || plan.ImportID != im.ID || plan.ScorecardID != sc.ID {
-		return nil, previewOutOfDate("this is not the latest preview of the import; preview it again")
+		return nil, previewOutOfDate(staleEntryPreview)
 	}
 
 	res, err := s.applyEntryImport(ctx, p, sc.ID, plan)
@@ -540,6 +540,8 @@ func (s *Server) ApplyEntryImport(ctx context.Context, req ApplyEntryImportReque
 	}
 	return ApplyEntryImport200JSONResponse{ImportId: im.ID, Period: plan.Month.String(), Written: res.DataPoints}, nil
 }
+
+const staleEntryPreview = "this is not the latest preview of the import; preview it again"
 
 var maxEntryPlanBytes int64 = objects.MaxUploadBytes * 4
 
@@ -581,13 +583,17 @@ func (s *Server) applyEntryImport(ctx context.Context, p auth.Principal, scoreca
 	for _, sl := range em.slots {
 		allowed[sl.key.entryKey()] = sl.denial == entryimport.Allowed
 	}
+	// A store that splits a batch into transactions may not see a key
+	// written twice as a conflict.
+	listed := make(map[entryimport.Key]bool, len(plan.Changes))
 	for _, c := range plan.Changes {
+		if listed[c.Key] {
+			return changeset.ApplyResult{}, previewOutOfDate(staleEntryPreview)
+		}
+		listed[c.Key] = true
 		if !allowed[c.Key] {
 			return changeset.ApplyResult{}, previewOutOfDate("your access or the methodology changed since the preview; preview the import again")
 		}
-		// A store that splits a batch into transactions may not see a key
-		// written twice as a conflict.
-		delete(allowed, c.Key)
 	}
 	if len(plan.Changes) == 0 {
 		return changeset.ApplyResult{Status: changeset.StatusApplied, Findings: []changeset.Finding{}}, nil

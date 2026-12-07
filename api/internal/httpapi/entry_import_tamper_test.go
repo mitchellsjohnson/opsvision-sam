@@ -6,8 +6,10 @@ import (
 	"io"
 	"testing"
 
+	"opsvision/internal/domain"
 	"opsvision/internal/entryimport"
 	"opsvision/internal/period"
+	"opsvision/internal/store"
 )
 
 func TestEntryImportApplyRefusesATamperedPlan(t *testing.T) {
@@ -33,9 +35,6 @@ func TestEntryImportApplyRefusesATamperedPlan(t *testing.T) {
 		}, [3]string{"on_time", "prod-1", "2026-M10"}},
 		{"another import's ID", func(p *entryimport.Plan, other string) {
 			p.ImportID = other
-		}, [3]string{"on_time", "prod-1", "2026-M10"}},
-		{"a change listed twice", func(p *entryimport.Plan, other string) {
-			p.Changes = append(p.Changes, p.Changes[0])
 		}, [3]string{"on_time", "prod-1", "2026-M10"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -119,4 +118,48 @@ func TestEntryImportApplyAsksForANewPreviewOfAPlanItCannotRead(t *testing.T) {
 			e.wantNotStored(t, "on_time", "prod-1", "2026-M10")
 		})
 	}
+}
+
+type countingDataStore struct {
+	store.Store
+	puts *int
+}
+
+func (s countingDataStore) PutDataPoints(ctx context.Context, tenantID, scorecardID string, pts []store.DataWrite) ([]domain.DataPoint, error) {
+	*s.puts++
+	return s.Store.PutDataPoints(ctx, tenantID, scorecardID, pts)
+}
+
+// memstore refuses a key written twice in one batch anyway, so only a
+// count of writes shows that the apply refused the plan before writing.
+func TestEntryImportApplyRefusesAChangeListedTwiceBeforeWriting(t *testing.T) {
+	puts := 0
+	e := newTestEnvWith(t, func(st store.Store) store.Store { return countingDataStore{Store: st, puts: &puts} })
+	seedEntry(t, e)
+	contributor := e.tokens["t1-contributor"]
+	wb, _, _ := e.template(t, contributor, "on_time_pct", 2026)
+	file := edit(t, wb, map[string]any{findCell(t, wb, "On time", "Oct 2026", "prod-1"): 8.0})
+	pv := e.preview(t, contributor, e.upload(t, contributor, file), "2026-M10")
+	ctx := context.Background()
+	plan, ok, err := loadEntryPlan(ctx, e.objs, "t1", pv.ImportID)
+	if err != nil || !ok {
+		t.Fatalf("stored plan: %v (found %v)", err, ok)
+	}
+	plan.Changes = append(plan.Changes, plan.Changes[0])
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.objs.Put(ctx, entryPlanKey("t1", pv.ImportID), "application/json", raw); err != nil {
+		t.Fatal(err)
+	}
+	puts = 0
+	got := e.expectError(t, 409, "preview_out_of_date", contributor, "POST", "/scorecards/ops/entry/imports/"+pv.ImportID+"/apply", map[string]string{"planId": pv.PlanID})
+	if got.Error.Message != staleEntryPreview {
+		t.Errorf("message = %q, want %q", got.Error.Message, staleEntryPreview)
+	}
+	if puts != 0 {
+		t.Errorf("the apply wrote data %d times, want none", puts)
+	}
+	e.wantNotStored(t, "on_time", "prod-1", "2026-M10")
 }
