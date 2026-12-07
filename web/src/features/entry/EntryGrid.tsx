@@ -17,6 +17,7 @@ import { useBlocker } from 'react-router'
 import { ApiError } from '../../api/errors'
 import { useEntry, useMe, usePreview, useSaveData, useView } from '../../api/queries'
 import type { components } from '../../api/schema'
+import { OwnerName, ownerLabel } from '../../ui/OwnerName'
 import { StatusBadge } from '../../ui/StatusBadge'
 import { shortDate } from '../scorecard/format'
 import { plainNumber } from '../scorecard/viewHelpers'
@@ -51,19 +52,15 @@ const COLUMNS = 7
 
 const wideOnly = 'hidden sm:table-cell'
 
-function ownerLabel(o: OwnerRef): string {
-  return o.state === 'former' ? 'Former member' : o.name
-}
-
 function OwnerCell({ owners, mine }: { owners: readonly OwnerRef[]; mine: boolean }) {
   const [first, ...rest] = owners
-  if (!first) return <span className="text-ink/80">Unassigned</span>
+  if (!first) return <OwnerName owner={undefined} />
   const all = owners.map(ownerLabel).join(', ')
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       {rest.length > 0 && <span className="sr-only">Owners: {all}</span>}
       <span aria-hidden={rest.length > 0 || undefined} className="inline-flex items-center gap-1">
-        <span className={clsx(first.state === 'former' && 'italic text-ink/80')}>{ownerLabel(first)}</span>
+        <OwnerName owner={first} />
         {rest.length > 0 && (
           <span title={all} className="rounded-full border border-ink/30 px-1.5 text-xs font-medium">
             +{rest.length}

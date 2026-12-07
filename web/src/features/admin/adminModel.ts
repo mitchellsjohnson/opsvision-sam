@@ -1,5 +1,5 @@
 import { ApiError } from '../../api/errors'
-import type { OrgTreeNode, RecordType } from '../../api/queries'
+import type { Membership, OrgTreeNode, RecordType } from '../../api/queries'
 import type { components } from '../../api/schema'
 import { formatPeriod, monthLabel, parsePeriod } from '../../lib/period'
 
@@ -254,6 +254,11 @@ export function scopeSummary(
     part(scope.orgUnitIds, unitNames, 'org unit', 'org units', 'All org units'),
     part(scope.metricKeys, metricNames, 'metric', 'metrics', 'All metrics'),
   ].join(' · ')
+}
+
+/** What to call a member: their name, or the email of an invitation that has no name yet. */
+export function displayName(m: Membership): string {
+  return m.name.trim() || m.email || m.userId
 }
 
 /** Pending invitations have a `pending:` user ID until the person signs in. */

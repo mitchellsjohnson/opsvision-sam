@@ -19,12 +19,12 @@ import {
   type Membership,
   type Methodology,
   type Metric,
-  type OwnerRef,
 } from '../../api/queries'
 import { currentMonth } from '../../lib/period'
-import { NO_ERRORS, errorsFrom, flattenTree, forField, isPending, unclaimed, type FormErrors } from './adminModel'
+import { OwnerName } from '../../ui/OwnerName'
+import { versionInForce } from '../scorecard/viewRequest'
+import { NO_ERRORS, displayName, errorsFrom, flattenTree, forField, isPending, unclaimed, type FormErrors } from './adminModel'
 import { FormActions, FormDialog, FormError, QueryState, SelectField, primaryButton, useFocusOnError } from './formUi'
-import { firstMonth, versionInForce } from './methodologyModel'
 import { CheckList } from './ScopeEditor'
 
 const MAX_DUE_DAYS = 25
@@ -64,12 +64,6 @@ function sameDays(a: Record<string, number>, b: Record<string, number>): boolean
 }
 
 const DAY_CHOICES = Array.from({ length: MAX_DUE_DAYS }, (_, i) => ({ value: String(i + 1), label: daysLabel(i + 1) }))
-
-function OwnerName({ owner }: { owner: OwnerRef | undefined }) {
-  if (!owner) return <span className="text-ink/80">Unassigned</span>
-  if (owner.state === 'former') return <span className="italic text-ink/80">Former member</span>
-  return <>{owner.name}</>
-}
 
 function GroupedTable({
   caption,
@@ -218,14 +212,10 @@ function DueDatesForm({
   )
 }
 
-function memberName(m: Membership): string {
-  return m.name.trim() || m.email || m.userId
-}
-
 function assignedNotice(changed: number, owner: Membership | undefined): string {
   if (changed > 0) return `Updated ${changed} ${changed === 1 ? 'assignment' : 'assignments'}.`
   return owner
-    ? `Nothing changed. ${memberName(owner)} already owns those assignments.`
+    ? `Nothing changed. ${displayName(owner)} already owns those assignments.`
     : 'Nothing changed. Those assignments already had no owner.'
 }
 
@@ -254,7 +244,7 @@ function AssignOwnersForm({
   const [orgUnitId, setOrgUnitId] = useState('')
   const [includeItems, setIncludeItems] = useState(true)
 
-  const people = (members.data ?? []).filter((m) => !isPending(m.userId)).sort((a, b) => memberName(a).localeCompare(memberName(b)))
+  const people = (members.data ?? []).filter((m) => !isPending(m.userId)).sort((a, b) => displayName(a).localeCompare(displayName(b)))
   const levelName = new Map((levels.data ?? []).map((l) => [l.id, l.name]))
   const units = flattenTree(tree.data?.roots ?? [])
 
@@ -296,7 +286,7 @@ function AssignOwnersForm({
         errors={forField(errors, 'ownerUserId')}
         options={[
           { value: '', label: 'Choose an owner' },
-          ...people.map((m) => ({ value: m.userId, label: memberName(m) })),
+          ...people.map((m) => ({ value: m.userId, label: displayName(m) })),
           { value: UNASSIGN, label: 'Unassign' },
         ]}
         onChange={(e) => setOwner(e.target.value)}
@@ -371,7 +361,7 @@ export function ClosePage() {
   const versions = useVersions(sc)
   const config = useCloseConfig(sc)
   const month = currentMonth(fiscal)
-  const inForce = versionInForce((versions.data?.versions ?? []).filter((v) => firstMonth(v.effectiveFrom) <= month))
+  const inForce = versionInForce(versions.data?.versions ?? [], month, '')
   const groups = inForce ? groupByCategory(inForce.content) : []
   const byMetric = new Map((config.data?.metrics ?? []).map((m) => [m.metricKey, m]))
 

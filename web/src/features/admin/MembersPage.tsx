@@ -10,6 +10,7 @@ import {
 } from '../../api/queries'
 import {
   NO_ERRORS,
+  displayName,
   errorsFrom,
   fieldError,
   forField,
@@ -42,11 +43,6 @@ const ROLE_OPTIONS: { value: Role; label: string }[] = [
 
 /** A simple address check, matching the API's: something@something.something, no spaces. */
 const EMAIL_PATTERN = /^[^\s@#]+@[^\s@#]+\.[^\s@#]+$/
-
-/** What to call a member: their name, or the email of an invitation that has no name yet. */
-function displayName(m: Membership): string {
-  return m.name.trim() || m.email || m.userId
-}
 
 /** Org units, levels and the published metrics, loaded once for the scope editors. */
 function useScopeData() {

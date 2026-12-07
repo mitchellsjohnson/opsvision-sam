@@ -15,6 +15,7 @@ import {
 } from '../../api/queries'
 import type { components } from '../../api/schema'
 import { parsePeriod } from '../../lib/period'
+import { ownerLabel } from '../../ui/OwnerName'
 import { StatusBadge } from '../../ui/StatusBadge'
 import { fieldLabel, formatCount, reasonLabel } from '../import/recordsModel'
 import { changeText, formatDateTime, formatMetricValue, overrideSentence, periodEndDate, shortDate } from './format'
@@ -225,7 +226,7 @@ function DrawerBody({
           {cell.versionId === '' ? 'None applied' : (version?.name ?? (versions.isPending ? 'Loading…' : 'Unknown version'))}
         </Item>
         <Item label="Owner">
-          {row.owner === undefined ? 'Unassigned' : row.owner.state === 'former' ? 'Former member' : row.owner.name}
+          {ownerLabel(row.owner)}
         </Item>
         <Item label="Due date">{cell.dueDate ? shortDate(cell.dueDate, endYear) : 'No due date'}</Item>
       </dl>
