@@ -299,7 +299,8 @@ func TestAttributionLongIDsStayDistinct(t *testing.T) {
 // of "&", which are dropped. Over them is a stale company summary of "<"
 // with 3 links at the title and URL limits, 2 plain and 1 of "&". Every page
 // of the service's and the company's cards, first and by cursor, is at most
-// 28 KB, a 4 KB margin under the 32 KB the spec allows.
+// 28 KB, a 4 KB margin under the 32 KB the spec allows, and at most the 24 KB
+// target unless it holds a single incident.
 func TestBudgetAttributionHostile(t *testing.T) {
 	e := newDemoEnv(t)
 	setDowntime(t, e, "checkout-api", 1200)
@@ -342,6 +343,11 @@ func TestBudgetAttributionHostile(t *testing.T) {
 			}
 			if len(raw) > 28*kb {
 				t.Errorf("%s page %d is %d bytes, want at most 28 KB", subject, pages, len(raw))
+			}
+			// Only a page of one item, kept so paging moves on, may pass the
+			// 24 KB target.
+			if len(page.Incidents) > 1 && len(raw) > 24*kb {
+				t.Errorf("%s page %d is %d bytes for %d incidents, want at most 24 KB", subject, pages, len(raw), len(page.Incidents))
 			}
 			if len(page.Incidents) == 0 {
 				t.Fatalf("%s page %d lists no incidents", subject, pages)
