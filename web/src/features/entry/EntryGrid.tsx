@@ -178,7 +178,8 @@ function GridBody({
   const [bases, setBases] = useState<Record<string, Base>>({})
   const [conflicts, setConflicts] = useState<Record<string, Conflict>>({})
   const [serverMessages, setServerMessages] = useState<Record<string, string>>({})
-  const [banner, setBanner] = useState<{ message: string; retry: boolean } | null>(null)
+  const [banner, setBanner] = useState<{ message: string; retry: boolean; focus?: boolean } | null>(null)
+  const bannerRef = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState('')
   /** The input being typed in; its problems are not shown until the person moves on. */
   const [typing, setTyping] = useState<string | null>(null)
@@ -289,6 +290,12 @@ function GridBody({
       hasUnsaved &&
       (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search),
   )
+
+  // The button that was pressed is disabled while the save runs, so focus would fall to
+  // the page; a lock refusal leaves nothing to retry, so focus goes to the explanation.
+  useEffect(() => {
+    if (banner?.focus) bannerRef.current?.focus()
+  }, [banner])
 
   const inputId = (index: number, field: Field) => `${uid}-${index}-${field}`
   const noteId = (index: number) => `${uid}-${index}-note`
@@ -508,6 +515,7 @@ function GridBody({
                 ? 'Nothing was changed. This value was changed by someone else; choose Use theirs or Keep mine.'
                 : `Nothing was changed. ${error instanceof Error ? error.message : 'Something went wrong.'}`,
             retry: false,
+            focus: isPeriodLocked(error),
           })
         },
       },
@@ -567,7 +575,11 @@ function GridBody({
         onError: (error) => {
           const conflicting = error instanceof ApiError ? conflictsOf(error) : null
           if (isPeriodLocked(error)) {
-            setBanner({ message: `${periodLabel} was locked while you were editing. Nothing was saved and your edits were discarded.`, retry: false })
+            setBanner({
+              message: `${periodLabel} was locked while you were editing. Nothing was saved and your edits were discarded.`,
+              retry: false,
+              focus: true,
+            })
           } else if (conflicting) {
             setConflicts(conflicting)
             const n = Object.keys(conflicting).length
@@ -648,7 +660,7 @@ function GridBody({
           </p>
         )}
         {banner && (
-          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-status-r bg-status-r-bg px-3 py-2 text-sm text-ink">
+          <div ref={bannerRef} tabIndex={-1} role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-status-r bg-status-r-bg px-3 py-2 text-sm text-ink">
             <p>{banner.message}</p>
             {banner.retry && (
               <button

@@ -810,6 +810,29 @@ describe('a month locked while editing', () => {
     expect(h.saves).toHaveLength(1)
   })
 
+  it('moves focus to the refusal, not the page, so the keyboard user hears why', async () => {
+    state.role = 'contributor'
+    const fake = lockHandlers()
+    server.use(...fake.handlers)
+    const { h, user, container } = setup()
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    h.failNextSave = () => {
+      fake.locks.push(periodLock(PERIOD))
+      for (const r of h.rows) r.canEdit = false
+      return periodLockedResponse([PERIOD])
+    }
+    saveButton().focus()
+    await user.keyboard('{Enter}')
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Oct 2026 was locked while you were editing.')
+    await waitFor(() => expect(document.activeElement).toBe(alert))
+    await waitFor(() => expect(saveButton().disabled).toBe(true))
+    expect(document.activeElement).toBe(alert)
+    expect((await axe(container)).violations).toEqual([])
+  })
+
   it('leaves nothing unsaved once the rows come back read-only', async () => {
     state.role = 'contributor'
     const fake = lockHandlers()
