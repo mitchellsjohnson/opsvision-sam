@@ -729,7 +729,7 @@ type rowKey struct {
 	p                period.Period
 }
 
-// GetDataEntry lists the data-entry rows of one month (see loadEntryMonth).
+// GetDataEntry lists the data-entry rows of one month (see entryMonthOf).
 // A row whose measure is derived from records is marked derived; only admins
 // may edit it, and when its stored value was typed the row carries the value
 // records give.

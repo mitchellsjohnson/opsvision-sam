@@ -71,6 +71,10 @@ func (s *Server) objectStore() (objects.Store, error) {
 	return s.objects, nil
 }
 
+// loadImport reads an import of the caller's tenant for the admin import
+// handlers. An ID that does not exist there, including one of another
+// tenant, is a 404, and so is an Enter data import, which only the Enter
+// data handlers read, through getImport.
 func (s *Server) loadImport(ctx context.Context, tenantID, id string) (store.Import, error) {
 	im, err := s.getImport(ctx, tenantID, id)
 	if err == nil && im.Profile == profileEnterData {
@@ -79,6 +83,7 @@ func (s *Server) loadImport(ctx context.Context, tenantID, id string) (store.Imp
 	return im, err
 }
 
+// getImport reads an import of the tenant, of any profile; a missing one is a 404.
 func (s *Server) getImport(ctx context.Context, tenantID, id string) (store.Import, error) {
 	if !validID(id) {
 		return store.Import{}, notFound("import not found")

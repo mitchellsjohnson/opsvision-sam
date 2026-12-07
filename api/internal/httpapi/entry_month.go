@@ -55,6 +55,9 @@ func (s *Server) loadEntryMonth(ctx context.Context, p auth.Principal, scorecard
 	return entryMonthOf(p, in, month), nil
 }
 
+// entryMonthOf lists the slots Enter data shows the caller in month. A
+// quarterly, half-year or yearly metric is entered in the last month of its
+// period, and its slots carry that period rather than the month.
 func entryMonthOf(p auth.Principal, in *engine.Input, month period.Period) *entryMonth {
 	em := &entryMonth{in: in, acc: newAccess(p, in), month: month}
 	vi, ok := newVersionLookup(in).at(month)

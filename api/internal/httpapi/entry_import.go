@@ -508,8 +508,9 @@ func loadEntryPlan(ctx context.Context, objs objects.Store, tenantID, importID s
 }
 
 // applyEntryImport is the only code that writes data imported from Excel on
-// Enter data, so a check on the period an import writes, such as a period
-// lock, belongs here and nowhere else.
+// Enter data, so a check that must hold for every import write runs here.
+// Whether the caller may write a slot is decided by writeDenial, as on every
+// Enter data path.
 func (s *Server) applyEntryImport(ctx context.Context, p auth.Principal, scorecardID string, plan entryimport.Plan) (changeset.ApplyResult, error) {
 	if err := dataWriter(p); err != nil {
 		return changeset.ApplyResult{}, err
