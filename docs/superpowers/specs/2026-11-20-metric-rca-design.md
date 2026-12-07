@@ -639,7 +639,7 @@ One component, `WhyButton` (`web/src/features/rca/WhyButton.tsx`). Text 12/16, 5
 | summary missing, **admin** | company-standing surfaces | `Why?` + tag `Exec summary needed` (11/16 600, `text-status-r`, 1px `status-r` border, `rounded px-1.5`) | `… exec summary needed` |
 | summary missing, others | company-standing surfaces | `Why?` + tag `No exec summary yet` (11/16 600, `ink/70`, 1px dashed `ink/40` border) | `… no exec summary yet` |
 | stale | company-standing surfaces | as written + tag `Review` for admins | admins: `… Review: exec summary may be out of date`; others: as written |
-| compact, summary missing | Monthly values | `Needed`, or `Why` when another month needs it | `… exec summary needed`, for everyone |
+| compact, summary missing | Monthly values | `Needed`, or `Why` when another month needs it | `Needed`: `… exec summary needed`, for everyone; `Why`: as the missing rows above |
 
 Unlike the earlier design, the missing tag shows to **everyone** on company-standing surfaces (the summary is required for the whole company and blocks the report); only admins get the call to action. `{subject}` is dropped when the surface names it.
 

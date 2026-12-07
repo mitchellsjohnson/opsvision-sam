@@ -180,12 +180,12 @@ describe('whyName', () => {
     )
   })
 
-  it('says the summary is needed on a compact cell, whose one word is Needed for viewers too', () => {
+  it('says the summary is needed on a compact cell whose one word is Needed, for viewers too', () => {
     expect(whyName({ ...base, compact: true, summary: { state: 'missing', canEdit: false } })).toBe(
       'Why is Uptime 99.06% in Oct 2026? Exec summary needed',
     )
     expect(whyName({ ...base, compact: true, summary: { state: 'missing', canEdit: false, neededFor: 'Jun 2026' } })).toBe(
-      'Why is Uptime 99.06% in Oct 2026? Exec summary needed for Jun 2026',
+      'Why is Uptime 99.06% in Oct 2026? No exec summary yet',
     )
     expect(whyName({ ...base, compact: true, summary: written })).toBe('Why Uptime is 99.06% in Oct 2026: exec summary by Avery Admin')
   })

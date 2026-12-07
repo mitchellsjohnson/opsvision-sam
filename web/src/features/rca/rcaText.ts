@@ -190,7 +190,7 @@ export function whyName({ summary, subjectName, valueDisplay, periodLabel, compa
   const subject = subjectName ? `${subjectName} ` : ''
   const question = `Why is ${subject}${valueDisplay} in ${periodLabel}?`
   if (!summary) return question
-  if (summary.state === 'missing') return `${question} ${summary.canEdit || compact ? neededText(summary.neededFor) : 'No exec summary yet'}`
+  if (summary.state === 'missing') return `${question} ${summary.canEdit || (compact && !summary.neededFor) ? neededText(summary.neededFor) : 'No exec summary yet'}`
   const written = `Why ${subject}is ${valueDisplay} in ${periodLabel}: exec summary by ${summary.author}`
   return summary.state === 'stale' && summary.canEdit ? `${written}. Review: exec summary may be out of date` : written
 }
