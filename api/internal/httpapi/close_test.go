@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -454,5 +455,42 @@ func TestCloseAssignRetriesConflicts(t *testing.T) {
 	e.expectError(t, 409, "conflict", e.tokens["t1-admin"], "POST", assignPath, map[string]any{"ownerUserId": "u-t1-admin", "metricKeys": []string{"on_time_pct"}})
 	if n := len(closeAudits(t, e)); n != 1 {
 		t.Errorf("audit entries = %d, want 1", n)
+	}
+}
+
+func TestMCPCloseConfigReadOnly(t *testing.T) {
+	e := newTestEnv(t)
+	seedDelivery(t, e)
+	admin := e.tokens["t1-admin"]
+	assign(t, e, map[string]any{"ownerUserId": "u-t1-viewer", "metricKeys": []string{"on_time_pct"}})
+	putDue(t, e, rule(8), nil, 1)
+	auditsBefore := len(closeAudits(t, e))
+
+	for name, args := range map[string]map[string]any{
+		"put_close_config":    {"sc": "delivery", "body": map[string]any{"metricDueRules": []any{}, "expectedRevision": 2}},
+		"assign_close_owners": {"sc": "delivery", "body": map[string]any{"metricKeys": []string{"on_time_pct"}}},
+	} {
+		status, raw := e.call(t, admin, "POST", "/mcp", map[string]any{
+			"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+			"params": map[string]any{"name": name, "arguments": args},
+		})
+		if status != 200 || !strings.Contains(string(raw), "unknown tool") {
+			t.Errorf("%s over MCP: %d %s", name, status, raw)
+		}
+	}
+	if n := len(closeAudits(t, e)); n != auditsBefore {
+		t.Errorf("MCP writes left audit entries: %d -> %d", auditsBefore, n)
+	}
+
+	res := mcpToolCall(t, e, admin, "get_close_config", map[string]any{"sc": "delivery"})
+	if res.IsError {
+		t.Fatalf("get_close_config: %s", res.Text)
+	}
+	var got CloseConfig
+	if err := json.Unmarshal([]byte(res.Text), &got); err != nil {
+		t.Fatalf("get_close_config text %q: %v", res.Text, err)
+	}
+	if want := getClose(t, e, admin); !reflect.DeepEqual(got, want) {
+		t.Errorf("MCP read = %+v, API read = %+v", got, want)
 	}
 }

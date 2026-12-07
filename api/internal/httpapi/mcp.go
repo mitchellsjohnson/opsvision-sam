@@ -32,6 +32,8 @@ var mcpExcluded = map[string]bool{
 	"delete_metric_summary":          true,
 	"draft_metric_summary":           true,
 	"get_metric_summary_draft":       true,
+	"put_close_config":               true,
+	"assign_close_owners":            true,
 }
 
 var mcpCatalog = sync.OnceValues(func() ([]mcp.Tool, error) {

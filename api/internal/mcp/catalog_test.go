@@ -23,6 +23,8 @@ var secretOps = []string{
 // delete and SAM's drafts.
 var summaryOps = []string{"deleteMetricSummary", "draftMetricSummary", "getMetricSummaryDraft"}
 
+var closeWriteOps = []string{"putCloseConfig", "assignCloseOwners"}
+
 func apiSpec(t *testing.T) *openapi3.T {
 	t.Helper()
 	spec, err := httpapi.GetSpec()
@@ -57,7 +59,7 @@ func TestCatalogHasOneToolPerOperation(t *testing.T) {
 		for _, op := range spec.Paths.Value(path).Operations() {
 			name := mcp.SnakeCase(op.OperationID)
 			excluded := func(t string) bool { return mcp.SnakeCase(t) == name }
-			if !slices.ContainsFunc(secretOps, excluded) && !slices.ContainsFunc(summaryOps, excluded) {
+			if !slices.ContainsFunc(secretOps, excluded) && !slices.ContainsFunc(summaryOps, excluded) && !slices.ContainsFunc(closeWriteOps, excluded) {
 				want = append(want, name)
 			}
 		}
@@ -78,6 +80,14 @@ func TestCatalogHasOneToolPerOperation(t *testing.T) {
 		if slices.Contains(got, mcp.SnakeCase(op)) {
 			t.Errorf("secret operation %s is exposed", op)
 		}
+	}
+	for _, op := range closeWriteOps {
+		if slices.Contains(got, mcp.SnakeCase(op)) {
+			t.Errorf("close config write %s is exposed", op)
+		}
+	}
+	if !slices.Contains(got, "get_close_config") {
+		t.Error("get_close_config is not exposed")
 	}
 }
 
