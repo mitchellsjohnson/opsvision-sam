@@ -292,6 +292,39 @@ func TestOwnerDeletesAreConditional(t *testing.T) {
 	}
 }
 
+// TestDeletingAThreadKeepsAnotherOwnersMessages: the short member's thread
+// "x" has the message prefix AMSG#dev|short#x#, which also matches every
+// message of the long member's thread t1. Deleting x must delete only x.
+func TestDeletingAThreadKeepsAnotherOwnersMessages(t *testing.T) {
+	ctx := context.Background()
+	st := New(newMemDynamo(), "test")
+	const short = "dev|short"
+	long := short + "#x"
+	th := domain.AssistantThread{ID: "t1", UserID: long, Title: "long's thread", CreatedAt: crossNow, UpdatedAt: crossNow}
+	var msgs []domain.AssistantMessage
+	for _, id := range []string{"m1", "m2", "m3"} {
+		msgs = append(msgs, domain.AssistantMessage{ID: id, Role: domain.AssistantRoleUser, Text: "long's " + id, Status: domain.AssistantStatusDone, CreatedAt: crossNow})
+	}
+	if err := st.PutThread(ctx, crossTenant, th, msgs, 0); err != nil {
+		t.Fatal(err)
+	}
+	putThread(t, st, short, "x", "short's question")
+
+	if err := st.DeleteThread(ctx, crossTenant, short, "x"); err != nil {
+		t.Fatalf("short sub deletes its own thread x: %v", err)
+	}
+	if _, err := st.GetThread(ctx, crossTenant, short, "x"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("short sub's thread x after delete: err = %v, want not found", err)
+	}
+	got, err := st.GetThread(ctx, crossTenant, long, "t1")
+	if err != nil {
+		t.Fatalf("long sub's thread after the short sub's delete: %v", err)
+	}
+	if len(got.Messages) != len(msgs) {
+		t.Errorf("long sub's thread has %d messages after the short sub deleted x, want %d", len(got.Messages), len(msgs))
+	}
+}
+
 // TestLegacyHashLayoutStaysWithItsOwner: a layout row written for an owner
 // whose id contains '#' (LAYOUT#dev|short#x#sc) is inside the key range of the
 // member whose id is the prefix. That member must not read or overwrite it.
