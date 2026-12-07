@@ -208,6 +208,8 @@ describe('EntryGrid layout', () => {
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
       'Subject',
       'Measure',
+      'Owner',
+      'Due date',
       'Value',
       'Not-applicable reason',
       'Preview',
@@ -873,8 +875,8 @@ describe('rows derived from records', () => {
     await ready()
     expect(screen.queryByRole('textbox', { name: 'Value, Defects, Unit C' })).toBeNull()
     const cells = within(screen.getByRole('row', { name: /Unit C/ })).getAllByRole('cell')
-    expect(cells[1]?.textContent).toContain('47')
-    expect(cells[1]?.textContent).toContain('From records')
+    expect(cells[3]?.textContent).toContain('47')
+    expect(cells[3]?.textContent).toContain('From records')
   })
 
   it('lets admins type over a derived value, marked "From records"', async () => {
@@ -926,5 +928,97 @@ describe('rows derived from records', () => {
     await ready()
     expect(screen.queryByRole('button', { name: /Use records/ })).toBeNull()
     expect(within(screen.getByRole('row', { name: /Unit C/ })).getByText('Typed · records give 47')).toBeTruthy()
+  })
+})
+
+describe('owners and due dates', () => {
+  const me = { userId: 'test|admin', name: 'Test admin', state: 'active' as const }
+  const other = { userId: 'x|other', name: 'Other Person', state: 'active' as const }
+  const gone = { userId: 'x|gone', name: '', state: 'former' as const }
+  const ownedRows = (): EntryRow[] => [
+    row('closed', 'unit-a', { value: 40, revision: 3, owners: [me], dueDate: '2026-11-11' }),
+    row('total', 'unit-a', { value: 50, revision: 3, owners: [me], dueDate: '2026-11-11' }),
+    row('closed', 'unit-d', { value: 5, revision: 1, canEdit: false, owners: [gone] }),
+    row('closed', 'unit-b', { owners: [] }),
+    row('total', 'unit-b', { owners: [other, me] }),
+    row('defects', 'unit-c', { value: 2, revision: 1, owners: [other] }),
+  ]
+  const cellsOf = (subject: RegExp, measure: string) =>
+    within(screen.getAllByRole('row', { name: subject }).find((r) => r.textContent?.includes(measure)) as HTMLElement).getAllByRole(
+      'cell',
+    )
+  const myMetrics = () => screen.getByRole('button', { name: 'My metrics' })
+
+  it("shows each row's owner and due date, marking mine and former members", async () => {
+    const { container } = setup(ownedRows())
+    await ready()
+    const mine = cellsOf(/Unit A/, 'Closed items')
+    expect(await within(mine[1] as HTMLElement).findByText('You')).toBeTruthy()
+    expect(mine[1]?.textContent).toBe('Test adminYou')
+    expect(mine[2]?.textContent).toMatch(/^Nov 11/)
+    expect(cellsOf(/Unit D/, 'Closed items')[1]?.textContent).toBe('Former member')
+    const unassigned = cellsOf(/Unit B/, 'Closed items')
+    expect(unassigned[1]?.textContent).toBe('Unassigned')
+    expect(unassigned[2]?.textContent).toBe('No due date')
+    const shared = cellsOf(/Unit B/, 'Total items')[1] as HTMLElement
+    expect(within(shared).getByText('+1')).toBeTruthy()
+    expect(within(shared).getByText('Owners: Other Person, Test admin')).toBeTruthy()
+    expect(within(shared).getByText('You')).toBeTruthy()
+    expect(cellsOf(/Unit C/, 'Defects')[1]?.textContent).toBe('Other Person')
+    expect((await axe(container)).violations).toEqual([])
+  })
+
+  it('My metrics hides the rows I do not own and shows them again', async () => {
+    const { user, container } = setup(ownedRows())
+    await ready()
+    await waitFor(() => expect((myMetrics() as HTMLButtonElement).disabled).toBe(false))
+    expect(myMetrics().getAttribute('aria-pressed')).toBe('false')
+    await user.click(myMetrics())
+    expect(myMetrics().getAttribute('aria-pressed')).toBe('true')
+    expect(value('Closed items', 'Unit A')).toBeTruthy()
+    expect(value('Total items', 'Unit B')).toBeTruthy()
+    expect(screen.queryByRole('textbox', { name: 'Value, Closed items, Unit B' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Value, Closed items, Unit D' })).toBeNull()
+    expect(screen.queryByRole('rowheader', { name: 'Defect rate' })).toBeNull()
+    expect((await axe(container)).violations).toEqual([])
+
+    await user.click(myMetrics())
+    expect(myMetrics().getAttribute('aria-pressed')).toBe('false')
+    expect(value('Closed items', 'Unit B')).toBeTruthy()
+    expect(value('Defects', 'Unit C')).toBeTruthy()
+  })
+
+  it("keeps each input's row index into all rows while filtered", async () => {
+    const { user } = setup(ownedRows())
+    await ready()
+    await waitFor(() => expect((myMetrics() as HTMLButtonElement).disabled).toBe(false))
+    await user.click(myMetrics())
+    expect(value('Total items', 'Unit B').getAttribute('data-row-index')).toBe('4')
+  })
+
+  it('with My metrics on, a pasted block fills only the rows shown', async () => {
+    const { user } = setup(ownedRows())
+    await ready()
+    await waitFor(() => expect((myMetrics() as HTMLButtonElement).disabled).toBe(false))
+    await user.click(myMetrics())
+    await user.click(value('Closed items', 'Unit A'))
+    await user.paste('1\n2\n3\n')
+    expect(value('Closed items', 'Unit A').value).toBe('1')
+    expect(value('Total items', 'Unit A').value).toBe('2')
+    expect(value('Total items', 'Unit B').value).toBe('3')
+    expect(screen.getByRole('status').textContent).toBe('Pasted 3 rows.')
+    await user.click(myMetrics())
+    expect(value('Closed items', 'Unit B').value).toBe('')
+    expect(saveButton().textContent).toBe('Save changes (3)')
+  })
+
+  it('disables My metrics with a reason when no row is mine', async () => {
+    setup()
+    await ready()
+    expect((myMetrics() as HTMLButtonElement).disabled).toBe(true)
+    expect(myMetrics().getAttribute('aria-describedby')).toBeTruthy()
+    expect(document.getElementById(myMetrics().getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+      'You own none of these rows.',
+    )
   })
 })
