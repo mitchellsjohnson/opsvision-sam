@@ -1,6 +1,7 @@
 package auth_test
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/hmac"
@@ -12,6 +13,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"log/slog"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -717,6 +719,37 @@ func TestRejectsPendingPrefixedSubject(t *testing.T) {
 	wantError(t, rec, http.StatusUnauthorized, "unauthorized", "")
 	if p != nil {
 		t.Error("dev mode accepted a pending: subject")
+	}
+}
+
+// The table store separates the parts of its keys with '#', so a sub
+// containing one would put the caller's keys inside another member's range.
+func TestRejectsSubjectWithKeySeparator(t *testing.T) {
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	f := newRSAFixture(t, "kid-1")
+	for _, sub := range []string{"auth0|abc#x", "#", "auth0|abc#"} {
+		rec, p := run(t, auth0Config(f), newStore(t), f.token(t, tokOpts{subject: sub, extra: orgClaims(nil)}))
+		wantError(t, rec, http.StatusUnauthorized, "unauthorized", "")
+		if p != nil {
+			t.Errorf("auth0 mode accepted sub %q", sub)
+		}
+
+		dev, err := auth.IssueDevToken(devSecret, sub, "", "", "org_1", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec, p = run(t, auth.Config{Mode: "dev", DevSecret: devSecret}, newStore(t), dev)
+		wantError(t, rec, http.StatusUnauthorized, "unauthorized", "")
+		if p != nil {
+			t.Errorf("dev mode accepted sub %q", sub)
+		}
+	}
+	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), `auth0|abc#x`) {
+		t.Errorf("no warning naming the rejected sub: %s", logs.String())
 	}
 }
 
