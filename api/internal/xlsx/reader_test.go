@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"io"
 	"os"
 	"strings"
@@ -699,9 +700,12 @@ func TestOpenWithLimitsIsTighterThanOpen(t *testing.T) {
 	} {
 		lim := DefaultLimits()
 		tight(&lim)
-		if _, err := OpenWithLimits(bytes.NewReader(b), int64(len(b)), lim); err == nil {
-			t.Errorf("%s: a workbook over the limit opened", name)
+		if _, err := OpenWithLimits(bytes.NewReader(b), int64(len(b)), lim); !errors.Is(err, ErrLimit) {
+			t.Errorf("%s: a workbook over the limit gave %v, want ErrLimit", name, err)
 		}
+	}
+	if _, err := Open(bytes.NewReader([]byte("not a zip")), 9); err == nil || errors.Is(err, ErrLimit) {
+		t.Errorf("a file that is not a workbook gave %v, want an error other than ErrLimit", err)
 	}
 	lim := DefaultLimits()
 	lim.MaxCellBytes = 10

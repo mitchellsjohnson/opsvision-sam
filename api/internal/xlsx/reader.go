@@ -94,6 +94,19 @@ type Limits struct {
 	MaxCellBytes int
 }
 
+// ErrLimit is what errors.Is finds in an error of a read that stopped at
+// one of its Limits.
+var ErrLimit = errors.New("xlsx: the workbook exceeds a read limit")
+
+type limitError struct{ msg string }
+
+func (e limitError) Error() string        { return e.msg }
+func (e limitError) Is(target error) bool { return target == ErrLimit }
+
+func limitErr(format string, a ...any) error {
+	return limitError{fmt.Sprintf(format, a...)}
+}
+
 // DefaultLimits are the limits of Open. MaxCellBytes is MaxPartBytes, the
 // most any cell could hold anyway.
 func DefaultLimits() Limits {
@@ -205,7 +218,7 @@ func (p *pkg) read(name string) ([]byte, error) {
 		return nil, fmt.Errorf("xlsx: required part %q is missing", name)
 	}
 	if f.UncompressedSize64 > uint64(p.lim.MaxPart) {
-		return nil, fmt.Errorf("xlsx: part %q declares %d bytes, exceeding MaxPartBytes (%d)",
+		return nil, limitErr("xlsx: part %q declares %d bytes, exceeding MaxPartBytes (%d)",
 			name, f.UncompressedSize64, p.lim.MaxPart)
 	}
 	rc, err := f.Open()
@@ -219,7 +232,7 @@ func (p *pkg) read(name string) ([]byte, error) {
 	}
 	p.total += int64(len(data))
 	if p.total > p.lim.MaxTotal {
-		return nil, fmt.Errorf("xlsx: reading part %q exceeds MaxTotalBytes (%d)", name, p.lim.MaxTotal)
+		return nil, limitErr("xlsx: reading part %q exceeds MaxTotalBytes (%d)", name, p.lim.MaxTotal)
 	}
 	return data, nil
 }
@@ -233,7 +246,7 @@ func readLimited(r io.Reader, limit int64, name string) ([]byte, error) {
 		return nil, fmt.Errorf("xlsx: read part %q: %w", name, err)
 	}
 	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("xlsx: part %q exceeds MaxPartBytes (%d)", name, limit)
+		return nil, limitErr("xlsx: part %q exceeds MaxPartBytes (%d)", name, limit)
 	}
 	return data, nil
 }
@@ -618,7 +631,7 @@ func parseWorkbook(name string, data []byte, maxSheets int) ([]sheetRef, error) 
 			continue
 		}
 		if len(out) >= maxSheets {
-			return nil, fmt.Errorf("xlsx: %s has more than MaxSheets (%d) sheets", name, maxSheets)
+			return nil, limitErr("xlsx: %s has more than MaxSheets (%d) sheets", name, maxSheets)
 		}
 		var sr sheetRef
 		for _, a := range se.Attr {
@@ -691,11 +704,11 @@ func parseSheet(name string, data []byte, sst []string, maxCells, maxText int, w
 		case "c":
 			count++
 			if count > maxCells {
-				return nil, fmt.Errorf("xlsx: %s has more than MaxCellsPerSheet (%d) cells", name, maxCells)
+				return nil, limitErr("xlsx: %s has more than MaxCellsPerSheet (%d) cells", name, maxCells)
 			}
 			*wbCells++
 			if *wbCells > maxWbCells {
-				return nil, fmt.Errorf("xlsx: %s: workbook has more than MaxCellsPerWorkbook (%d) cells", name, maxWbCells)
+				return nil, limitErr("xlsx: %s: workbook has more than MaxCellsPerWorkbook (%d) cells", name, maxWbCells)
 			}
 			var ref, typ string
 			for _, a := range se.Attr {
@@ -729,7 +742,7 @@ func parseSheet(name string, data []byte, sst []string, maxCells, maxText int, w
 			}
 			if has {
 				if len(cell.Text) > maxText || len(cell.Formula) > maxText {
-					return nil, fmt.Errorf("xlsx: %s: cell %s holds more than %d bytes of text", name, ref, maxText)
+					return nil, limitErr("xlsx: %s: cell %s holds more than %d bytes of text", name, ref, maxText)
 				}
 				cells[ref] = cell
 			}
