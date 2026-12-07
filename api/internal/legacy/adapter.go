@@ -200,32 +200,6 @@ func resolveRowColumns(rm RowMap) []colPeriod {
 	return out
 }
 
-// rowOf returns the row number of a canonical cell reference.
-func rowOf(ref string) (int, bool) {
-	i := 0
-	for i < len(ref) && ref[i] >= 'A' && ref[i] <= 'Z' {
-		i++
-	}
-	n, err := strconv.Atoi(ref[i:])
-	return n, i > 0 && err == nil && n > 0
-}
-
-// rowNumbers returns the sheet's non-empty row numbers in ascending order.
-func rowNumbers(sh *xlsx.Sheet) []int {
-	seen := map[int]bool{}
-	for ref := range sh.Cells {
-		if n, ok := rowOf(ref); ok {
-			seen[n] = true
-		}
-	}
-	rows := make([]int, 0, len(seen))
-	for n := range seen {
-		rows = append(rows, n)
-	}
-	sort.Ints(rows)
-	return rows
-}
-
 func ref(col string, row int) string { return strings.ToUpper(col) + strconv.Itoa(row) }
 
 func (p *parser) dataSheet(sm SheetMap) {
@@ -254,7 +228,7 @@ func (p *parser) dataSheet(sm SheetMap) {
 	}
 
 	section := ""
-	for _, r := range rowNumbers(sh) {
+	for _, r := range sh.RowNumbers() {
 		if i, ok := explicit[r]; ok {
 			matched[i] = true
 			p.explicitRow(sh, sm, rows[i], r, cols)

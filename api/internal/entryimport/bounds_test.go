@@ -17,7 +17,7 @@ func workbookOf(sheets []xlsx.OutSheet) *xlsx.Workbook {
 		sh := xlsx.Sheet{Name: s.Name, Hidden: s.Hidden, Cells: map[string]xlsx.Cell{}}
 		for r, row := range s.Rows {
 			for c, v := range row {
-				ref := columnName(c+1) + strconv.Itoa(r+1)
+				ref := xlsx.ColumnName(c+1) + strconv.Itoa(r+1)
 				switch x := v.(type) {
 				case string:
 					sh.Cells[ref] = xlsx.Cell{Ref: ref, Text: x}
@@ -137,7 +137,7 @@ func manyColumns(rows, cols int) *xlsx.Workbook {
 	for i := 0; i < cols; i++ {
 		r := strconv.Itoa(9 + i)
 		meta.Cells["A"+r] = text("A"+r, "column")
-		meta.Cells["B"+r] = text("B"+r, columnName(3+i))
+		meta.Cells["B"+r] = text("B"+r, xlsx.ColumnName(3+i))
 		meta.Cells["C"+r] = text("C"+r, "on_time")
 		meta.Cells["D"+r] = text("D"+r, "2026-M01")
 	}

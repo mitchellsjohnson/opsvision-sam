@@ -18,6 +18,7 @@ import (
 	"io"
 	"math"
 	"path"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -721,7 +722,7 @@ func parseSheet(name string, data []byte, sst []string, maxCells, maxText int, w
 				}
 			}
 			// Canonical key: upper-case letters, no padding, built from (col,row).
-			ref = colName(colNum) + strconv.Itoa(rowNum)
+			ref = ColumnName(colNum) + strconv.Itoa(rowNum)
 			cell, has, err := parseCell(dec, ref, typ, sst)
 			if err != nil {
 				return nil, parseErr(name, err)
@@ -939,18 +940,35 @@ func parseIndex(s string, max int) (int, bool) {
 // reference, otherwise ref unchanged.
 func canonicalRef(ref string) string {
 	if col, row, ok := splitRef(ref); ok {
-		return colName(col) + strconv.Itoa(row)
+		return ColumnName(col) + strconv.Itoa(row)
 	}
 	return ref
 }
 
-// colName converts a 1-based column number to letters (1 -> A, 27 -> AA).
-func colName(n int) string {
+// ColumnName converts a 1-based column number to letters (1 -> A, 27 -> AA).
+func ColumnName(n int) string {
 	var b []byte
 	for ; n > 0; n = (n - 1) / 26 {
 		b = append([]byte{byte('A' + (n-1)%26)}, b...)
 	}
 	return string(b)
+}
+
+// RowNumbers returns the numbers of the sheet's non-empty rows in ascending
+// order.
+func (s *Sheet) RowNumbers() []int {
+	seen := map[int]bool{}
+	for ref := range s.Cells {
+		if _, row, ok := splitRef(ref); ok {
+			seen[row] = true
+		}
+	}
+	rows := make([]int, 0, len(seen))
+	for n := range seen {
+		rows = append(rows, n)
+	}
+	sort.Ints(rows)
+	return rows
 }
 
 // ---- dates -----------------------------------------------------------------

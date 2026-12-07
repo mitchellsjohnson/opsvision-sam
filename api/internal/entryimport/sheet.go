@@ -87,7 +87,7 @@ func BuildSheet(l Layout) []xlsx.OutSheet {
 			groups[ci] = c.MeasureName
 		}
 		headers[ci] = c.Label
-		meta = append(meta, []any{"column", columnName(ci + 1), c.Measure, c.Period.String()})
+		meta = append(meta, []any{"column", xlsx.ColumnName(ci + 1), c.Measure, c.Period.String()})
 	}
 
 	rows := [][]any{title, groups, headers}
@@ -200,7 +200,7 @@ func ParseSheet(wb *xlsx.Workbook, scorecardID string) (Offer, error) {
 	kv := map[string][]string{}
 	var cols []metaColumn
 	seenCol := map[string]bool{}
-	for _, r := range rowNumbers(ms) {
+	for _, r := range ms.RowNumbers() {
 		key := cellText(ms, "A", r)
 		vals := []string{cellText(ms, "B", r), cellText(ms, "C", r), cellText(ms, "D", r)}
 		if key != "column" {
@@ -339,25 +339,6 @@ func cellText(sh *xlsx.Sheet, col string, row int) string {
 	return strings.TrimSpace(sh.Cells[col+strconv.Itoa(row)].Text)
 }
 
-func rowNumbers(sh *xlsx.Sheet) []int {
-	seen := map[int]bool{}
-	for ref := range sh.Cells {
-		i := strings.IndexFunc(ref, func(r rune) bool { return r >= '0' && r <= '9' })
-		if i <= 0 {
-			continue
-		}
-		if n, err := strconv.Atoi(ref[i:]); err == nil {
-			seen[n] = true
-		}
-	}
-	out := make([]int, 0, len(seen))
-	for n := range seen {
-		out = append(out, n)
-	}
-	sort.Ints(out)
-	return out
-}
-
 // splitRef splits a canonical cell reference such as "AB12" into its column
 // letters and row.
 func splitRef(ref string) (col string, row int, ok bool) {
@@ -367,12 +348,4 @@ func splitRef(ref string) (col string, row int, ok bool) {
 	}
 	n, err := strconv.Atoi(ref[i:])
 	return ref[:i], n, err == nil
-}
-
-func columnName(n int) string {
-	var b []byte
-	for ; n > 0; n = (n - 1) / 26 {
-		b = append([]byte{byte('A' + (n-1)%26)}, b...)
-	}
-	return string(b)
 }

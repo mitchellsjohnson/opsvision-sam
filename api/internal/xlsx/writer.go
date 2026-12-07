@@ -117,7 +117,7 @@ func Write(w io.Writer, sheets []OutSheet) error {
 		for ri, row := range sh.Rows {
 			fmt.Fprintf(sx, `<row r="%d">`, ri+1)
 			for ci, v := range row {
-				ref := colName(ci+1) + strconv.Itoa(ri+1)
+				ref := ColumnName(ci+1) + strconv.Itoa(ri+1)
 				switch x := v.(type) {
 				case nil:
 				case string:
