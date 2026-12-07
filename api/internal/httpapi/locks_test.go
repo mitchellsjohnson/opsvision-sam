@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"opsvision/internal/changeset"
 	"opsvision/internal/domain"
 	"opsvision/internal/entryimport"
 	"opsvision/internal/period"
@@ -278,32 +279,120 @@ func (f failingRevise) AppendAudit(ctx context.Context, tenantID string, e domai
 }
 
 func TestFailedRevisionAuditKeepsTheRevisionInTheLog(t *testing.T) {
-	var logs bytes.Buffer
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(prev) })
-
-	e := newTestEnvWith(t, func(st store.Store) store.Store { return failingRevise{st} })
-	seedEntry(t, e)
-	lockMonth(t, e, "ops", "2026-M10")
-	e.expectError(t, 500, "internal", e.tokens["t1-admin"], "POST", batchPath, batchBody(wr("on_time", "prod-1", "2026-M10", 5, 0)))
-
-	e.wantStored(t, "on_time", "prod-1", "2026-M10", 5, domain.SourceGrid)
-	if n := len(auditPayloads(t, e, "data.batch")); n != 1 {
-		t.Errorf("data.batch audits = %d, want 1: the write and its channel audit come before the revision audit", n)
-	}
-	if n := len(auditPayloads(t, e, "period.revise")); n != 0 {
-		t.Errorf("period.revise audits = %d, want 0", n)
-	}
-	var line string
-	for l := range strings.Lines(logs.String()) {
-		if strings.Contains(l, "period.revise audit failed") {
-			line = l
+	const overridesPath = "/scorecards/ops/overrides"
+	const overrideQuery = "?metricKey=on_time_pct&subjectId=prod-1&period=2026-M10"
+	override := map[string]any{"metricKey": "on_time_pct", "subjectId": "prod-1", "period": "2026-M10", "status": "R"}
+	overrides := func(t *testing.T, e *testEnv) []domain.Override {
+		t.Helper()
+		_, ovs, err := e.store.ListData(context.Background(), "t1", "ops", []int{2026})
+		if err != nil {
+			t.Fatal(err)
 		}
+		return ovs
 	}
-	for _, want := range []string{"scorecard=ops", "2026-M10", "on_time/prod-1/2026-M10"} {
-		if !strings.Contains(line, want) {
-			t.Errorf("log line %q does not name %s", line, want)
-		}
+	cases := []struct {
+		name string
+		// before runs ahead of the lock; write is the admin's write into the
+		// locked month, which must answer 500.
+		before  func(t *testing.T, e *testEnv)
+		write   func(t *testing.T, e *testEnv)
+		stored  func(t *testing.T, e *testEnv)
+		channel string
+		key     string
+	}{
+		{
+			name: "data batch",
+			write: func(t *testing.T, e *testEnv) {
+				e.expectError(t, 500, "internal", e.tokens["t1-admin"], "POST", batchPath, batchBody(wr("on_time", "prod-1", "2026-M10", 5, 0)))
+			},
+			stored:  func(t *testing.T, e *testEnv) { e.wantStored(t, "on_time", "prod-1", "2026-M10", 5, domain.SourceGrid) },
+			channel: "data.batch",
+			key:     "on_time/prod-1/2026-M10",
+		},
+		{
+			name: "override put",
+			write: func(t *testing.T, e *testEnv) {
+				e.expectError(t, 500, "internal", e.tokens["t1-admin"], "PUT", overridesPath, override)
+			},
+			stored: func(t *testing.T, e *testEnv) {
+				if ovs := overrides(t, e); len(ovs) != 1 || ovs[0].Status != "R" {
+					t.Errorf("overrides = %+v, want the admin's override stored", ovs)
+				}
+			},
+			channel: "override.put",
+			key:     "on_time_pct/prod-1/2026-M10",
+		},
+		{
+			name: "override delete",
+			before: func(t *testing.T, e *testEnv) {
+				e.expect(t, 200, e.tokens["t1-admin"], "PUT", overridesPath, override, nil)
+			},
+			write: func(t *testing.T, e *testEnv) {
+				e.expectError(t, 500, "internal", e.tokens["t1-admin"], "DELETE", overridesPath+overrideQuery, nil)
+			},
+			stored: func(t *testing.T, e *testEnv) {
+				if ovs := overrides(t, e); len(ovs) != 0 {
+					t.Errorf("overrides = %+v, want the override removed", ovs)
+				}
+			},
+			channel: "override.delete",
+			key:     "on_time_pct/prod-1/2026-M10",
+		},
+		{
+			name: "entry import apply",
+			write: func(t *testing.T, e *testEnv) {
+				admin := e.tokens["t1-admin"]
+				wb, _, _ := e.template(t, admin, "on_time_pct", 2026)
+				pv := e.preview(t, admin, e.upload(t, admin, edit(t, wb, map[string]any{findCell(t, wb, "On time", "Oct 2026", "prod-1"): 8.0})), "2026-M10")
+				e.expectError(t, 500, "internal", admin, "POST", "/scorecards/ops/entry/imports/"+pv.ImportID+"/apply", map[string]string{"planId": pv.PlanID})
+			},
+			stored: func(t *testing.T, e *testEnv) {
+				e.wantStored(t, "on_time", "prod-1", "2026-M10", 8, domain.SourceImport)
+			},
+			channel: changeset.AuditAction,
+			key:     "on_time/prod-1/2026-M10",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
+			e := newTestEnvWith(t, func(st store.Store) store.Store { return failingRevise{st} })
+			seedEntry(t, e)
+			if c.before != nil {
+				c.before(t, e)
+			}
+			channelAudits := func() int {
+				if c.channel == changeset.AuditAction {
+					return len(importApplyAudits(t, e))
+				}
+				return len(auditPayloads(t, e, c.channel))
+			}
+			channelBefore := channelAudits()
+			lockMonth(t, e, "ops", "2026-M10")
+			c.write(t, e)
+
+			c.stored(t, e)
+			if n := channelAudits() - channelBefore; n != 1 {
+				t.Errorf("%s audits of the write = %d, want 1: the write and its channel audit come before the revision audit", c.channel, n)
+			}
+			if n := len(auditPayloads(t, e, "period.revise")); n != 0 {
+				t.Errorf("period.revise audits = %d, want 0", n)
+			}
+			var line string
+			for l := range strings.Lines(logs.String()) {
+				if strings.Contains(l, "period.revise audit failed") {
+					line = l
+				}
+			}
+			for _, want := range []string{"scorecard=ops", "2026-M10", c.key} {
+				if !strings.Contains(line, want) {
+					t.Errorf("log line %q does not name %s", line, want)
+				}
+			}
+		})
 	}
 }
