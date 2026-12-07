@@ -116,6 +116,7 @@ There is one tool per API operation. Its name is the operation's
 | `getMe` | `get_me` |
 | `listScorecards` | `list_scorecards` |
 | `getScorecardView` | `get_scorecard_view` |
+| `getCloseConfig` | `get_close_config` |
 | `batchSaveData` | `batch_save_data` |
 | `publishReport` | `publish_report` |
 
@@ -137,6 +138,15 @@ These operations are not tools:
 - **Access tokens** (`listMyTokens`, `createMyToken`, `deleteMyToken`):
   manage tokens in the web app. A request made with a token cannot create a
   token anyway.
+- **Assistant keys** (`getMyAssistantCredential`, `putMyAssistantCredential`,
+  `deleteMyAssistantCredential`): a key handled by a tool would land in the
+  model's context.
+- **Exec summary deletes and drafts** (`deleteMetricSummary`,
+  `draftMetricSummary`, `getMetricSummaryDraft`): a delete is a hard write
+  that reopens the publish gate, and an MCP client is already a model.
+- **Close config writes** (`putCloseConfig`, `assignCloseOwners`): change
+  owners and due rules in the web app. They are admin actions; read them
+  with `get_close_config`.
 - **The MCP endpoint itself**.
 - **Raw file transfers**: any operation whose body or response is not JSON.
   Upload a records export with `import_records_csv` instead.
