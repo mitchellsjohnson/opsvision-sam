@@ -639,3 +639,46 @@ func TestAttributionRemainderRounding(t *testing.T) {
 		})
 	}
 }
+
+// TestAttributionExcessAtIdeal: a service shown at 100.00% whose incidents
+// count at least half a minute more than its reported downtime states the
+// excess (spec §5.2), with the incidents' points rounded against their own
+// sum (§5.6); it still has nothing to explain.
+func TestAttributionExcessAtIdeal(t *testing.T) {
+	cases := []struct {
+		name     string
+		reported float64 // seconds
+		length   time.Duration
+		row      incidentRow
+		excess   string
+	}{
+		{name: "1m reported", reported: 60, length: 10 * time.Minute, row: incidentRow{"OVER-1", "0.02 pts", "10m"},
+			excess: "0.02 pts · 9m more than the 1m reported"},
+		{name: "none reported", reported: 0, length: 10 * time.Minute, row: incidentRow{"OVER-1", "0.02 pts", "10m"},
+			excess: "0.02 pts · 10m more than the 0m reported"},
+		{name: "under half a minute over", reported: 60, length: 84 * time.Second, row: incidentRow{"OVER-1", "", "1m"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newDemoEnv(t)
+			setDowntime(t, e, "checkout-api", c.reported)
+			addIncidentRecords(t, e, "incident-tracker", incidentFixture{key: "OVER-1", service: "Checkout API", start: oct(7, 9, 0, 0), length: c.length})
+			a := getAttribution(t, e, e.tokens["admin"], "uptime", "checkout-api", "2026-M10")
+			if a.Display != "100.00%" || a.Attribution != CellAttributionAttributionNone || a.Gap.Kind != RcaGapKindNone {
+				t.Errorf("cell = %s %s %s, want 100.00%% with nothing to explain", a.Display, a.Attribution, a.Gap.Kind)
+			}
+			if got := incidentRows(a); !slices.Equal(got, []incidentRow{c.row}) {
+				t.Errorf("incidents = %+v, want %+v", got, c.row)
+			}
+			if a.Unexplained != nil {
+				t.Errorf("unexplained = %+v", a.Unexplained)
+			}
+			switch {
+			case c.excess == "" && a.Excess != nil:
+				t.Errorf("excess = %+v, want none", a.Excess)
+			case c.excess != "" && (a.Excess == nil || a.Excess.Display != c.excess):
+				t.Errorf("excess = %+v, want %q", a.Excess, c.excess)
+			}
+		})
+	}
+}

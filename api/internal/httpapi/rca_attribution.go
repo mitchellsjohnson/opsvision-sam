@@ -509,7 +509,9 @@ func (e *explainer) downtimeRows(out *CellAttribution, dt rca.Downtime, g rca.Ga
 		mins = append(mins, it.Minutes)
 	}
 	excess := dt.Excess >= 0.5
-	withPoints := g.Units != nil
+	// An excess is rounded against its own sum, so it has points even when
+	// the cell shows no gap.
+	withPoints := g.Units != nil || excess
 	remainder := false
 	var ptsR, minsR []float64
 	if excess {
