@@ -23,7 +23,14 @@ const (
 	// DeniedDerived: the measure is derived from records and the caller is
 	// not an admin.
 	DeniedDerived
+	// DeniedLocked: the slot's month is locked and the caller is not an
+	// admin. It is last so that the values stored in saved plans keep their
+	// meaning.
+	DeniedLocked
 )
+
+// Denials lists every denial.
+func Denials() []Denial { return []Denial{DeniedScope, DeniedDerived, DeniedLocked} }
 
 // Slot is one row Enter data shows the caller in the board's month.
 type Slot struct {

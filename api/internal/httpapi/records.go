@@ -22,6 +22,7 @@ import (
 	"opsvision/internal/formula"
 	"opsvision/internal/objects"
 	"opsvision/internal/period"
+	"opsvision/internal/periodlock"
 	"opsvision/internal/rca"
 	"opsvision/internal/recordimport"
 	"opsvision/internal/records"
@@ -1366,7 +1367,7 @@ func (s *Server) ListRecordContributions(ctx context.Context, req ListRecordCont
 	if err != nil {
 		return nil, err
 	}
-	acc := newAccess(p, in)
+	acc := newAccess(p, in, periodlock.Set{})
 	if _, ok := acc.unitOf(q.Subject); !ok {
 		return nil, notFound("subject not found")
 	}

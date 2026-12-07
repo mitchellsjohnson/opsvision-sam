@@ -7,6 +7,7 @@ import (
 	"opsvision/internal/domain"
 	"opsvision/internal/engine"
 	"opsvision/internal/period"
+	"opsvision/internal/periodlock"
 )
 
 // Limits of a scorecard view request (see the spec).
@@ -313,7 +314,7 @@ func (s *Server) scorecardView(ctx context.Context, req GetScorecardViewRequestO
 	if err != nil {
 		return ScorecardView{}, err
 	}
-	acc := newAccess(p, in)
+	acc := newAccess(p, in, periodlock.Set{})
 	out := apiView(view, func(r engine.Row) bool {
 		return acc.canRead(r.SubjectID, []string{r.MetricKey}, asOf)
 	}, cutoffs)

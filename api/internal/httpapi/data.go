@@ -19,6 +19,7 @@ import (
 	"opsvision/internal/formula"
 	"opsvision/internal/orgtree"
 	"opsvision/internal/period"
+	"opsvision/internal/periodlock"
 	"opsvision/internal/recordimport"
 	"opsvision/internal/records"
 	"opsvision/internal/store"
@@ -143,10 +144,13 @@ type access struct {
 	p     auth.Principal
 	tree  *orgtree.Tree
 	items map[string]domain.TrackedItem
+	locks periodlock.Set
 }
 
-func newAccess(p auth.Principal, in *engine.Input) *access {
-	a := &access{p: p, tree: in.Tree, items: make(map[string]domain.TrackedItem, len(in.Items))}
+// newAccess takes the scorecard's locks as a required argument so that a path
+// deciding writes cannot forget them; read-only paths pass periodlock.Set{}.
+func newAccess(p auth.Principal, in *engine.Input, locks periodlock.Set) *access {
+	a := &access{p: p, tree: in.Tree, items: make(map[string]domain.TrackedItem, len(in.Items)), locks: locks}
 	for _, it := range in.Items {
 		a.items[it.ID] = it
 	}
@@ -229,11 +233,15 @@ type writeSet struct {
 	vers    *versionLookup
 	writes  []store.DataWrite
 	periods []period.Period
+	// revised are the locked months an admin's batch writes, for the
+	// period.revise audit.
+	revised []period.Period
 }
 
 // prepareWrites validates every write of a batch and authorizes the caller
-// for each. Validation problems are a 400 with per-row details; any row the
-// caller may not write makes the whole batch a 403 that lists those rows.
+// for each. Validation problems are a 400 with per-row details; any row in a
+// locked month makes the whole batch a period_locked 409, and any other row
+// the caller may not write a 403, each listing those rows.
 // withData also loads the stored data of the affected fiscal years (and the
 // year before each), which a preview recomputes against.
 func (s *Server) prepareWrites(ctx context.Context, p auth.Principal, scorecardID string, body *DataBatchRequest, withData bool) (*writeSet, error) {
@@ -314,9 +322,15 @@ func (s *Server) prepareWrites(ctx context.Context, p auth.Principal, scorecardI
 	if err != nil {
 		return nil, err
 	}
-	ws.in, ws.acc, ws.vers = in, newAccess(p, in), newVersionLookup(in)
+	locks, err := s.lockedMonths(ctx, p.Tenant.ID, scorecardID)
+	if err != nil {
+		return nil, err
+	}
+	ws.in, ws.acc, ws.vers = in, newAccess(p, in, locks), newVersionLookup(in)
 
-	var forbiddenRows []detail
+	admin := p.Membership.Role == domain.RoleAdmin
+	var forbiddenRows, lockedRows []detail
+	var lockedPeriods []period.Period
 	for i, w := range ws.writes {
 		path := indexPath("writes", i)
 		per := ws.periods[i]
@@ -333,9 +347,11 @@ func (s *Server) prepareWrites(ctx context.Context, p auth.Principal, scorecardI
 		if len(pr.list) > 0 {
 			continue
 		}
-		admin := p.Membership.Role == domain.RoleAdmin
 		denial := writeDenial(ws.acc, vi, admin, w.Point.SubjectID, w.Point.MeasureKey, month)
 		switch {
+		case denial == entryimport.DeniedLocked:
+			lockedRows = append(lockedRows, detail{Path: path, Message: month.String() + " is locked"})
+			lockedPeriods = append(lockedPeriods, per)
 		case denial == entryimport.DeniedScope:
 			forbiddenRows = append(forbiddenRows, detail{Path: path, Message: fmt.Sprintf("not permitted to write %s for %s", w.Point.MeasureKey, w.Point.SubjectID)})
 		case w.Delete && !admin:
@@ -347,8 +363,14 @@ func (s *Server) prepareWrites(ctx context.Context, p auth.Principal, scorecardI
 	if err := pr.err(); err != nil {
 		return nil, err
 	}
+	if len(lockedRows) > 0 {
+		return nil, refuseLocked(locks.Months(lockedPeriods...), lockedRows)
+	}
 	if len(forbiddenRows) > 0 {
 		return nil, &apiError{status: http.StatusForbidden, code: codeForbidden, message: "you may not write one or more of these data points", details: forbiddenRows}
+	}
+	if admin {
+		ws.revised = locks.Months(ws.periods...)
 	}
 	return ws, nil
 }
@@ -450,6 +472,9 @@ func (s *Server) BatchSaveData(ctx context.Context, req BatchSaveDataRequestObje
 		Keys  []string `json:"keys"`
 	}{len(saved), keys}
 	if err := s.audit(ctx, p, p.Tenant.ID, "data.batch", "scorecard", sc.ID, nil, after); err != nil {
+		return nil, err
+	}
+	if err := s.auditRevision(ctx, p, sc.ID, revisionDataBatch, "", ws.revised, lockedKeys(ws.acc.locks, saved)); err != nil {
 		return nil, err
 	}
 
@@ -644,7 +669,7 @@ func (s *Server) GetDataHistory(ctx context.Context, req GetDataHistoryRequestOb
 	if err != nil {
 		return nil, err
 	}
-	acc := newAccess(p, in)
+	acc := newAccess(p, in, periodlock.Set{})
 	if _, ok := acc.unitOf(req.Params.Subject); !ok {
 		return nil, notFound("subject not found")
 	}
@@ -906,7 +931,7 @@ func (s *Server) PutOverride(ctx context.Context, req PutOverrideRequestObject) 
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := newAccess(p, in).unitOf(b.SubjectId); !ok {
+	if _, ok := newAccess(p, in, periodlock.Set{}).unitOf(b.SubjectId); !ok {
 		pr.add("subjectId", "subject %q is not an org unit or tracked item", b.SubjectId)
 	}
 	if periodOK {

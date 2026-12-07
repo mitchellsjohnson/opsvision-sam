@@ -17,6 +17,7 @@ import (
 	"opsvision/internal/engine"
 	"opsvision/internal/objects"
 	"opsvision/internal/period"
+	"opsvision/internal/periodlock"
 	"opsvision/internal/report"
 	"opsvision/internal/store"
 )
@@ -557,7 +558,7 @@ func (s *Server) publishedReportDocument(ctx context.Context, p auth.Principal, 
 	if err != nil {
 		return nil, err
 	}
-	acc := newAccess(p, in)
+	acc := newAccess(p, in, periodlock.Set{})
 	readable := func(metricKey, subjectID string) bool { return acc.canRead(subjectID, []string{metricKey}, mo) }
 
 	filteredSnap := filterViewRows(snapView, readable)
@@ -765,7 +766,7 @@ func (s *Server) memberReportView(ctx context.Context, p auth.Principal, scoreca
 		return ScorecardView{}, nil, err
 	}
 	asOf := mo
-	acc := newAccess(p, in)
+	acc := newAccess(p, in, periodlock.Set{})
 	filtered := apiView(view, func(r engine.Row) bool {
 		return acc.canRead(r.SubjectID, []string{r.MetricKey}, asOf)
 	}, cutoffs)

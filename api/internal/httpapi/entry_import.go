@@ -20,6 +20,7 @@ import (
 	"opsvision/internal/legacy"
 	"opsvision/internal/objects"
 	"opsvision/internal/period"
+	"opsvision/internal/periodlock"
 	"opsvision/internal/store"
 	"opsvision/internal/xlsx"
 )
@@ -97,7 +98,8 @@ func (s *Server) entryWriter(ctx context.Context, scorecard string) (auth.Princi
 // GetEntryTemplate serves the one-metric sheet of a fiscal year: a row per
 // subject the caller may edit the metric for in some month of the year, a
 // column per measure and period, filled in with the saved values. Derived
-// measures are left out for non-admins because they are not editable.
+// measures and locked months are left out for non-admins because they are
+// not editable.
 func (s *Server) GetEntryTemplate(ctx context.Context, req GetEntryTemplateRequestObject) (GetEntryTemplateResponseObject, error) {
 	p, sc, err := s.entryWriter(ctx, req.Sc)
 	if err != nil {
@@ -117,7 +119,11 @@ func (s *Server) GetEntryTemplate(ctx context.Context, req GetEntryTemplateReque
 	if err != nil {
 		return nil, err
 	}
-	l, reported := templateLayout(p, in, sc.ID, req.Params.Metric, fy)
+	locks, err := s.lockedMonths(ctx, p.Tenant.ID, sc.ID)
+	if err != nil {
+		return nil, err
+	}
+	l, reported := templateLayout(p, in, locks, sc.ID, req.Params.Metric, fy)
 	if !reported {
 		return nil, badRequest("request validation failed", detail{Path: "metric", Message: fmt.Sprintf("metric %q is not reported on this scorecard in FY%d", req.Params.Metric, fy)})
 	}
@@ -143,7 +149,7 @@ func (s *Server) GetEntryTemplate(ctx context.Context, req GetEntryTemplateReque
 	}, nil
 }
 
-func templateLayout(p auth.Principal, in *engine.Input, scorecardID, metric string, fy int) (entryimport.Layout, bool) {
+func templateLayout(p auth.Principal, in *engine.Input, locks periodlock.Set, scorecardID, metric string, fy int) (entryimport.Layout, bool) {
 	l := entryimport.Layout{ScorecardID: scorecardID, MetricKey: metric, FiscalYear: fy, Values: map[entryimport.Key]entryimport.Reading{}}
 	type column struct {
 		entryimport.Column
@@ -154,7 +160,7 @@ func templateLayout(p auth.Principal, in *engine.Input, scorecardID, metric stri
 	haveRow := map[string]bool{}
 	reported := false
 	for _, month := range in.Cal.Months(period.Period{Grain: period.Year, FY: fy}) {
-		em := entryMonthOf(p, in, month)
+		em := entryMonthOf(p, in, locks, month)
 		if em.vi == nil {
 			continue
 		}
@@ -447,10 +453,7 @@ func apiEntryPreview(plan entryimport.Plan, b entryimport.Board) EntryImportPrev
 		pv.OtherMonths = append(pv.OtherMonths, change(c.Key, c.Origin, c.From, c.To))
 	}
 	for _, c := range plan.Skipped.Kept {
-		reason := EntryImportSkipReasonOutsideScope
-		if c.Reason == entryimport.DeniedDerived {
-			reason = EntryImportSkipReasonDerived
-		}
+		reason := skipReasons[c.Reason]
 		pv.Skipped = append(pv.Skipped, EntryImportSkip{
 			MeasureKey: c.Key.Measure, MeasureName: b.Measures[c.Key.Measure],
 			SubjectId: c.Key.Subject, SubjectName: b.Subjects[c.Key.Subject],
@@ -461,6 +464,13 @@ func apiEntryPreview(plan entryimport.Plan, b entryimport.Board) EntryImportPrev
 		pv.Problems = append(pv.Problems, EntryImportProblem{Origin: optional(c.Origin), Message: c.Message})
 	}
 	return pv
+}
+
+// skipReasons is the wire reason of every denial.
+var skipReasons = map[entryimport.Denial]EntryImportSkipReason{
+	entryimport.DeniedScope:   EntryImportSkipReasonOutsideScope,
+	entryimport.DeniedDerived: EntryImportSkipReasonDerived,
+	entryimport.DeniedLocked:  EntryImportSkipReasonLocked,
 }
 
 func apiReading(r entryimport.Reading) EntryImportValue {
@@ -562,12 +572,18 @@ func loadEntryPlan(ctx context.Context, objs objects.Store, tenantID, importID s
 // Enter data, so a check that must hold for every import write runs here.
 // Whether the caller may write a slot is decided by writeDenial, as on every
 // Enter data path.
+// A lock is refused before the preview is called out of date, because
+// previewing again cannot help; the import applies once the month is unlocked.
 func (s *Server) applyEntryImport(ctx context.Context, p auth.Principal, scorecardID string, plan entryimport.Plan) (changeset.ApplyResult, error) {
 	if err := dataWriter(p); err != nil {
 		return changeset.ApplyResult{}, err
 	}
 	em, err := s.loadEntryMonth(ctx, p, scorecardID, plan.Month, nil)
 	if err != nil {
+		return changeset.ApplyResult{}, err
+	}
+	admin := p.Membership.Role == domain.RoleAdmin
+	if err := em.acc.locks.Refuse(admin, plan.Month); err != nil {
 		return changeset.ApplyResult{}, err
 	}
 	allowed := make(map[entryimport.Key]bool, len(em.slots))
@@ -598,5 +614,14 @@ func (s *Server) applyEntryImport(ctx context.Context, p auth.Principal, scoreca
 		CreatedAt: now,
 		Data:      plan.Writes(p.UserID, now),
 	}
-	return changeset.ApplyVia(ctx, s.store, p.Tenant.ID, scorecardID, cs, p.UserID, p.Channel)
+	res, err := changeset.ApplyVia(ctx, s.store, p.Tenant.ID, scorecardID, cs, p.UserID, p.Channel)
+	if err != nil || !admin {
+		return res, err
+	}
+	revised := em.acc.locks.Months(plan.Month)
+	keys := make([]string, 0, len(cs.Data))
+	for _, w := range cs.Data {
+		keys = append(keys, writeKey(w.Point))
+	}
+	return res, s.auditRevision(ctx, p, scorecardID, revisionImportApply, plan.ImportID, revised, keys)
 }

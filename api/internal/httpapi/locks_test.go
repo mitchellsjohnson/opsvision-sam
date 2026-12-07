@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
+
+	"opsvision/internal/entryimport"
 )
 
 type periodLockJSON struct {
@@ -134,5 +136,13 @@ func TestPeriodLockAccess(t *testing.T) {
 	}
 	if got := len(auditPayloads(t, e, "period.lock")) + len(auditPayloads(t, e, "period.unlock")); got != 1 {
 		t.Errorf("lock audit entries = %d, want 1", got)
+	}
+}
+
+func TestSkipReasonsCoverDenials(t *testing.T) {
+	for _, d := range entryimport.Denials() {
+		if _, ok := skipReasons[d]; !ok {
+			t.Errorf("denial %d has no skip reason on the wire", d)
+		}
 	}
 }

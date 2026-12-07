@@ -5,7 +5,10 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
+	"opsvision/internal/period"
+	"opsvision/internal/periodlock"
 	"opsvision/internal/store"
 )
 
@@ -25,6 +28,8 @@ const (
 	// The assistant cannot serve the request (not configured, or the model
 	// provider is unreachable).
 	codeAssistantUnavailable = "assistant_unavailable"
+	// A non-admin write into a locked month.
+	codePeriodLocked = "period_locked"
 )
 
 // detail is one validation problem; path looks like `levels[0].id`.
@@ -37,10 +42,11 @@ type detail struct {
 // return it as the error result of a strict-server method; the
 // ResponseErrorHandlerFunc writes it as the error envelope.
 type apiError struct {
-	status  int
-	code    string
-	message string
-	details []detail
+	status        int
+	code          string
+	message       string
+	details       []detail
+	lockedPeriods []period.Period
 }
 
 // Error implements error.
@@ -81,6 +87,30 @@ func previewOutOfDate(msg string) *apiError {
 	return &apiError{status: http.StatusConflict, code: codePreviewOutOfDate, message: msg}
 }
 
+// refuseLocked is the period_locked 409. months are sorted and distinct;
+// rows, when the request has addressable rows, name the refused ones.
+func refuseLocked(months []period.Period, rows []detail) *apiError {
+	names := make([]string, len(months))
+	for i, m := range months {
+		names[i] = m.String()
+	}
+	verb, their := "is", "its"
+	if len(names) > 1 {
+		verb, their = "are", "their"
+	}
+	list := names[len(names)-1]
+	if len(names) > 1 {
+		list = strings.Join(names[:len(names)-1], ", ") + " and " + list
+	}
+	return &apiError{
+		status:        http.StatusConflict,
+		code:          codePeriodLocked,
+		message:       list + " " + verb + " locked. Only an admin can change " + their + " data.",
+		details:       rows,
+		lockedPeriods: months,
+	}
+}
+
 func tooLarge(msg string) *apiError {
 	return &apiError{status: http.StatusRequestEntityTooLarge, code: codeTooLarge, message: msg}
 }
@@ -93,14 +123,18 @@ func assistantUnavailable(msg string) *apiError {
 func writeError(w http.ResponseWriter, e *apiError) {
 	body := struct {
 		Error struct {
-			Code    string   `json:"code"`
-			Message string   `json:"message"`
-			Details []detail `json:"details,omitempty"`
+			Code          string   `json:"code"`
+			Message       string   `json:"message"`
+			Details       []detail `json:"details,omitempty"`
+			LockedPeriods []string `json:"lockedPeriods,omitempty"`
 		} `json:"error"`
 	}{}
 	body.Error.Code = e.code
 	body.Error.Message = e.message
 	body.Error.Details = e.details
+	for _, m := range e.lockedPeriods {
+		body.Error.LockedPeriods = append(body.Error.LockedPeriods, m.String())
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(e.status)
 	_ = json.NewEncoder(w).Encode(body)
@@ -118,9 +152,12 @@ func requestErrorHandler(w http.ResponseWriter, _ *http.Request, _ error) {
 // internal error with a generic message (details are logged, never sent).
 func responseErrorHandler(w http.ResponseWriter, r *http.Request, err error) {
 	var ae *apiError
+	var refusal *periodlock.Refusal
 	switch {
 	case errors.As(err, &ae):
 		writeError(w, ae)
+	case errors.As(err, &refusal):
+		writeError(w, refuseLocked(refusal.Months, nil))
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, notFound("not found"))
 	case errors.Is(err, store.ErrConflict):
