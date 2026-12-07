@@ -4,15 +4,14 @@
 # Usage: scripts/check-denylist.sh [--quiet] [path...]
 #
 # --quiet (in any position) stops at the first match and prints only a generic
-# failure, for logs others can read (CI). In quiet mode an empty term list
-# exits 2 instead of passing. Pathspecs are passed to git grep unchecked, and
-# unknown flags are treated as pathspecs.
+# failure, for logs others can read (CI). Pathspecs are passed to git grep
+# unchecked, and unknown flags are treated as pathspecs.
 #
 # Terms are newline-separated and come from $OPSVISION_DENYLIST (e.g. a CI
 # secret) or, if that is unset/empty, the untracked file .denylist in the
 # current directory. Leading and trailing blanks are trimmed from each term.
-# Matching is case-insensitive and fixed-string, over
-# tracked files only (git grep). Binary files are skipped.
+# Matching is case-insensitive and fixed-string, over tracked files only
+# (git grep). Binary files are skipped.
 #
 # Prints file:line:term for each match and exits 1 if any are found.
 # Exits 0 (with a warning on stderr) if no list is configured. Exits 2 when

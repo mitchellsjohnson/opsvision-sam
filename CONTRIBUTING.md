@@ -28,11 +28,12 @@ or an untracked `.denylist` file. Run it before opening a pull request.
 The Name guard workflow runs the same check on every push. It reads the
 `OPSVISION_DENYLIST` repository secret, one term per line. In CI it prints only
 a generic failure, so run `make denylist` locally to see the matches. Until the
-secret exists, the scan job shows as skipped, not passed. A branch rule that
-requires this check treats a skipped scan as passed, so add the secret before
-you make the check required. The Name guard runs only on pushes to this
-repository, so it never scans a fork's branch. Run `make denylist` on a fork's
-branch before you merge it.
+secret exists, the scan job shows as skipped, not passed. The Name guard runs
+only on pushes to this repository, so it never scans a fork's branch. Run
+`make denylist` on a fork's branch before you merge it. Do not make this check
+required while you accept pull requests from forks, because they never get
+it. A required check also treats a skipped scan as passed, so add the secret
+first.
 
 ## Conduct
 
