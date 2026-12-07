@@ -221,9 +221,9 @@ function GridBody({
 
   // A row that comes back read-only (its month was locked mid-edit) cannot take the
   // edit, so the edit is dropped rather than left as an unsaved change no Save can send.
-  const [draftsRows, setDraftsRows] = useState(rows)
-  if (draftsRows !== rows) {
-    setDraftsRows(rows)
+  const [prevRows, setPrevRows] = useState(rows)
+  if (prevRows !== rows) {
+    setPrevRows(rows)
     const readOnly = new Set(rows.filter((r) => !r.canEdit).map(rowKey))
     if (Object.keys(drafts).some((k) => readOnly.has(k))) {
       setDrafts(Object.fromEntries(Object.entries(drafts).filter(([k]) => !readOnly.has(k))))
