@@ -6,11 +6,13 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"opsvision/internal/domain"
 	"opsvision/internal/period"
+	"opsvision/internal/records"
 	"opsvision/internal/store"
 )
 
@@ -99,10 +101,14 @@ func newBudgetFixture(t *testing.T) (*testEnv, context.Context) {
 	_, err := e.store.PutDataPoints(ctx, fixtureTenant, fixtureScorecard, fixtureData(cal, services, deployments))
 	must(err)
 
+	must(e.store.PutRecordType(ctx, fixtureTenant, fixtureIncidentType(), 0))
+	sn, revs := fixtureIncidents(services, deployments)
+	must(e.store.ApplySnapshot(ctx, fixtureTenant, sn, revs))
+
 	sep, oct := fixtureMonth(2026, 9), fixtureMonth(2026, 10)
 	q3 := period.Period{Grain: period.Quarter, FY: 2026, Index: 3}
 	texts := rand.New(rand.NewPCG(0xb0d9e7, 0x5e9))
-	required, staled := 0, false
+	required, staled, explained := 0, false, 0
 	for _, per := range []period.Period{sep, q3, oct} {
 		for _, m := range fixtureMethodology(2026).Metrics {
 			if g, _ := frequencyGrain(m.Frequency); g != per.Grain {
@@ -118,6 +124,9 @@ func newBudgetFixture(t *testing.T) (*testEnv, context.Context) {
 				continue
 			}
 			basis := cell.basis
+			if slices.ContainsFunc(basis.Evidence, func(k string) bool { return strings.HasPrefix(k, fixtureIncidentSource+":") }) {
+				explained++
+			}
 			if per == oct && !staled {
 				// Written when the company stood at another status.
 				basis.Status, staled = map[bool]string{true: "Y", false: "R"}[basis.Status == "R"], true
@@ -129,7 +138,56 @@ func newBudgetFixture(t *testing.T) (*testEnv, context.Context) {
 			must(err)
 		}
 	}
+	if explained == 0 {
+		t.Fatal("no stored summary counts an incident")
+	}
 	return e, withMember(tenant, admin)
+}
+
+const fixtureIncidentSource = "pager"
+
+// fixtureIncidentType is the incident preset, explaining both availability
+// metrics' downtime.
+func fixtureIncidentType() domain.RecordType {
+	rt := records.IncidentPreset()
+	rt.TrackedFrom = map[string]period.Period{fixtureIncidentSource: fixtureMonth(2026, 9)}
+	for _, metric := range []string{"service_availability", "region_availability"} {
+		rt.Explains = append(rt.Explains, domain.ExplainLink{ScorecardID: fixtureScorecard, MetricKey: metric,
+			Mode: domain.ExplainDowntime, DownMeasure: "seconds_down"})
+	}
+	return rt
+}
+
+// fixtureIncidents are 60 incidents in September and October 2026 on the
+// services and deployments that report then, every third overlapping the
+// one before it.
+func fixtureIncidents(services, deployments []fixtureItem) (domain.Snapshot, []store.RecordRevisionWrite) {
+	asOf := domain.Date{Time: time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)}
+	sn := domain.Snapshot{ID: "snap-fixture-incidents", RecordType: records.IncidentTypeID, Source: fixtureIncidentSource, AsOf: asOf,
+		FileName: "incidents.csv", CreatedBy: fixtureAdmin, CreatedAt: fixtureNow, Counts: map[string]int{}}
+	var items []fixtureItem
+	for _, it := range slices.Concat(services, deployments) {
+		if it.reports(fixtureMonth(2026, 9)) && it.reports(fixtureMonth(2026, 10)) {
+			items = append(items, it)
+		}
+	}
+	var revs []store.RecordRevisionWrite
+	start := time.Date(2026, time.September, 1, 3, 0, 0, 0, time.UTC)
+	for i := range 60 {
+		it := items[i*7%len(items)]
+		if i%3 != 2 {
+			start = start.Add(time.Duration(23+i%5) * time.Hour)
+		}
+		end := start.Add(time.Duration(6+i*11%50) * time.Minute)
+		key := fmt.Sprintf("PG-%03d", i+1)
+		day := domain.Date{Time: start.Truncate(24 * time.Hour)}
+		f := domain.RecordFields{SubjectKey: it.name, Title: "Degraded " + it.name, Category: "incident", Priority: fmt.Sprintf("SEV%d", 1+i%4),
+			Status: "Resolved", URL: "https://pager.example/incidents/" + key, State: domain.StateDone, CreatedAt: day, CompletedAt: &day,
+			Attributes: map[string]any{records.AttrStartedAt: start.Format(time.RFC3339), records.AttrEndedAt: end.Format(time.RFC3339), records.AttrImpactPct: 100.0}}
+		revs = append(revs, store.RecordRevisionWrite{Source: fixtureIncidentSource, ExternalID: key, Type: records.IncidentTypeID,
+			Rev: domain.RecordRevision{AsOf: asOf, SnapshotID: sn.ID, Fields: f}})
+	}
+	return sn, revs
 }
 
 func fixtureMonth(fy, idx int) period.Period {
