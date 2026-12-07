@@ -144,6 +144,8 @@ describe('EntryPage with a locked month', () => {
     const { user } = setup(ROUTE)
     await user.click(await screen.findByRole('button', { name: 'Lock month' }))
     const dialog = screen.getByRole('alertdialog', { name: 'Lock Oct 2026?' })
+    expect(within(dialog).getByRole('textbox', { name: 'Reason (optional)' })).toBeTruthy()
+    expect((await axe(document.body)).violations).toEqual([])
     await user.type(within(dialog).getByRole('textbox', { name: 'Reason (optional)' }), 'Board pack sent')
     await user.click(within(dialog).getByRole('button', { name: 'Lock month' }))
     expect((await screen.findByText(/is locked/)).textContent).toBe(
@@ -153,8 +155,10 @@ describe('EntryPage with a locked month', () => {
   })
 
   it('an open month shows no lock notice', async () => {
-    setup(ROUTE)
+    const { container } = setup(ROUTE)
     await screen.findByRole('button', { name: 'Lock month' })
+    await screen.findByRole('table', { name: 'Main scorecard, Oct 2026' })
+    expect((await axe(container)).violations).toEqual([])
     expect(screen.queryByText(/is locked/)).toBeNull()
     expect(screen.queryByText('This month is not locked.')).toBeNull()
     expect(valueInput().getAttribute('aria-readonly')).toBeNull()
