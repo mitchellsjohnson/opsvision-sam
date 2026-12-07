@@ -218,3 +218,23 @@ func TestFactsInferMoneyPlan(t *testing.T) {
 		t.Errorf("104%% of plan = %+v, %q; want required, over plan", f.req, f.standing.Headline)
 	}
 }
+
+// TestBudgetPublishCheck: the publish check judges a demo month, staleness
+// in full, under 5 s (spec 9.6).
+func TestBudgetPublishCheck(t *testing.T) {
+	e := newDemoEnv(t)
+	tenant, err := e.store.GetTenant(context.Background(), demo.TenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	items, err := e.api.summaryGate(context.Background(), tenant, demo.ScorecardID, oct2026)
+	took := time.Since(start)
+	if err != nil || len(items) == 0 {
+		t.Fatalf("gate: %d items, %v", len(items), err)
+	}
+	t.Logf("publish check: %d metrics in %v", len(items), took)
+	if took >= 5*time.Second {
+		t.Errorf("the publish check took %v, want under 5 s", took)
+	}
+}
