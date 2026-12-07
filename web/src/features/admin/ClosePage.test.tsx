@@ -58,7 +58,11 @@ beforeEach(() => {
     ...adminHandlers(fake),
     http.get(`${API}/v1/scorecards/sc-main/close-config`, () => HttpResponse.json(h.config)),
     http.put(`${API}/v1/scorecards/sc-main/close-config`, async ({ request }) => {
-      const body = (await request.json()) as { expectedRevision: number }
+      const body = (await request.json()) as {
+        expectedRevision: number
+        dueRule?: CloseConfig['dueRule']
+        metricDueRules: { metricKey: string; dueRule: NonNullable<CloseConfig['dueRule']> }[]
+      }
       h.puts.push(body)
       if (body.expectedRevision !== h.config.revision) {
         return HttpResponse.json({ error: { code: 'conflict', message: 'revision mismatch' } }, { status: 409 })
@@ -68,7 +72,14 @@ beforeEach(() => {
         h.raceWith = undefined
         return HttpResponse.json({ error: { code: 'conflict', message: 'revision mismatch' } }, { status: 409 })
       }
-      h.config = { ...h.config, revision: h.config.revision + 1 }
+      const rules = new Map(body.metricDueRules.map((r) => [r.metricKey, r.dueRule]))
+      const kept = h.config.metrics.map((m) => ({ ...m, dueRule: rules.get(m.metricKey) }))
+      const added = [...rules].filter(([k]) => !kept.some((m) => m.metricKey === k))
+      h.config = {
+        dueRule: body.dueRule,
+        metrics: [...kept, ...added.map(([metricKey, dueRule]) => ({ metricKey, dueRule, subjectOwners: [] }))],
+        revision: h.config.revision + 1,
+      }
       return HttpResponse.json(h.config)
     }),
     http.post(`${API}/v1/scorecards/sc-main/close-config/owners:assign`, async ({ request }) => {
@@ -140,6 +151,19 @@ describe('ClosePage', () => {
     expect(h.puts).toEqual([
       { dueRule: rule(5), metricDueRules: [{ metricKey: 'on_time_pct', dueRule: rule(3) }], expectedRevision: 4 },
     ])
+  })
+
+  it('saves twice in a row against the revision each save returned', async () => {
+    const { user } = await setup()
+    await user.selectOptions(screen.getByLabelText('Due date for On-time delivery'), '3')
+    await user.click(screen.getByRole('button', { name: 'Save due dates' }))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Saved the due dates.'))
+    await user.selectOptions(screen.getByLabelText('Due date for On-time delivery'), '4')
+    await user.click(screen.getByRole('button', { name: 'Save due dates' }))
+    await waitFor(() => expect(h.puts).toHaveLength(2))
+    expect(h.puts.map((p) => (p as { expectedRevision: number }).expectedRevision)).toEqual([4, 5])
+    await waitFor(() => expect(h.config.revision).toBe(6))
+    expect(screen.getByRole('status').textContent).not.toMatch(/Someone else/)
   })
 
   it('sends no default and keeps overrides of metrics no longer in force', async () => {

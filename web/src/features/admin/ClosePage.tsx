@@ -134,12 +134,14 @@ function DueDatesForm({
   // Edits survive a newer config, such as one an owner assignment wrote. They keep the revision they
   // started from unless its due rules are unchanged, so a real concurrent change still gets the 409.
   if (config.revision !== base.revision) {
-    const edited = defaultDays !== (base.dueRule?.days ?? 0) || !sameDays(metricDays, metricDaysOf(base))
-    if (!edited) {
+    const sameRules = (c: CloseConfig, days: number, perMetric: Record<string, number>) =>
+      (c.dueRule?.days ?? 0) === days && sameDays(metricDaysOf(c), perMetric)
+    const edited = !sameRules(base, defaultDays, metricDays)
+    if (!edited || sameRules(config, defaultDays, metricDays)) {
       setBase(config)
       setDefaultDays(config.dueRule?.days ?? 0)
       setMetricDays(metricDaysOf(config))
-    } else if (config.dueRule?.days === base.dueRule?.days && sameDays(metricDaysOf(config), metricDaysOf(base))) {
+    } else if (sameRules(config, base.dueRule?.days ?? 0, metricDaysOf(base))) {
       setBase(config)
     }
   }
