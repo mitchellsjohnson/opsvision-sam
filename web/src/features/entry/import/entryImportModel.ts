@@ -170,7 +170,7 @@ export function previewSections(
     },
     {
       key: 'skipped',
-      heading: 'Skipped (outside your scope)',
+      heading: 'Skipped',
       summary: `${plural(c.skipped, 'value', 'values')} not written`,
       lines: p.skipped.map((x, i) => ({
         id: `${x.measureKey}|${x.subjectId}|${x.period}|${i}`,

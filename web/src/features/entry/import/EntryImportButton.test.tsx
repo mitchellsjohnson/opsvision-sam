@@ -48,7 +48,7 @@ function fullPreview(planId = 'plan-1'): EntryImportPreview {
     planId,
     period: PERIOD,
     format: 'metric_sheet',
-    counts: { changes: 2, unchanged: 3, skipped: 1, otherMonths: 1, problems: 1 },
+    counts: { changes: 2, unchanged: 3, skipped: 2, otherMonths: 1, problems: 1 },
     changes: [change('unit-a', 40, 45), change('unit-b', undefined, 12)],
     skipped: [
       {
@@ -60,6 +60,16 @@ function fullPreview(planId = 'plan-1'): EntryImportPreview {
         origin: 'Sheet1!C9',
         to: { value: 7 },
         reason: 'outside_scope',
+      },
+      {
+        measureKey: 'total',
+        measureName: 'Total items',
+        subjectId: 'unit-a',
+        subjectName: 'Unit A',
+        period: PERIOD,
+        origin: 'Sheet1!E4',
+        to: { value: 50 },
+        reason: 'derived',
       },
     ],
     otherMonths: [change('unit-a', 30, 31, '2026-M09')],
@@ -224,7 +234,7 @@ describe('EntryImportButton', () => {
       },
     ])
     expect(h.previews).toEqual([{ id: 'imp-1', period: PERIOD }])
-    expect(within(dialog).getByRole('status').textContent).toBe('Preview ready: 2 changes, 1 problem, 1 skipped.')
+    expect(within(dialog).getByRole('status').textContent).toBe('Preview ready: 2 changes, 1 problem, 2 skipped.')
   })
 
   it('refuses a file that is not an Excel workbook without uploading it', async () => {
@@ -253,9 +263,10 @@ describe('EntryImportButton', () => {
     expect(within(problems).getByText('Not a number: "lots"')).toBeTruthy()
     expect(within(problems).getByText('Cell Sheet1!D4')).toBeTruthy()
 
-    const skipped = section(dialog, 'Skipped (outside your scope)')
-    expect(within(skipped).getByText('1 value not written')).toBeTruthy()
-    expect(within(skipped).getByText(/^Outside the org units and metrics you can enter data for/)).toBeTruthy()
+    const skipped = section(dialog, 'Skipped')
+    expect(within(skipped).getByText('2 values not written')).toBeTruthy()
+    expect(within(skipped).getByText('Outside the org units and metrics you can enter data for. The file has 7.')).toBeTruthy()
+    expect(within(skipped).getByText('Calculated from other measures; only an admin can enter it. The file has 50.')).toBeTruthy()
 
     const other = section(dialog, 'Other months (not changed)')
     expect(within(other).getByText('1 difference listed, never written')).toBeTruthy()

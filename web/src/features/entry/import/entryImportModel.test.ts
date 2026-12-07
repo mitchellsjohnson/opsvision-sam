@@ -108,7 +108,7 @@ describe('canApply', () => {
 describe('previewSections', () => {
   it('lists every section with something to say, in a fixed order', () => {
     const p = preview({
-      counts: { changes: 1, unchanged: 3, skipped: 1, otherMonths: 1, problems: 1 },
+      counts: { changes: 1, unchanged: 3, skipped: 2, otherMonths: 1, problems: 1 },
       skipped: [
         {
           measureKey: 'closed',
@@ -118,6 +118,15 @@ describe('previewSections', () => {
           period: '2026-M10',
           to: { value: 7 },
           reason: 'outside_scope',
+        },
+        {
+          measureKey: 'total',
+          measureName: 'Total items',
+          subjectId: 'unit-a',
+          subjectName: 'Unit A',
+          period: '2026-M10',
+          to: { value: 50 },
+          reason: 'derived',
         },
       ],
       otherMonths: [
@@ -136,14 +145,18 @@ describe('previewSections', () => {
     expect(sections.map((s) => s.heading)).toEqual([
       'Changes to Oct 2026',
       'Problems',
-      'Skipped (outside your scope)',
+      'Skipped',
       'Other months (not changed)',
       'Unchanged',
     ])
     const [changes, problems, skipped, other, unchanged] = sections
     expect(changes?.lines[0]).toMatchObject({ title: 'Closed items, Unit A', when: 'Oct 2026', detail: '40 to 45', origin: 'Sheet1!C4' })
     expect(problems?.lines[0]).toMatchObject({ title: 'Not a number: "lots"', origin: 'Sheet1!D4' })
-    expect(skipped?.lines[0]?.detail).toMatch(/^Outside the org units and metrics you can enter data for\. The file has 7\.$/)
+    expect(skipped?.summary).toBe('2 values not written')
+    expect(skipped?.lines.map((l) => l.detail)).toEqual([
+      'Outside the org units and metrics you can enter data for. The file has 7.',
+      'Calculated from other measures; only an admin can enter it. The file has 50.',
+    ])
     expect(other?.lines[0]).toMatchObject({ when: 'Sep 2026', detail: 'empty to not applicable (no deliveries)' })
     expect(unchanged?.summary).toBe('3 values match what is saved')
   })
