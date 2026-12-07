@@ -1048,7 +1048,8 @@ export interface paths {
          *     of the fiscal year. Columns are the metric's data periods in that year,
          *     grouped by measure, filled in with the saved values. A hidden sheet
          *     named `_opsvision_meta` lets an upload recognize the file. Derived
-         *     measures are left out for non-admins. Contributors and admins only.
+         *     measures are left out for non-admins, and so are locked months and the
+         *     quarters, halves and years ending in one. Contributors and admins only.
          *     A metric with more than 304 value columns (one per measure and period
          *     of the fiscal year), or with more cells than an import from Enter data
          *     reads back, is refused with 400.
@@ -1209,7 +1210,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Compute the cells a batch would affect, without saving */
+        /**
+         * Compute the cells a batch would affect, without saving
+         * @description Checks the batch as `batchSaveData` does, so a non-admin write into
+         *     a locked month is refused with 409 `period_locked`.
+         */
         post: operations["previewData"];
         delete?: never;
         options?: never;
@@ -2349,7 +2354,8 @@ export interface components {
             revision: number;
             /**
              * @description Whether the caller's role and scope allow editing this row. A
-             *     derived row is editable by admins only.
+             *     derived row is editable by admins only. False for a non-admin
+             *     when the month is locked.
              */
             canEdit: boolean;
             /**
@@ -5445,6 +5451,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description A non-admin write falls in a locked month (`period_locked`, with `lockedPeriods`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     getDataHistory: {

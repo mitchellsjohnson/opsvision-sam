@@ -1611,7 +1611,8 @@ paths:
         of the fiscal year. Columns are the metric's data periods in that year,
         grouped by measure, filled in with the saved values. A hidden sheet
         named `_opsvision_meta` lets an upload recognize the file. Derived
-        measures are left out for non-admins. Contributors and admins only.
+        measures are left out for non-admins, and so are locked months and the
+        quarters, halves and years ending in one. Contributors and admins only.
         A metric with more than 304 value columns (one per measure and period
         of the fiscal year), or with more cells than an import from Enter data
         reads back, is refused with 400.
@@ -1817,6 +1818,9 @@ paths:
       operationId: previewData
       tags: [Data]
       summary: Compute the cells a batch would affect, without saving
+      description: |
+        Checks the batch as `batchSaveData` does, so a non-admin write into
+        a locked month is refused with 409 `period_locked`.
       requestBody:
         required: true
         content:
@@ -1838,6 +1842,11 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: A non-admin write falls in a locked month (`period_locked`, with `lockedPeriods`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /scorecards/{sc}/history:
     parameters:
@@ -3480,7 +3489,8 @@ components:
           type: boolean
           description: |
             Whether the caller's role and scope allow editing this row. A
-            derived row is editable by admins only.
+            derived row is editable by admins only. False for a non-admin
+            when the month is locked.
         derived:
           type: boolean
           description: |
