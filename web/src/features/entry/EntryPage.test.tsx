@@ -157,11 +157,15 @@ describe('EntryPage with a locked month', () => {
   it('announces a lock and an unlock in the same status region', async () => {
     server.use(...lockHandlers().handlers)
     const { container, user } = setup(ROUTE)
-    await user.click(await screen.findByRole('button', { name: 'Lock month' }))
+    const lockButton = await screen.findByRole('button', { name: 'Lock month' })
+    await screen.findByRole('table', { name: 'Main scorecard, Oct 2026' })
+    const emptyBefore = screen.getAllByRole('status').filter((n) => n.textContent === '')
+    await user.click(lockButton)
     await user.click(
       within(screen.getByRole('alertdialog', { name: 'Lock Oct 2026?' })).getByRole('button', { name: 'Lock month' }),
     )
     const region = (await screen.findByText(/^Oct 2026 is locked\./)).closest('[role="status"]')
+    expect(emptyBefore).toContain(region)
     expect(region?.textContent).toBe('Oct 2026 is locked. Changes you save are recorded as revisions.')
 
     await user.click(await screen.findByRole('button', { name: 'Unlock month' }))
