@@ -171,12 +171,11 @@ func (e *explainer) recordsEvidence(out *CellAttribution, gin *rca.GapInput, v d
 }
 
 // apiRecord is a record as the card shows it: its imported text cut and its
-// link kept only if it is plain HTTPS.
+// link kept only if it is plain HTTPS and not too long (shownURL).
 func apiRecord(c records.Contribution, subject, note string, impact *string) RcaRecord {
 	out := apiContribution(c, subject)
-	out.ExternalId = rca.ClipID(out.ExternalId, importedKeyRunes)
-	out.Title, out.Priority = rca.Clip(out.Title, importedTitleRunes), rca.Clip(out.Priority, importedTagRunes)
-	out.Url = httpsOnly(out.Url)
+	out.Source, out.ExternalId, out.Title, out.Priority = cutTag(out.Source), cutID(out.ExternalId), cutTitle(out.Title), cutTag(out.Priority)
+	out.Url = shownURL(out.Url)
 	return RcaRecord{Contribution: out, Note: note, ImpactDisplay: impact}
 }
 

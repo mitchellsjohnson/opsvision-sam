@@ -18,17 +18,14 @@ import (
 )
 
 // Attribution pages and excerpts (spec §6.6, §9.2). A page stays under
-// attributionResponseBytes: the rest of a first page (3 summary links at
-// the 2,048-byte URL and 80-rune title limits, the excerpt, 3 children, the
-// gap) is under 10 KB, inside firstPageRestBytes, and its incidents and
-// records share what is left, attributionPageBytes.
+// attributionResponseBytes: its incidents or records get what the rest of
+// the page, measured, leaves, less cursorBytes for its cursor.
 const (
 	firstIncidents           = 5
 	firstRecords             = 10
 	attributionPage          = 50
 	attributionResponseBytes = 32 << 10
-	firstPageRestBytes       = 12 << 10
-	attributionPageBytes     = attributionResponseBytes - firstPageRestBytes
+	cursorBytes              = 64
 	maxChildren              = 3
 	maxEvidence              = 5
 	linksShown               = 3

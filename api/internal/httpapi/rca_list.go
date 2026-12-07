@@ -339,9 +339,7 @@ func (f frozen) summary(x report.SummarySnapshot, full bool) MetricSummary {
 	}
 	ls := x.Links
 	if !full {
-		if len(ls) > linksShown {
-			ls = ls[:linksShown]
-		}
+		ls = excerptLinks(ls, linksShown)
 		ex := excerpt(text)
 		out.Text = &ex
 	}

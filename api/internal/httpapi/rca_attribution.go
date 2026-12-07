@@ -35,9 +35,10 @@ type attributionCursors struct {
 }
 
 // attribution is one cell's card (spec §9.2): its gap, evidence and remainder,
-// at the first page (5 incidents and 10 records, plus at depthFull the worst
+// at the first page (5 incidents or 10 records, plus at depthFull the worst
 // 3 children and the metric's summary as context) or a later page of 50
-// incidents or records, either list cut short at attributionPageBytes.
+// incidents or records, the list cut short so the page stays under
+// attributionResponseBytes.
 func (e *explainer) attribution(metric, subject string, per period.Period, d explainDepth, c attributionCursors) (CellAttribution, error) {
 	month, ok := lastMonth(e.in.Cal, per)
 	v, vok := engine.VersionFor(e.in.Versions, per, e.in.Cal)
@@ -67,32 +68,31 @@ func (e *explainer) attribution(metric, subject string, per period.Period, d exp
 	}
 	incs, recs := out.Incidents, out.Records
 	out.IncidentsTotal, out.RecordsTotal = len(incs), len(recs)
+	if first && d == depthFull {
+		if out.Summary, err = e.cardSummary(v, m, per, month); err != nil {
+			return CellAttribution{}, err
+		}
+	}
+	// The page's incidents or records (own lists one kind or neither) get
+	// what the rest of the page, measured, leaves of attributionResponseBytes.
+	out.Incidents, out.Records = []RcaIncident{}, []RcaRecord{}
+	rest, err := json.Marshal(out)
+	if err != nil {
+		return CellAttribution{}, err
+	}
+	budget := attributionResponseBytes - len(rest) - cursorBytes
 	switch {
 	case c.incidents != nil:
-		if out.Incidents, out.IncidentsCursor, _, err = pageOf(incs, *c.incidents, attributionPage, attributionPageBytes); err != nil {
-			return CellAttribution{}, err
-		}
-		out.Records = []RcaRecord{}
+		out.Incidents, out.IncidentsCursor, _, err = pageOf(incs, *c.incidents, attributionPage, budget)
 	case c.records != nil:
-		if out.Records, out.RecordsCursor, _, err = pageOf(recs, *c.records, attributionPage, attributionPageBytes); err != nil {
-			return CellAttribution{}, err
-		}
-		out.Incidents = []RcaIncident{}
+		out.Records, out.RecordsCursor, _, err = pageOf(recs, *c.records, attributionPage, budget)
 	default:
-		var left int
-		if out.Incidents, out.IncidentsCursor, left, err = pageOf(incs, 0, firstIncidents, attributionPageBytes); err != nil {
-			return CellAttribution{}, err
+		if out.Incidents, out.IncidentsCursor, _, err = pageOf(incs, 0, firstIncidents, budget); err == nil {
+			out.Records, out.RecordsCursor, _, err = pageOf(recs, 0, firstRecords, budget)
 		}
-		if out.Records, out.RecordsCursor, _, err = pageOf(recs, 0, firstRecords, left); err != nil {
-			return CellAttribution{}, err
-		}
-		if d == depthFull {
-			s, err := e.cardSummary(v, m, per, month)
-			if err != nil {
-				return CellAttribution{}, err
-			}
-			out.Summary = s
-		}
+	}
+	if err != nil {
+		return CellAttribution{}, err
 	}
 	return out, nil
 }
@@ -651,25 +651,46 @@ func (e *explainer) rollupIncidents(out *CellAttribution, m domain.Metric, below
 	return nil
 }
 
-// Imported text is cut to these lengths on the card, and a row names at most
-// noteKeys overlapping and noteKeys same-window incidents before it counts
-// the rest, so one incident or record stays a small part of a page however
-// long its source fields are.
+// Imported text is cut on the card to these many runes and bytes as JSON
+// (rca.JSONBytes, which counts the 6 bytes of an escaped <, > or &), a link
+// is dropped past importedURLBytes as JSON, and a row names at most noteKeys
+// overlapping and noteKeys same-window incidents before it counts the rest,
+// so one incident or record stays a small part of a page however long or
+// hostile its source fields are.
 const (
 	importedTitleRunes = 200
+	importedTitleBytes = 600
 	importedKeyRunes   = rca.KeyRunes
+	importedKeyBytes   = rca.KeyBytes
 	importedTagRunes   = 64
+	importedTagBytes   = 192
+	importedURLBytes   = domain.MaxRCAURLBytes
 	noteKeys           = 5
 )
+
+func cutTitle(s string) string { return rca.Clip(s, importedTitleRunes, importedTitleBytes) }
+func cutKey(s string) string   { return rca.Clip(s, importedKeyRunes, importedKeyBytes) }
+func cutID(s string) string    { return rca.ClipID(s, importedKeyRunes, importedKeyBytes) }
+func cutTag(s string) string   { return rca.Clip(s, importedTagRunes, importedTagBytes) }
+
+// shownURL is u when it is plain HTTPS (httpsOnly) and at most
+// importedURLBytes as JSON, else empty.
+func shownURL(u string) string {
+	u = httpsOnly(u)
+	if rca.JSONBytes(u) > importedURLBytes {
+		return ""
+	}
+	return u
+}
 
 func apiIncident(in rca.Incident, minutes float64, counted, points string, notes, subjects []string) RcaIncident {
 	state := RcaIncidentState(in.State)
 	if !state.Valid() {
 		state = RcaIncidentStateDone
 	}
-	return RcaIncident{Source: in.Source, ExternalId: rca.ClipID(in.ExternalID, importedKeyRunes), Key: rca.Clip(in.Key, importedKeyRunes),
-		Title: rca.Clip(in.Title, importedTitleRunes), Url: httpsOnly(in.URL),
-		Severity: rca.Clip(in.Severity, importedTagRunes), State: state, StartedAt: in.Start, EndedAt: in.End, CountedMinutes: float32(minutes),
+	return RcaIncident{Source: cutTag(in.Source), ExternalId: cutID(in.ExternalID), Key: cutKey(in.Key),
+		Title: cutTitle(in.Title), Url: shownURL(in.URL),
+		Severity: cutTag(in.Severity), State: state, StartedAt: in.Start, EndedAt: in.End, CountedMinutes: float32(minutes),
 		CountedDisplay: counted, PointsDisplay: points, Notes: nonNil(notes), SubjectIds: subjects}
 }
 
@@ -684,13 +705,13 @@ func incidentNotes(it rca.Counted, counted float64, sources map[string]string, l
 		return cmp.Or(cmp.Compare(it.Overlaps[b], it.Overlaps[a]), strings.Compare(a, b))
 	})
 	for _, k := range keys[:min(len(keys), noteKeys)] {
-		out = append(out, fmt.Sprintf("Overlaps %s for %s", rca.Clip(k, importedKeyRunes), rca.Duration(it.Overlaps[k])))
+		out = append(out, fmt.Sprintf("Overlaps %s for %s", cutKey(k), rca.Duration(it.Overlaps[k])))
 	}
 	if more := len(keys) - noteKeys; more > 0 {
 		out = append(out, fmt.Sprintf("Overlaps %d more incidents", more))
 	}
 	for _, k := range it.SameWindowAs[:min(len(it.SameWindowAs), noteKeys)] {
-		out = append(out, fmt.Sprintf("Same window as %s (%s)", rca.Clip(k, importedKeyRunes), sources[k]))
+		out = append(out, fmt.Sprintf("Same window as %s (%s)", cutKey(k), cutTag(sources[k])))
 	}
 	if more := len(it.SameWindowAs) - noteKeys; more > 0 {
 		out = append(out, fmt.Sprintf("Same window as %d more incidents", more))

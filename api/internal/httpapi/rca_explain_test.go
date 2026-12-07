@@ -111,6 +111,7 @@ type incidentFixture struct {
 	start               time.Time
 	length              time.Duration
 	severity            string // SEV3 when empty
+	url                 string // trackerURL(key) when empty
 }
 
 // addIncidentRecords imports incs from source in one snapshot.
@@ -128,7 +129,7 @@ func addIncidentRecords(t *testing.T, e *testEnv, source string, incs ...inciden
 		}
 		severity := cmp.Or(in.severity, "SEV3")
 		f := domain.RecordFields{SubjectKey: in.service, Title: in.key + " on " + in.service, Category: "incident", Priority: severity,
-			Status: "Resolved", URL: trackerURL(in.key), State: domain.StateDone, CreatedAt: day, CompletedAt: &day,
+			Status: "Resolved", URL: cmp.Or(in.url, trackerURL(in.key)), State: domain.StateDone, CreatedAt: day, CompletedAt: &day,
 			GroupKey: in.group, Attributes: map[string]any{
 				records.AttrStartedAt: in.start.Format(time.RFC3339), records.AttrEndedAt: in.start.Add(in.length).Format(time.RFC3339),
 				records.AttrImpactPct: 100.0,

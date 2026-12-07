@@ -91,45 +91,77 @@ func listKeys(keys []string) string {
 }
 
 // Imported keys are named at most keysNamed at a time, each cut to
-// KeyRunes, so a list of them stays short however many there are.
+// KeyRunes and KeyBytes, so a list of them stays short however many there
+// are.
 const (
 	KeyRunes  = 128
+	KeyBytes  = 384
 	keysNamed = 5
 )
 
-// namedKeys is the first five keys, each cut to KeyRunes, and how many are
-// left out.
+// namedKeys is the first five keys, each cut to KeyRunes and KeyBytes, and
+// how many are left out.
 func namedKeys(keys []string) (named []string, more int) {
 	n := min(len(keys), keysNamed)
 	named = make([]string, 0, n)
 	for _, k := range keys[:n] {
-		named = append(named, Clip(k, KeyRunes))
+		named = append(named, Clip(k, KeyRunes, KeyBytes))
 	}
 	return named, len(keys) - n
 }
 
-// Clip is s cut to n runes, its last an ellipsis, when it is longer.
-func Clip(s string, n int) string {
-	runes := 0
-	for i := range s {
-		if runes == n-1 {
-			if utf8.RuneCountInString(s[i:]) > 1 {
-				return s[:i] + "…"
-			}
-			return s
+// JSONBytes is the length of s inside a JSON string as encoding/json writes
+// it, which escapes <, > and & for HTML: those, control characters other
+// than \b \f \n \r \t, U+2028 and U+2029 take 6 bytes, and each invalid
+// byte at most 3, as U+FFFD.
+func JSONBytes(s string) int {
+	n := 0
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		n += runeJSONBytes(r, size)
+		i += size
+	}
+	return n
+}
+
+func runeJSONBytes(r rune, size int) int {
+	switch {
+	case r == utf8.RuneError && size == 1:
+		return len("\ufffd")
+	case r == '"' || r == '\\' || r == '\b' || r == '\f' || r == '\n' || r == '\r' || r == '\t':
+		return 2
+	case r < 0x20 || r == '<' || r == '>' || r == '&' || r == '\u2028' || r == '\u2029':
+		return 6
+	}
+	return size
+}
+
+// Clip is s cut, when it is longer, to at most runes runes and bytes bytes
+// as JSON (JSONBytes), its last rune an ellipsis.
+func Clip(s string, runes, bytes int) string {
+	if utf8.RuneCountInString(s) <= runes && JSONBytes(s) <= bytes {
+		return s
+	}
+	const ellipsis = len("…")
+	n, b := 0, 0
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		w := runeJSONBytes(r, size)
+		if n+1 > runes-1 || b+w > bytes-ellipsis {
+			return s[:i] + "…"
 		}
-		runes++
+		n, b, i = n+1, b+w, i+size
 	}
 	return s
 }
 
-// ClipID cuts an identifier to n runes like Clip, but ends a cut one with
-// 8 hex digits of its hash, so two long IDs that share a prefix still
-// differ. n must be more than 9.
-func ClipID(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
+// ClipID cuts an identifier like Clip, but ends a cut one with 8 hex digits
+// of its hash, so two long IDs that share a prefix still differ. runes must
+// be more than 9.
+func ClipID(s string, runes, bytes int) string {
+	if utf8.RuneCountInString(s) <= runes && JSONBytes(s) <= bytes {
 		return s
 	}
 	sum := sha256.Sum256([]byte(s))
-	return strings.TrimSuffix(Clip(s, n-8), "…") + "…" + hex.EncodeToString(sum[:4])
+	return Clip(s, runes-8, bytes-8) + hex.EncodeToString(sum[:4])
 }

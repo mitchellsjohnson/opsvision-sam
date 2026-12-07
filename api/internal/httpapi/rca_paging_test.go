@@ -104,7 +104,7 @@ func TestAttributionImportedTextClipped(t *testing.T) {
 	for name, c := range map[string]struct {
 		s string
 		n int
-	}{"key": {in.Key, importedKeyRunes}, "title": {in.Title, importedTitleRunes}, "severity": {in.Severity, importedTagRunes}} {
+	}{"key": {in.Key, 128}, "title": {in.Title, 200}, "severity": {in.Severity, 64}} {
 		if utf8.RuneCountInString(c.s) != c.n || !strings.HasSuffix(c.s, "…") {
 			t.Errorf("%s is %d runes (%.20q…), want %d ending in an ellipsis", name, utf8.RuneCountInString(c.s), c.s, c.n)
 		}
@@ -113,7 +113,7 @@ func TestAttributionImportedTextClipped(t *testing.T) {
 	for _, note := range in.Notes {
 		overlaps = overlaps || strings.HasPrefix(note, "Overlaps NEXT-")
 		same = same || strings.HasPrefix(note, "Same window as SAME-")
-		if len(note) > 2*importedKeyRunes {
+		if len(note) > 2*128 {
 			t.Errorf("note is %d bytes: %.60q", len(note), note)
 		}
 	}
@@ -140,10 +140,12 @@ func TestAttributionImportedTextClipped(t *testing.T) {
 			continue
 		}
 		found = true
-		if utf8.RuneCountInString(c.ExternalId) != importedKeyRunes || utf8.RuneCountInString(c.Title) != importedTitleRunes ||
-			utf8.RuneCountInString(c.Priority) != importedTagRunes || c.Url != "" {
-			t.Errorf("record = %d-rune ID, %d-rune title, %d-rune priority, URL %q", utf8.RuneCountInString(c.ExternalId),
-				utf8.RuneCountInString(c.Title), utf8.RuneCountInString(c.Priority), c.Url)
+		// The priority is 1,000 "<": 6 bytes each as JSON, so its 192 bytes
+		// cut it first, to 31 of them and an ellipsis.
+		if utf8.RuneCountInString(c.ExternalId) != 128 || utf8.RuneCountInString(c.Title) != 200 ||
+			c.Priority != strings.Repeat("<", 31)+"…" || c.Url != "" {
+			t.Errorf("record = %d-rune ID, %d-rune title, priority %.40q, URL %q", utf8.RuneCountInString(c.ExternalId),
+				utf8.RuneCountInString(c.Title), c.Priority, c.Url)
 		}
 	}
 	if !found {
@@ -201,8 +203,8 @@ func TestBudgetAttributionRecords(t *testing.T) {
 
 // TestBudgetAttributionManyOverlaps: 300 incidents with 128-rune keys in one
 // 20-minute window, half from each of two sources, so each overlaps 299 and
-// shares its window with 150. Each row names at most noteKeys overlaps and
-// noteKeys same-window incidents, then counts the rest, so the first page and
+// shares its window with 150. Each row names at most 5 overlaps and 5
+// same-window incidents, then counts the rest, so the first page and
 // every incidentsCursor page stay under 32 KB.
 func TestBudgetAttributionManyOverlaps(t *testing.T) {
 	e := newDemoEnv(t)
@@ -243,8 +245,8 @@ func TestBudgetAttributionManyOverlaps(t *testing.T) {
 					same++
 				}
 			}
-			if overlaps != noteKeys+1 || same != noteKeys+1 {
-				t.Fatalf("%.12s… has %d overlap and %d same-window notes, want %d each: %q", in.Key, overlaps, same, noteKeys+1, in.Notes[len(in.Notes)-2:])
+			if overlaps != 6 || same != 6 {
+				t.Fatalf("%.12s… has %d overlap and %d same-window notes, want 6 each: %q", in.Key, overlaps, same, in.Notes[len(in.Notes)-2:])
 			}
 		}
 		if page.IncidentsCursor == nil {
@@ -259,7 +261,7 @@ func TestBudgetAttributionManyOverlaps(t *testing.T) {
 
 // TestAttributionLongIDsStayDistinct: external IDs past the key limit that
 // share their first runes still differ on the card, since the web keys rows
-// by source and external ID, and each is cut to importedKeyRunes.
+// by source and external ID, and each is cut to 128 runes.
 func TestAttributionLongIDsStayDistinct(t *testing.T) {
 	long := "LONG-" + strings.Repeat("x", 300)
 	e := newDemoEnv(t)
@@ -284,8 +286,76 @@ func TestAttributionLongIDsStayDistinct(t *testing.T) {
 		t.Fatalf("external IDs = %q, want two distinct incidents and two distinct records", ids)
 	}
 	for _, id := range ids {
-		if n := utf8.RuneCountInString(id); n != importedKeyRunes {
-			t.Errorf("external ID %.20q… is %d runes, want %d", id, n, importedKeyRunes)
+		if n := utf8.RuneCountInString(id); n != 128 {
+			t.Errorf("external ID %.20q… is %d runes, want 128", id, n)
+		}
+	}
+}
+
+// TestBudgetAttributionHostile: valid input built to be as large as JSON
+// allows. 300 incidents in one outage, half from a source named with "&",
+// with keys, titles and severities of "<", ">" and "&" (6 bytes each as
+// JSON) and 2,048-byte links of "&", under a stale company summary with 3
+// links at the title and URL limits, also of "<" and "&". Every page of the
+// service's and the company's cards, first and by cursor, stays under 32 KB.
+func TestBudgetAttributionHostile(t *testing.T) {
+	e := newDemoEnv(t)
+	setDowntime(t, e, "checkout-api", 1200)
+	hostileURL := func(prefix string) string {
+		u := "https://tracker.example/browse?" + prefix
+		return u + strings.Repeat("&", domain.MaxRCAURLBytes-len(u))
+	}
+	for _, source := range []string{"incident-tracker", "status&" + strings.Repeat("&", 200)} {
+		incs := make([]incidentFixture, 150)
+		for i := range incs {
+			k := fmt.Sprintf("%s%03d", source[:3], i)
+			incs[i] = incidentFixture{key: k + strings.Repeat("<>&", 300), service: "Checkout API", start: oct(7, 9, 0, 0), length: 20 * time.Minute,
+				severity: strings.Repeat("&", 300), url: hostileURL(k)}
+		}
+		addIncidentRecords(t, e, source, incs...)
+	}
+	links := make([]domain.RCALink, 3)
+	for i := range links {
+		links[i] = domain.RCALink{Title: strings.Repeat("<", domain.MaxRCATitleRunes), URL: hostileURL(fmt.Sprint(i))}
+	}
+	putSummary(t, e, "uptime", oct2026, strings.Repeat("<", domain.MaxRCATextRunes), links)
+	admin := e.tokens["admin"]
+	for _, subject := range []string{"checkout-api", "acme"} {
+		seen, largest := 0, 0
+		var cursor *string
+		for pages := 0; ; pages++ {
+			var extra []string
+			if cursor != nil {
+				extra = []string{"incidentsCursor", *cursor}
+			}
+			status, raw := e.call(t, admin, "GET", attributionPath("uptime", subject, "2026-M10", extra...), nil)
+			largest = max(largest, len(raw))
+			var page CellAttribution
+			if status != 200 || json.Unmarshal(raw, &page) != nil || pages > 300 {
+				t.Fatalf("%s page %d: status %d: %.300s", subject, pages, status, raw)
+			}
+			if pages == 0 {
+				t.Logf("%s first page: %d incidents, %d children, summary %t, %d bytes", subject, len(page.Incidents), len(page.Children), page.Summary != nil, len(raw))
+			}
+			if len(raw) >= 32*kb {
+				t.Errorf("%s page %d is %d bytes, want under 32 KB", subject, pages, len(raw))
+			}
+			if len(page.Incidents) == 0 {
+				t.Fatalf("%s page %d lists no incidents", subject, pages)
+			}
+			for _, in := range page.Incidents {
+				if strings.Contains(in.Key, "<>&") {
+					seen++
+				}
+			}
+			if page.IncidentsCursor == nil {
+				break
+			}
+			cursor = page.IncidentsCursor
+		}
+		t.Logf("%s: largest page %d bytes", subject, largest)
+		if seen != 300 {
+			t.Errorf("%s lists %d incidents, want 300", subject, seen)
 		}
 	}
 }

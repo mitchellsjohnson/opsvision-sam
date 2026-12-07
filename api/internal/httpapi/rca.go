@@ -10,6 +10,7 @@ import (
 	"opsvision/internal/domain"
 	"opsvision/internal/engine"
 	"opsvision/internal/period"
+	"opsvision/internal/rca"
 	"opsvision/internal/store"
 )
 
@@ -51,6 +52,22 @@ func apiRcaLinks(ls []domain.RCALink) []RcaLink {
 	return out
 }
 
+// excerptLinks is an excerpt's links: the first n whose URL is at most
+// importedURLBytes as JSON, so 3 links with <, > or & throughout cannot
+// fill a card. The whole summary lists them all.
+func excerptLinks(ls []domain.RCALink, n int) []domain.RCALink {
+	out := make([]domain.RCALink, 0, min(n, len(ls)))
+	for _, l := range ls {
+		if len(out) == n {
+			break
+		}
+		if rca.JSONBytes(l.URL) <= importedURLBytes {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
 // apiMetricSummary is a metric-month's summary slot: the summary r when one
 // is stored (stale when reasons are given), else missing or optional by the
 // requirement. links caps the links returned (all when negative).
@@ -73,8 +90,8 @@ func apiMetricSummary(f summaryFacts, r *domain.CellRCA, reasons []string, canEd
 	out.Text, out.AuthorName, out.Channel, out.UpdatedAt, out.Revision = &text, &author, &channel, &updated, &rev
 	out.LinksTotal = len(r.Links)
 	ls := r.Links
-	if links >= 0 && len(ls) > links {
-		ls = ls[:links]
+	if links >= 0 {
+		ls = excerptLinks(ls, links)
 	}
 	out.Links = apiRcaLinks(ls)
 	out.State = SummaryStateWritten
