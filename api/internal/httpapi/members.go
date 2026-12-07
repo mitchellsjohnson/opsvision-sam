@@ -40,6 +40,9 @@ func (s *Server) InviteMember(ctx context.Context, req InviteMemberRequestObject
 	if err != nil {
 		return nil, err
 	}
+	if err := inWebApp(p, "members can only be invited in the web app"); err != nil {
+		return nil, err
+	}
 	if req.Body == nil {
 		return nil, badRequest("request body is required")
 	}
@@ -118,6 +121,9 @@ func (s *Server) UpdateMember(ctx context.Context, req UpdateMemberRequestObject
 	if err != nil {
 		return nil, err
 	}
+	if err := inWebApp(p, "members can only be changed in the web app"); err != nil {
+		return nil, err
+	}
 	if req.Body == nil {
 		return nil, badRequest("request body is required")
 	}
@@ -126,7 +132,7 @@ func (s *Server) UpdateMember(ctx context.Context, req UpdateMemberRequestObject
 
 	var pr problems
 	if !store.ValidUserID(req.UserId) {
-		pr.add("userId", "must be non-empty and must not contain '#'")
+		pr.add("userId", "%s", store.UserIDRule)
 	}
 	if body.Role == nil && body.Scope == nil {
 		pr.add("", "role or scope is required")

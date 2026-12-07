@@ -137,6 +137,10 @@ These operations are not tools:
 - **Access tokens** (`listMyTokens`, `createMyToken`, `deleteMyToken`):
   manage tokens in the web app. A request made with a token cannot create a
   token anyway.
+- **Members, tenants and assistant settings** (`inviteMember`,
+  `updateMember`, `createOperatorTenant`, `putAssistantSettings`), and your
+  assistant key: these changes outlive the request that makes them, so only
+  the web app can make them. A request made with an access token gets 403.
 - **The MCP endpoint itself**.
 - **Raw file transfers**: any operation whose body or response is not JSON.
   Upload a records export with `import_records_csv` instead.

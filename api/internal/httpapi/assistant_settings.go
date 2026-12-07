@@ -67,6 +67,9 @@ func (s *Server) PutMyAssistantCredential(ctx context.Context, req PutMyAssistan
 	if err != nil {
 		return nil, err
 	}
+	if err := inWebApp(p, "your assistant key can only be changed in the web app"); err != nil {
+		return nil, err
+	}
 	if req.Body == nil {
 		return nil, badRequest("request body is required")
 	}
@@ -168,6 +171,9 @@ func (s *Server) DeleteMyAssistantCredential(ctx context.Context, _ DeleteMyAssi
 	if err != nil {
 		return nil, err
 	}
+	if err := inWebApp(p, "your assistant key can only be changed in the web app"); err != nil {
+		return nil, err
+	}
 	prev, err := s.store.GetCredential(ctx, p.Tenant.ID, p.UserID)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, notFound("no assistant key is saved")
@@ -211,6 +217,9 @@ func (s *Server) GetAssistantSettings(ctx context.Context, _ GetAssistantSetting
 func (s *Server) PutAssistantSettings(ctx context.Context, req PutAssistantSettingsRequestObject) (PutAssistantSettingsResponseObject, error) {
 	p, err := tenantAdmin(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := inWebApp(p, "assistant settings can only be changed in the web app"); err != nil {
 		return nil, err
 	}
 	if req.Body == nil {
