@@ -136,8 +136,13 @@ const (
 
 const maxRevisionKeys = 500
 
-// before is the lock set the caller checked; the locks are read again here
-// because a month locked after that check still took the write.
+// auditLockedWrites records an admin's writes into locked months as one
+// period.revise entry and records nothing for writes into open months. pts and
+// ovs are what was committed; requested points serve where the write is all or
+// nothing. It does not check the role: the caller must already have refused a
+// non-admin's writes into locked months. before is the lock set the caller
+// checked; the locks are read again here because a month locked after that
+// check still took the write.
 func (s *Server) auditLockedWrites(ctx context.Context, p auth.Principal, scorecardID, via, importID string, before periodlock.Set, pts []domain.DataPoint, ovs []domain.Override) error {
 	current, err := periodlock.Load(ctx, s.store, p.Tenant.ID, scorecardID)
 	if err != nil {
