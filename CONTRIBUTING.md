@@ -25,6 +25,13 @@ synthetic fixtures with fictional names (for example, "Contoso Widgets").
 `make denylist` scans tracked files for terms listed in `$OPSVISION_DENYLIST`
 or an untracked `.denylist` file. Run it before opening a pull request.
 
+The Name guard workflow runs the same check on every push. It reads the
+`OPSVISION_DENYLIST` repository secret, one term per line. In CI it prints only
+a generic failure, so run `make denylist` locally to see the matches. Until the
+secret exists, the scan job shows as skipped, not passed. Pull requests from
+forks never receive the secret, so run `make denylist` on a fork's branch
+before you merge it.
+
 ## Conduct
 
 By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
