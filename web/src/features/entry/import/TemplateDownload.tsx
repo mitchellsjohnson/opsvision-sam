@@ -6,7 +6,6 @@ import { XLSX_TYPE } from '../../admin/importModel'
 import { downloadBlob } from '../../scorecard/exports'
 import type { EditableMetric } from './entryImportModel'
 
-/** Picks one of the metrics the person can edit and saves its sheet for the fiscal year. */
 export function TemplateDownload({
   scorecardId,
   metrics,

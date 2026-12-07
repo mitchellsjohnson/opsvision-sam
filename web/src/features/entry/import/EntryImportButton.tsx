@@ -30,16 +30,12 @@ const MAX_BYTES = 20 * 1024 * 1024
 
 export interface EntryImportButtonProps {
   scorecardId: string
-  /** The month being entered, e.g. `2026-M07`. */
   period: string
   periodLabel: string
-  /** The metrics the person can edit this month. */
   metrics: readonly EditableMetric[]
-  /** Unsaved grid edits; apply waits for them, since the values it writes would make their save conflict. */
   unsavedCount: number
 }
 
-/** Opens the Excel import for the month. Hidden when the person can edit nothing. */
 export function EntryImportButton(props: EntryImportButtonProps) {
   const [open, setOpen] = useState(false)
   if (props.metrics.length === 0) return null
@@ -111,7 +107,6 @@ function ImportFlow({
   const apply = useApplyEntryImport(scorecardId)
   const rootRef = useRef<HTMLDivElement>(null)
   const focusRef = useRef<HTMLHeadingElement>(null)
-  // Each file or reset starts a new run; answers that arrive for an older run are dropped.
   const run = useRef(0)
 
   const labelOf = (p: string) => {
@@ -150,7 +145,6 @@ function ImportFlow({
     send({ type: 'file', fileName: file.name })
     try {
       const created = await create.mutateAsync(file.name)
-      // The URL is pre-signed: it is called as is, without the API token.
       await putWorkbook(new URL(created.uploadUrl, getConfig().apiUrl).toString(), file)
       send({ type: 'uploaded', importId: created.importId })
       send({ type: 'previewed', preview: await previewImport.mutateAsync({ id: created.importId, period }) })
@@ -195,7 +189,6 @@ function ImportFlow({
         {(state.step === 'uploading' || state.step === 'previewing' || state.step === 'applying') && (
           <LoaderCircle aria-hidden="true" className="size-4 shrink-0 motion-safe:animate-spin" />
         )}
-        {/* The preview and the result say this visibly in their own headings. */}
         <span className={state.step === 'preview' || state.step === 'applied' ? 'sr-only' : undefined}>{status}</span>
       </p>
 

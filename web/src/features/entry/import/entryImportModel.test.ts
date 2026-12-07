@@ -10,7 +10,6 @@ import {
   type ImportState,
 } from './entryImportModel'
 
-// All data is synthetic.
 function preview(overrides: Partial<EntryImportPreview> = {}): EntryImportPreview {
   return {
     importId: 'imp-1',

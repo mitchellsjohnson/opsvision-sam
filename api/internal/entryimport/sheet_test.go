@@ -83,7 +83,6 @@ func TestSheetRoundTripOffersThePrefilledValues(t *testing.T) {
 	}
 }
 
-// edited is the built sheet with the data rows replaced.
 func edited(t *testing.T, rows ...[]any) *xlsx.Workbook {
 	t.Helper()
 	sheets := BuildSheet(layout())

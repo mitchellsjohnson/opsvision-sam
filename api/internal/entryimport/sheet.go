@@ -18,12 +18,11 @@ import (
 // where its values are.
 const MetaSheet = "_opsvision_meta"
 
-// metaFormat is the version of the meta sheet's layout.
 const metaFormat = "1"
 
 const (
 	subjectIDColumn  = "B"
-	firstValueColumn = 3 // C
+	firstValueColumn = 3
 	firstDataRow     = 4
 )
 
@@ -155,7 +154,6 @@ func metaSheet(wb *xlsx.Workbook) *xlsx.Sheet {
 // another scorecard.
 var ErrOtherScorecard = errors.New("this sheet is for another scorecard")
 
-// metaColumn is one value column the meta sheet names.
 type metaColumn struct {
 	col     string
 	measure string
@@ -264,8 +262,6 @@ var (
 
 func validColumn(s string) bool { return colRe.MatchString(s) }
 
-// readCell reads one value cell. ok is false for a blank cell; msg is set
-// for a cell that cannot be read.
 func readCell(c xlsx.Cell) (r Reading, ok bool, msg string) {
 	if c.Number != nil {
 		return Number(*c.Number), true, ""
@@ -290,7 +286,6 @@ func cellText(sh *xlsx.Sheet, col string, row int) string {
 	return strings.TrimSpace(sh.Cells[col+strconv.Itoa(row)].Text)
 }
 
-// rowNumbers lists the rows of a sheet that have a cell, in order.
 func rowNumbers(sh *xlsx.Sheet) []int {
 	seen := map[int]bool{}
 	for ref := range sh.Cells {
@@ -310,7 +305,6 @@ func rowNumbers(sh *xlsx.Sheet) []int {
 	return out
 }
 
-// columnName converts a 1-based column number to letters (1 -> A, 27 -> AA).
 func columnName(n int) string {
 	var b []byte
 	for ; n > 0; n = (n - 1) / 26 {

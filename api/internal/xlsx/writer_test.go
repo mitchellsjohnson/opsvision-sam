@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-// build writes sheets with Write for the reader tests.
 func build(t *testing.T, sheets []OutSheet) []byte {
 	t.Helper()
 	var buf bytes.Buffer

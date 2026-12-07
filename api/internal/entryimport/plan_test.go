@@ -25,8 +25,6 @@ func stored(v float64, rev int) *domain.DataPoint {
 	return &domain.DataPoint{Value: &v, Revision: rev}
 }
 
-// board is October 2026 for a caller who may write "done" for prod-1, may
-// not write prod-2 (scope) or "points" (derived), and may not read prod-9.
 func board() Board {
 	return Board{
 		Month:   oct,

@@ -24,22 +24,14 @@ import (
 )
 
 const (
-	// maxEntryPreviewList is the most entries each list of an import preview
-	// holds; its counts are always exact.
 	maxEntryPreviewList = 200
-	// maxEntryImportYears bounds the fiscal years of stored data one preview
-	// loads to compare a file with.
 	maxEntryImportYears = 10
 )
 
-// entryPlanKey is the object key of an Enter data import's plan.
 func entryPlanKey(tenantID, importID string) string {
 	return "t/" + tenantID + "/imports/" + importID + ".entry-plan.json"
 }
 
-// entryImport reads an Enter data import the caller may use: one of its
-// tenant, started from Enter data, by the caller. Anything else is a 404, so
-// an ID never confirms another person's or another tenant's import.
 func (s *Server) entryImport(ctx context.Context, p auth.Principal, id string) (store.Import, error) {
 	im, err := s.getImport(ctx, p.Tenant.ID, id)
 	if err != nil {
@@ -51,8 +43,6 @@ func (s *Server) entryImport(ctx context.Context, p auth.Principal, id string) (
 	return im, nil
 }
 
-// entryWriter returns the caller and scorecard of an Enter data import
-// request when the caller's role may enter data.
 func (s *Server) entryWriter(ctx context.Context, scorecard string) (auth.Principal, domain.Scorecard, error) {
 	p, err := member(ctx)
 	if err != nil {
@@ -64,8 +54,6 @@ func (s *Server) entryWriter(ctx context.Context, scorecard string) (auth.Princi
 	}
 	return p, sc, dataWriter(p)
 }
-
-// ---- template ------------------------------------------------------------------
 
 // GetEntryTemplate serves the one-metric sheet of a fiscal year: a row per
 // subject the caller may edit the metric for in some month of the year, a
@@ -109,9 +97,6 @@ func (s *Server) GetEntryTemplate(ctx context.Context, req GetEntryTemplateReque
 	}, nil
 }
 
-// templateLayout builds the one-metric sheet from the Enter data months of
-// fiscal year fy. reported is false when no month of the year reports the
-// metric.
 func templateLayout(p auth.Principal, in *engine.Input, scorecardID, metric string, fy int) (entryimport.Layout, bool) {
 	l := entryimport.Layout{ScorecardID: scorecardID, MetricKey: metric, FiscalYear: fy, Values: map[entryimport.Key]entryimport.Reading{}}
 	type column struct {
@@ -167,8 +152,6 @@ func templateLayout(p auth.Principal, in *engine.Input, scorecardID, metric stri
 	return l, reported
 }
 
-// columnLabel names a period for a column heading: "Jan 2026",
-// "Q2 (Apr-Jun 2026)", "H1 (Jan-Jun 2026)" or "FY2026".
 func columnLabel(cal period.Calendar, p period.Period) string {
 	months := cal.Months(p)
 	if len(months) == 0 {
@@ -186,8 +169,6 @@ func columnLabel(cal period.Calendar, p period.Period) string {
 	}
 	return fmt.Sprintf("FY%d", p.FY)
 }
-
-// ---- create ---------------------------------------------------------------------
 
 // CreateEntryImport starts an Enter data import and returns a URL to upload
 // the workbook to.
@@ -216,8 +197,6 @@ func (s *Server) CreateEntryImport(ctx context.Context, req CreateEntryImportReq
 	}
 	return CreateEntryImport201JSONResponse{ImportId: id, UploadUrl: url}, nil
 }
-
-// ---- preview --------------------------------------------------------------------
 
 // PreviewEntryImport recognizes the uploaded workbook, classifies its values
 // against the month, keeps the plan, and returns its preview. Nothing is
@@ -285,10 +264,6 @@ func (s *Server) PreviewEntryImport(ctx context.Context, req PreviewEntryImportR
 	return PreviewEntryImport200JSONResponse(apiEntryPreview(plan, board)), nil
 }
 
-// readOffer recognizes an uploaded workbook and reads its values. A
-// workbook with the meta sheet is a one-metric sheet. Any other is read
-// with the legacy workbook template of this scorecard that maps the most of
-// its sheets, all of which it must have; ties go to the lower template ID.
 func (s *Server) readOffer(ctx context.Context, p auth.Principal, scorecardID string, wb *xlsx.Workbook) (entryimport.Offer, error) {
 	if entryimport.IsMetricSheet(wb) {
 		o, err := entryimport.ParseSheet(wb, scorecardID)
@@ -362,7 +337,6 @@ func (s *Server) readOffer(ctx context.Context, p auth.Principal, scorecardID st
 	return o, nil
 }
 
-// apiEntryPreview is the API view of a plan, with names from the board.
 func apiEntryPreview(plan entryimport.Plan, b entryimport.Board) EntryImportPreview {
 	pv := EntryImportPreview{
 		ImportId:    plan.ImportID,
@@ -420,8 +394,6 @@ func apiEntryPreview(plan entryimport.Plan, b entryimport.Board) EntryImportPrev
 	return pv
 }
 
-// apiReading is a reading as the API shows it; not available without a
-// reason shows the reason it is saved with.
 func apiReading(r entryimport.Reading) EntryImportValue {
 	if v, ok := r.Value(); ok {
 		return EntryImportValue{Value: &v}
@@ -439,8 +411,6 @@ func optional(s string) *string {
 	}
 	return &s
 }
-
-// ---- apply ----------------------------------------------------------------------
 
 // ApplyEntryImport writes the changes of the plan the latest preview made.
 func (s *Server) ApplyEntryImport(ctx context.Context, req ApplyEntryImportRequestObject) (ApplyEntryImportResponseObject, error) {
@@ -507,14 +477,6 @@ func loadEntryPlan(ctx context.Context, objs objects.Store, tenantID, importID s
 // applyEntryImport is the only code that writes data imported from Excel on
 // Enter data, so a check on the period an import writes, such as a period
 // lock, belongs here and nowhere else.
-//
-// It authorizes every change again against what Enter data shows the caller
-// now; when the caller's access or the methodology no longer allows one,
-// nothing is written. It then writes the plan's changes as one change set,
-// audited as import.apply on the caller's channel, each change expecting the
-// revision the preview saw, so a value changed since then fails the whole
-// write with *store.ConflictError. A plan with no changes writes nothing and
-// records no audit entry.
 func (s *Server) applyEntryImport(ctx context.Context, p auth.Principal, scorecardID string, plan entryimport.Plan) (changeset.ApplyResult, error) {
 	if err := dataWriter(p); err != nil {
 		return changeset.ApplyResult{}, err

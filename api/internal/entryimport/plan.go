@@ -175,7 +175,6 @@ func Classify(o Offer, b Board, planID string) Plan {
 	return pl
 }
 
-// cellProblem is rule 1 of Classify: why c cannot be used at all, or "".
 func (b Board) cellProblem(c Cell, first map[Key]string) string {
 	if _, ok := b.Subjects[c.Key.Subject]; !ok {
 		return fmt.Sprintf("%q is not an org unit or tracked item", c.Key.Subject)

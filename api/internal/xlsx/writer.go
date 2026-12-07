@@ -62,7 +62,6 @@ func Write(w io.Writer, sheets []OutSheet) error {
 	}
 	parts := newParts()
 
-	// Shared strings, de-duplicated in first-use order.
 	var sst []string
 	sstIdx := map[string]int{}
 	intern := func(s string) int {
@@ -74,7 +73,7 @@ func Write(w io.Writer, sheets []OutSheet) error {
 		return len(sst) - 1
 	}
 
-	persons := map[string]string{} // author -> person id
+	persons := map[string]string{}
 	var personOrder []string
 	personID := func(author string) string {
 		if id, ok := persons[author]; ok {
@@ -186,7 +185,6 @@ func Write(w io.Writer, sheets []OutSheet) error {
 	}
 	wb.WriteString(`</sheets></workbook>`)
 
-	// The persons part is referenced from the workbook rels.
 	next := len(sheets) + 1
 	if len(personOrder) > 0 {
 		px := &strings.Builder{}
@@ -217,7 +215,6 @@ func Write(w io.Writer, sheets []OutSheet) error {
 		`<Relationships xmlns="` + nsPkg + `">` +
 		`<Relationship Id="rId1" Type="` + nsRel + `/officeDocument" Target="xl/workbook.xml"/></Relationships>`
 
-	// Content types must be first in the archive.
 	out := newParts()
 	out.add("[Content_Types].xml", ct.String())
 	out.add("_rels/.rels", root)
@@ -331,7 +328,6 @@ func threadedXML(cs []outComment, personID func(string) string) string {
 	return b.String()
 }
 
-// tElem renders a <t> element, preserving surrounding whitespace.
 func tElem(s string) string {
 	return `<t xml:space="preserve">` + esc(s) + `</t>`
 }

@@ -21,14 +21,6 @@ import (
 	"opsvision/internal/xlsx/xlsxtest"
 )
 
-// ---- fixture -------------------------------------------------------------------
-
-// seedEntry gives tenant t1 the org acme > seg-a > prod-1, prod-2 and
-// seg-b > prod-3, and scorecard "ops" with one version in force from
-// 2025-M01: monthly on-time delivery (on_time / committed), quarterly
-// reviews, and a monthly quality metric whose defects measure is derived
-// from records. Its contributor may write seg-a only. Tenant t2 has a
-// scorecard "ops" too, so its admin reaches t1's import IDs by ID alone.
 func seedEntry(t *testing.T, e *testEnv) {
 	t.Helper()
 	ctx := context.Background()
@@ -86,8 +78,6 @@ func seedEntry(t *testing.T, e *testEnv) {
 	setScope(t, e, domain.RoleContributor, domain.Scope{OrgUnitIDs: []string{"seg-a"}})
 }
 
-// secondContributor adds another contributor to tenant t1 with the same
-// scope and returns its token.
 func secondContributor(t *testing.T, e *testEnv) string {
 	t.Helper()
 	m := domain.Membership{UserID: "u-t1-contributor-2", Email: "c2@example.test", Name: "Second contributor",
@@ -107,7 +97,6 @@ func (e *testEnv) save(t *testing.T, writes ...map[string]any) {
 	e.expect(t, 200, e.tokens["t1-admin"], "POST", "/scorecards/ops/data:batch", batchBody(writes...), nil)
 }
 
-// stored returns tenant t1's current point of scorecard ops.
 func (e *testEnv) stored(t *testing.T, measure, subject, per string) (domain.DataPoint, bool) {
 	t.Helper()
 	p, err := period.Parse(per)
@@ -140,8 +129,6 @@ func (e *testEnv) wantNotStored(t *testing.T, measure, subject, per string) {
 		t.Errorf("%s/%s/%s = %+v, want nothing stored", measure, subject, per, dp)
 	}
 }
-
-// ---- wire types ------------------------------------------------------------------
 
 type entryValueJSON struct {
 	Value    *float64 `json:"value"`
@@ -185,14 +172,11 @@ type entryPreviewJSON struct {
 	} `json:"problems"`
 }
 
-// counts is "changes/unchanged/skipped/otherMonths/problems".
 func (pv entryPreviewJSON) counts() string {
 	c := pv.Counts
 	return fmt.Sprintf("%d/%d/%d/%d/%d", c.Changes, c.Unchanged, c.Skipped, c.OtherMonths, c.Problems)
 }
 
-// entries renders preview entries as "measure/subject/period from->to"
-// (from is "-" when nothing is stored, a reason for a skip), sorted.
 func entries(list []entryChangeJSON) []string {
 	val := func(v *entryValueJSON) string {
 		switch {
@@ -226,10 +210,6 @@ func wantEntries(t *testing.T, what string, got []entryChangeJSON, want ...strin
 	}
 }
 
-// ---- flow helpers ------------------------------------------------------------------
-
-// upload starts an Enter data import on scorecard ops and stores data as
-// its file.
 func (e *testEnv) upload(t *testing.T, token string, data []byte) string {
 	t.Helper()
 	var up uploadJSON
@@ -261,7 +241,6 @@ func (e *testEnv) apply(t *testing.T, token string, pv entryPreviewJSON) int {
 	return out.Written
 }
 
-// template downloads the one-metric sheet and opens it.
 func (e *testEnv) template(t *testing.T, token, metric string, fy int) (*xlsx.Workbook, []byte, http.Header) {
 	t.Helper()
 	req, err := http.NewRequest("GET", fmt.Sprintf("%s/v1/scorecards/ops/entry/template?metric=%s&fiscalYear=%d", e.srv.URL, metric, fy), nil)
@@ -288,7 +267,6 @@ func (e *testEnv) template(t *testing.T, token, metric string, fy int) (*xlsx.Wo
 	return wb, raw, resp.Header
 }
 
-// importApplyAudits lists tenant t1's import.apply audit entries.
 func importApplyAudits(t *testing.T, e *testEnv) []domain.AuditEntry {
 	t.Helper()
 	all, err := e.store.ListAudit(context.Background(), "t1", time.Time{}, time.Now().Add(24*time.Hour))
@@ -313,8 +291,6 @@ func auditCount(t *testing.T, e *testEnv) int {
 	return len(all)
 }
 
-// ---- editing a downloaded workbook -------------------------------------------------
-
 func refOf(ref string) (col, row int) {
 	i := 0
 	for i < len(ref) && ref[i] >= 'A' && ref[i] <= 'Z' {
@@ -325,7 +301,6 @@ func refOf(ref string) (col, row int) {
 	return col, row
 }
 
-// columnLetters is the letters of a 1-based column.
 func columnLetters(n int) string {
 	s := ""
 	for ; n > 0; n = (n - 1) / 26 {
@@ -334,9 +309,6 @@ func columnLetters(n int) string {
 	return s
 }
 
-// findCell returns the reference of the data sheet cell of subject (by the
-// ID column) under the measure group and period label, as a person reads
-// the sheet.
 func findCell(t *testing.T, wb *xlsx.Workbook, measureName, label, subject string) string {
 	t.Helper()
 	sh := wb.Sheets[0]
@@ -358,8 +330,6 @@ func findCell(t *testing.T, wb *xlsx.Workbook, measureName, label, subject strin
 	return ""
 }
 
-// edit rewrites a workbook with cells of its first sheet replaced (nil
-// clears a cell), the way a person saves an edited download.
 func edit(t *testing.T, wb *xlsx.Workbook, cells map[string]any) []byte {
 	t.Helper()
 	var out []xlsx.OutSheet
@@ -396,8 +366,6 @@ func edit(t *testing.T, wb *xlsx.Workbook, cells map[string]any) []byte {
 	}
 	return buf.Bytes()
 }
-
-// ---- one-metric sheet ----------------------------------------------------------------
 
 func TestEntryImportMetricSheetRoundTrip(t *testing.T) {
 	e := newTestEnv(t)
@@ -512,10 +480,6 @@ func TestEntryTemplateLeavesOutWhatTheCallerCannotEdit(t *testing.T) {
 	e.expectError(t, 403, "forbidden", e.tokens["t1-contributor"], "GET", "/scorecards/ops/entry/template?metric=on_time_pct&fiscalYear=2026", nil)
 }
 
-// ---- legacy workbook ----------------------------------------------------------------
-
-// legacyEntryTemplate maps two fiscal-year sheets: October 2025, and
-// September and October 2026.
 const legacyEntryTemplate = `{
   "scorecardId": "ops",
   "sheets": [
@@ -624,10 +588,8 @@ func TestEntryImportUnrecognizedFiles(t *testing.T) {
 		return e.expectError(t, 400, "invalid", contributor, "POST", "/scorecards/ops/entry/imports/"+id+"/preview", map[string]string{"period": "2026-M10"})
 	}
 
-	// The workbook matches no legacy template of the scorecard.
 	preview(legacyEntryWorkbook(t))
 
-	// A one-metric sheet downloaded from another scorecard.
 	e.expect(t, 201, e.tokens["t1-admin"], "POST", "/scorecards", map[string]any{"id": "other", "name": "Other"}, nil)
 	wb, _, _ := e.template(t, contributor, "on_time_pct", 2026)
 	sheets := []xlsx.OutSheet{}
@@ -672,8 +634,6 @@ func TestEntryImportUnrecognizedFiles(t *testing.T) {
 	e.expectError(t, 400, "invalid", contributor, "POST", "/scorecards/ops/entry/imports/"+id+"/preview", map[string]string{"period": "2026-Q4"})
 }
 
-// ---- access ---------------------------------------------------------------------------
-
 func TestEntryImportAccess(t *testing.T) {
 	e := newTestEnv(t)
 	seedEntry(t, e)
@@ -713,8 +673,6 @@ func TestEntryImportAccess(t *testing.T) {
 		t.Errorf("the owner's apply wrote %d, want 1", n)
 	}
 }
-
-// ---- stale previews ---------------------------------------------------------------------
 
 func TestEntryImportStalePreview(t *testing.T) {
 	e := newTestEnv(t)

@@ -10,7 +10,6 @@ const ICON: Record<SectionKey, LucideIcon> = {
   unchanged: CircleCheck,
 }
 
-/** The preview's sections as wrapping lists, so a phone-width dialog never scrolls sideways. */
 export function ImportPreview({
   preview,
   periodLabel,

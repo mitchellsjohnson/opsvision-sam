@@ -13,7 +13,6 @@ export interface EditableMetric {
   name: string
 }
 
-/** Each step carries exactly what it can show, so "applying without a plan" cannot be built. */
 export type ImportState =
   | { step: 'choose' }
   | { step: 'uploading'; fileName: string }
@@ -23,9 +22,7 @@ export type ImportState =
       fileName: string
       importId: string
       preview: EntryImportPreview
-      /** The preview was made again because the first one went out of date. */
       refreshed?: true
-      /** Why the last apply failed; the preview is still the latest. */
       error?: string
     }
   | { step: 'applying'; fileName: string; importId: string; preview: EntryImportPreview }
@@ -38,16 +35,13 @@ export type ImportEvent =
   | { type: 'previewed'; preview: EntryImportPreview }
   | { type: 'apply' }
   | { type: 'applied'; applied: EntryImportApplied }
-  /** Apply answered preview_out_of_date: preview the same import again. */
   | { type: 'stale' }
-  /** Apply failed in a way the same preview can be retried. */
   | { type: 'applyFailed'; message: string }
   | { type: 'failed'; message: string }
   | { type: 'reset' }
 
 export const initialImportState: ImportState = { step: 'choose' }
 
-/** The transition table. An event a step does not take leaves the state as it is. */
 export function importReducer(s: ImportState, e: ImportEvent): ImportState {
   if (e.type === 'reset') return initialImportState
   switch (s.step) {
@@ -93,7 +87,6 @@ export function importReducer(s: ImportState, e: ImportEvent): ImportState {
   }
 }
 
-/** Apply is offered for a preview with changes, and allowed only with no unsaved grid edits. */
 export function canApply(s: ImportState, unsavedCount: number): boolean {
   return s.step === 'preview' && s.preview.counts.changes > 0 && unsavedCount === 0
 }
@@ -106,7 +99,6 @@ export function applyLabel(changes: number, periodLabel: string): string {
   return `Apply ${plural(changes, 'change', 'changes')} to ${periodLabel}`
 }
 
-/** `125`, `not applicable (no deliveries)`, or `empty` when nothing is saved. */
 export function valueText(v: EntryImportValue | undefined): string {
   if (v?.value !== undefined) return plainNumber(v.value)
   if (v?.naReason !== undefined) return `not applicable (${v.naReason})`
@@ -117,25 +109,18 @@ export type SectionKey = 'changes' | 'problems' | 'skipped' | 'otherMonths' | 'u
 
 export interface PreviewLine {
   id: string
-  /** `Closed items, Unit A`, or a problem's message. */
   title: string
-  /** `Oct 2026`, or `Q2 FY2026` for a coarser measure. */
   when?: string
-  /** `40 to 45`, or why the value was skipped. */
   detail?: string
-  /** Where the value is in the file, such as `Sheet1!C7`. */
   origin?: string
 }
 
 export interface PreviewSection {
   key: SectionKey
   heading: string
-  /** The count in words, such as `4 changes`; shown beside the icon. */
   summary: string
   lines: PreviewLine[]
-  /** Said when the section has no lines to list. */
   empty?: string
-  /** Said when the API listed fewer lines than the count. */
   truncated?: string
 }
 
@@ -158,11 +143,6 @@ function truncated(total: number, shown: number): string | undefined {
   return total > shown ? `Showing the first ${shown} of ${total}.` : undefined
 }
 
-/**
- * The preview's sections, in the order they are shown. Changes always appear
- * (saying "Nothing changed" when there are none); the others only when they
- * have something to say.
- */
 export function previewSections(
   p: EntryImportPreview,
   periodLabel: string,
@@ -218,7 +198,6 @@ export function previewSections(
   return sections.filter((s) => s.key === 'changes' || c[s.key] > 0)
 }
 
-/** What the live region says once a preview is ready. */
 export function previewAnnouncement(p: EntryImportPreview): string {
   const parts = [p.counts.changes === 0 ? 'nothing changed' : plural(p.counts.changes, 'change', 'changes')]
   if (p.counts.problems > 0) parts.push(plural(p.counts.problems, 'problem', 'problems'))

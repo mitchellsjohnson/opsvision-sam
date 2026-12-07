@@ -23,7 +23,6 @@ var secretOps = []string{
 // delete and SAM's drafts.
 var summaryOps = []string{"deleteMetricSummary", "draftMetricSummary", "getMetricSummaryDraft"}
 
-// fileOps return a file rather than JSON, which the catalog leaves out.
 var fileOps = []string{"getEntryTemplate"}
 
 func apiSpec(t *testing.T) *openapi3.T {

@@ -98,7 +98,6 @@ func sameNumber(a, b float64) bool {
 	return a == b || strconv.FormatFloat(a, 'e', sameDigits-1, 64) == strconv.FormatFloat(b, 'e', sameDigits-1, 64)
 }
 
-// point sets the value fields of dp to the reading.
 func (r Reading) point(dp *domain.DataPoint) {
 	switch r.kind {
 	case kindNumber:

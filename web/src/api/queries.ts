@@ -216,16 +216,11 @@ export function useSaveData(sc: string) {
   })
 }
 
-/** `report.xlsx` from `attachment; filename="report.xlsx"`; undefined when absent. */
 export function attachmentName(contentDisposition: string | null): string | undefined {
   const m = /filename="([^"]+)"/.exec(contentDisposition ?? '')
   return m?.[1]
 }
 
-/**
- * Fetches the one-metric Excel sheet for Enter data. It goes through the API
- * client so the request carries the bearer token; the caller saves the blob.
- */
 export function useDownloadEntryTemplate(sc: string) {
   const api = useApi()
   return useMutation({
@@ -241,7 +236,6 @@ export function useDownloadEntryTemplate(sc: string) {
   })
 }
 
-/** Starts an Enter data import; the file goes to the returned upload URL. */
 export function useCreateEntryImport(sc: string) {
   const api = useApi()
   return useMutation({
@@ -250,7 +244,6 @@ export function useCreateEntryImport(sc: string) {
   })
 }
 
-/** Compares an uploaded workbook with what is saved for one month; nothing is written. */
 export function usePreviewEntryImport(sc: string) {
   const api = useApi()
   return useMutation({
@@ -261,7 +254,6 @@ export function usePreviewEntryImport(sc: string) {
   })
 }
 
-/** Writes the changes of the latest preview; refreshes the entry grid and the scorecard view. */
 export function useApplyEntryImport(sc: string) {
   const api = useApi()
   const queryClient = useQueryClient()

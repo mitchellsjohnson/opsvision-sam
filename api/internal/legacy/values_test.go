@@ -97,7 +97,6 @@ func TestParseValuesKeepsCellProblemsToTheirCells(t *testing.T) {
 	if !found {
 		t.Errorf("findings = %+v, want a warning at Scorecard!H6", vals.Findings)
 	}
-	// 12 mapped cells of two measures each, less the unreadable one.
 	if len(vals.Cells) != 22 {
 		t.Errorf("%d values, want 22: the readable cells around a problem are still read", len(vals.Cells))
 	}

@@ -11,10 +11,6 @@ import (
 	"opsvision/internal/period"
 )
 
-// writeDenial is the data-entry write rule for one row: the caller's scope
-// must cover the subject for a metric using the measure as of month, and
-// only admins may type over a measure derived from records. The grid's
-// canEdit, a batch save and an import all decide with it.
 func writeDenial(acc *access, vi *versionIndex, admin bool, subjectID, measure string, month period.Period) entryimport.Denial {
 	switch {
 	case !acc.canWrite(subjectID, vi.uses[measure], month):
@@ -25,7 +21,6 @@ func writeDenial(acc *access, vi *versionIndex, admin bool, subjectID, measure s
 	return entryimport.Allowed
 }
 
-// entrySlot is one row Enter data shows a caller in a month.
 type entrySlot struct {
 	key        rowKey
 	metricIdx  int
@@ -37,26 +32,14 @@ type entrySlot struct {
 	stored     *domain.DataPoint
 }
 
-// entryMonth is what Enter data shows one caller in one month. The grid,
-// the template download, and the import preview and apply all build it
-// with loadEntryMonth, so which rows exist and which the caller may edit
-// has one definition.
 type entryMonth struct {
 	in    *engine.Input
 	acc   *access
 	month period.Period
-	// vi is the version in force in month, nil when there is none; then
-	// there are no slots.
-	vi *versionIndex
-	// slots are the rows the caller may read, in grid order.
+	vi    *versionIndex
 	slots []entrySlot
 }
 
-// loadEntryMonth lists the data-entry rows of one month: every measure of
-// the metrics reported then, at each subject the metric is reported at.
-// Quarterly, biannual, and annual metrics are reported in the last month of
-// their period and carry that period. The stored data of month's fiscal
-// year and of years is loaded.
 func (s *Server) loadEntryMonth(ctx context.Context, p auth.Principal, scorecardID string, month period.Period, years []int) (*entryMonth, error) {
 	load := []int{month.FY}
 	for _, y := range years {
@@ -72,7 +55,6 @@ func (s *Server) loadEntryMonth(ctx context.Context, p auth.Principal, scorecard
 	return entryMonthOf(p, in, month), nil
 }
 
-// entryMonthOf is loadEntryMonth over an input already loaded.
 func entryMonthOf(p auth.Principal, in *engine.Input, month period.Period) *entryMonth {
 	em := &entryMonth{in: in, acc: newAccess(p, in), month: month}
 	vi, ok := newVersionLookup(in).at(month)
@@ -153,7 +135,6 @@ func (k rowKey) entryKey() entryimport.Key {
 	return entryimport.Key{Measure: k.measure, Subject: k.subject, Period: k.p}
 }
 
-// board is what an import into the month is classified against.
 func (em *entryMonth) board() entryimport.Board {
 	cal := em.in.Cal
 	b := entryimport.Board{

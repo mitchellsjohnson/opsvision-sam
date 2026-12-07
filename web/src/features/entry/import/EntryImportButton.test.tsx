@@ -15,7 +15,6 @@ type EntryImportPreview = components['schemas']['EntryImportPreview']
 
 const PERIOD = '2026-M10'
 
-// All data is synthetic.
 function row(measureKey: string, subjectId: string, extra: Partial<EntryRow> = {}): EntryRow {
   const names: Record<string, string> = { closed: 'Closed items', total: 'Total items', defects: 'Defects' }
   return {
@@ -85,9 +84,7 @@ interface Harness {
   uploads: { url: string; contentType: string | null; authorization: string | null; bytes: number }[]
   previews: { id: string; period: string }[]
   applies: { id: string; planId: string }[]
-  /** Answers for the next previews, in order; the last one repeats. */
   previewAnswers: EntryImportPreview[]
-  /** When set, the next apply answers with it (once). */
   failNextApply?: () => Response
 }
 
