@@ -49,6 +49,8 @@ type OwnerRef = components['schemas']['OwnerRef']
 
 const COLUMNS = 7
 
+const wideOnly = 'hidden sm:table-cell'
+
 function ownerLabel(o: OwnerRef): string {
   return o.state === 'former' ? 'Former member' : o.name
 }
@@ -733,8 +735,8 @@ function GridBody({
             <tr className="border-b border-ink/30">
               <th scope="col" className="px-3 py-2 text-left font-semibold">Subject</th>
               <th scope="col" className="px-3 py-2 text-left font-semibold">Measure</th>
-              <th scope="col" className="px-3 py-2 text-left font-semibold">Owner</th>
-              <th scope="col" className="px-3 py-2 text-left font-semibold">Due date</th>
+              <th scope="col" className={clsx('px-3 py-2 text-left font-semibold', wideOnly)}>Owner</th>
+              <th scope="col" className={clsx('px-3 py-2 text-left font-semibold', wideOnly)}>Due date</th>
               <th scope="col" className="px-3 py-2 text-left font-semibold">Value</th>
               <th scope="col" className="px-3 py-2 text-left font-semibold">Not-applicable reason</th>
               <th scope="col" className="px-3 py-2 text-left font-semibold">Preview</th>
@@ -812,6 +814,8 @@ function GridBody({
     const conflict = conflicts[item.key]
     const notes = noteFor(item)
     const hasNote = notes.length > 0 || conflict !== undefined
+    const owner = <OwnerCell owners={row.owners} mine={isMine(row)} />
+    const due = row.dueDate ? shortDate(row.dueDate, thisYear) : <span className="text-ink/80">No due date</span>
     const cell = showPreview
       ? previewState.cells[previewKey(item.metricKey, row.subjectId, row.period)]
       : undefined
@@ -871,13 +875,21 @@ function GridBody({
               </span>
             )}
           </th>
-          <td className="px-3 py-2">{row.measureName}</td>
           <td className="px-3 py-2">
-            <OwnerCell owners={row.owners} mine={isMine(row)} />
+            {row.measureName}
+            <dl className="mt-1 space-y-0.5 text-xs sm:hidden">
+              <div className="flex flex-wrap gap-1">
+                <dt className="text-ink/80">Owner:</dt>
+                <dd>{owner}</dd>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                <dt className="text-ink/80">Due:</dt>
+                <dd>{due}</dd>
+              </div>
+            </dl>
           </td>
-          <td className="whitespace-nowrap px-3 py-2">
-            {row.dueDate ? shortDate(row.dueDate, thisYear) : <span className="text-ink/80">No due date</span>}
-          </td>
+          <td className={clsx('px-3 py-2', wideOnly)}>{owner}</td>
+          <td className={clsx('whitespace-nowrap px-3 py-2', wideOnly)}>{due}</td>
           <td className="px-3 py-2">
             {derived && readOnly ? (
               <span className="tabular-nums">{savedText(item.saved)}</span>

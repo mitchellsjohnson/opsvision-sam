@@ -968,6 +968,21 @@ describe('owners and due dates', () => {
     expect((await axe(container)).violations).toEqual([])
   })
 
+  it('also lists the owner and due date under the measure, for narrow screens without those columns', async () => {
+    setup(ownedRows())
+    await ready()
+    const measure = cellsOf(/Unit A/, 'Closed items')[0] as HTMLElement
+    await within(measure).findByText('You')
+    expect(within(measure).getAllByRole('term').map((t) => t.textContent)).toEqual(['Owner:', 'Due:'])
+    expect(within(measure).getAllByRole('definition').map((d) => d.textContent)).toEqual(['Test adminYou', expect.stringMatching(/^Nov 11/)])
+    expect(within(cellsOf(/Unit B/, 'Closed items')[0] as HTMLElement).getAllByRole('definition').map((d) => d.textContent)).toEqual([
+      'Unassigned',
+      'No due date',
+    ])
+    const groupHeader = screen.getAllByRole('rowheader').find((h) => h.getAttribute('scope') === 'rowgroup') as HTMLTableCellElement
+    expect(groupHeader.colSpan).toBe(screen.getAllByRole('columnheader').length)
+  })
+
   it('My metrics hides the rows I do not own and shows them again', async () => {
     const { user, container } = setup(ownedRows())
     await ready()
