@@ -49,6 +49,10 @@ type Cell = components['schemas']['Cell']
 /** How long edits must rest before the preview is recomputed. */
 export const PREVIEW_DEBOUNCE_MS = 400
 
+const READ_ONLY_DISCARDED = 'Some rows can no longer be edited, so your unsaved changes to them were discarded.'
+
+type Banner = { retry: boolean; focus?: boolean } & ({ message: string } | { rowsReadOnly: true })
+
 export interface EntryGridProps {
   scorecardId: string
   scorecardName: string
@@ -178,7 +182,7 @@ function GridBody({
   const [bases, setBases] = useState<Record<string, Base>>({})
   const [conflicts, setConflicts] = useState<Record<string, Conflict>>({})
   const [serverMessages, setServerMessages] = useState<Record<string, string>>({})
-  const [banner, setBanner] = useState<{ message: string; retry: boolean; focus?: boolean } | null>(null)
+  const [banner, setBanner] = useState<Banner | null>(null)
   const bannerRef = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState('')
   /** The input being typed in; its problems are not shown until the person moves on. */
@@ -219,10 +223,12 @@ function GridBody({
     [rows, bases, drafts],
   )
 
-  // A row that comes back read-only (its month was locked mid-edit) cannot take the
-  // edit, so the edit is dropped rather than left as an unsaved change no Save can send.
-  // A refused save shows the same banner, so whichever lands second changes no text and
-  // is not announced twice.
+  // A row that comes back read-only cannot take the edit, so the edit is dropped rather
+  // than left as an unsaved change no Save can send. A row turns read-only for a lock, a
+  // narrowed write scope or a derived measure, so the lock is named only once the lock
+  // query reports it; the refetched rows can land before the lock does. A refused save
+  // shows the same lock text, so whichever lands second changes no text and is not
+  // announced twice.
   const lockedDiscarded = `${periodLabel} was locked while you were editing. Nothing was saved and your edits were discarded.`
   const [prevRows, setPrevRows] = useState(rows)
   if (prevRows !== rows) {
@@ -230,9 +236,14 @@ function GridBody({
     const readOnly = new Set(rows.filter((r) => !r.canEdit).map(rowKey))
     if (Object.keys(drafts).some((k) => readOnly.has(k))) {
       setDrafts(Object.fromEntries(Object.entries(drafts).filter(([k]) => !readOnly.has(k))))
-      setBanner((prev) => (prev?.message === lockedDiscarded ? prev : { message: lockedDiscarded, retry: false }))
+      const discardedEdits = items.some((i) => readOnly.has(i.key) && (i.analysis.dirty || i.analysis.issue))
+      if (discardedEdits) {
+        setBanner((prev) => (prev && 'message' in prev && prev.message === lockedDiscarded ? prev : { rowsReadOnly: true, retry: false }))
+      }
     }
   }
+  const bannerMessage =
+    banner && ('message' in banner ? banner.message : lock ? lockedDiscarded : READ_ONLY_DISCARDED)
 
   const dirtyItems = items.filter((i) => i.analysis.dirty)
   const writes = dirtyItems.map((i) => toWrite(i.row, i.draft, i.analysis) as DataWrite)
@@ -661,7 +672,7 @@ function GridBody({
         )}
         {banner && (
           <div ref={bannerRef} tabIndex={-1} role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-status-r bg-status-r-bg px-3 py-2 text-sm text-ink">
-            <p>{banner.message}</p>
+            <p>{bannerMessage}</p>
             {banner.retry && (
               <button
                 type="button"

@@ -897,6 +897,46 @@ describe('a month locked while editing', () => {
   })
 })
 
+describe('rows that turn read-only on an open month', () => {
+  const refetchReadOnly = async (h: ReturnType<typeof setup>['h']) => {
+    for (const r of h.rows) r.canEdit = false
+    const entryFetches = h.counts.entry
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    await waitFor(() => expect(h.counts.entry).toBeGreaterThan(entryFetches))
+    await waitFor(() => expect(value('Closed items', 'Unit A').getAttribute('aria-readonly')).toBe('true'))
+  }
+
+  it('says the edits were discarded without blaming a lock', async () => {
+    state.role = 'contributor'
+    const { h, user } = setup()
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    await refetchReadOnly(h)
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Some rows can no longer be edited, so your unsaved changes to them were discarded.',
+    )
+    expect(value('Closed items', 'Unit A').value).toBe('40')
+    expect(saveButton().textContent).toBe('Save changes (0)')
+  })
+
+  it('says nothing when the edit was typed back to the stored value', async () => {
+    state.role = 'contributor'
+    const { h, user } = setup()
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await typeInto(user, value('Closed items', 'Unit A'), '40')
+    await user.tab()
+    await refetchReadOnly(h)
+
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
 describe('a grid with no editable rows', () => {
   const readOnlyRows = () => baseRows().map((r) => ({ ...r, canEdit: false }))
   const viewOnly = 'You can view these values but not change them.'
