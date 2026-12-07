@@ -55,6 +55,12 @@ func (a *authenticator) authenticateToken(ctx context.Context, secret string) (P
 		slog.Error("auth: access token lookup failed", "err", err)
 		return Principal{}, errInternal
 	}
+	// A token issued before the sub check to an owner whose id contains '#'
+	// would reach another member's keys, as that sub would have.
+	if !store.ValidUserID(tok.UserID) {
+		slog.Warn("auth: access token refused: its owner is not a usable user ID", "token", tok.ID)
+		return Principal{}, errUnauthorized
+	}
 	now := a.now()
 	if !now.Before(tok.ExpiresAt) {
 		slog.Debug("auth: access token expired", "token", tok.ID)

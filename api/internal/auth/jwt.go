@@ -273,6 +273,17 @@ var errInvalidToken = errors.New("invalid token")
 // errUnusableSubject marks a token whose sub fails store.ValidUserID.
 var errUnusableSubject = fmt.Errorf("%w: sub is not a usable user ID", errInvalidToken)
 
+// maxLoggedSubject bounds how much of a refused sub reaches the log; a signed
+// token can carry a sub of any length.
+const maxLoggedSubject = 256
+
+func clipSubject(s string) string {
+	if len(s) <= maxLoggedSubject {
+		return s
+	}
+	return fmt.Sprintf("%s...(%d bytes)", s[:maxLoggedSubject], len(s))
+}
+
 // verify validates tokenString and returns its identity. Beyond the
 // validator's checks (signature, algorithm, issuer, audience, exp/nbf with
 // leeway) it requires an expiry and a subject, which the validator treats as
@@ -308,7 +319,7 @@ func verify(ctx context.Context, v tokenValidator, tokenString string) (verified
 		return verified{}, fmt.Errorf("%w: reserved sub prefix", errInvalidToken)
 	}
 	if !store.ValidUserID(vc.RegisteredClaims.Subject) {
-		return verified{}, fmt.Errorf("%w: %q", errUnusableSubject, vc.RegisteredClaims.Subject)
+		return verified{}, fmt.Errorf("%w: %q", errUnusableSubject, clipSubject(vc.RegisteredClaims.Subject))
 	}
 	return verified{
 		subject: vc.RegisteredClaims.Subject,

@@ -36,9 +36,11 @@ const PendingUserPrefix = "pending:"
 
 // ValidUserID reports whether s can be a user ID: non-empty and free of '#',
 // which the table store uses to separate the parts of a key. A user ID with a
-// '#' would put that user's keys inside another user's key range, so every
-// path that admits a user ID (a token's sub, an admin's request) checks this.
+// '#' would put that user's keys inside another user's key range.
 func ValidUserID(s string) bool { return s != "" && !strings.Contains(s, "#") }
+
+// UserIDRule describes ValidUserID to a caller whose user ID fails it.
+const UserIDRule = "must be non-empty and must not contain '#'"
 
 // ExpectedRevision values for DataWrite.
 const (

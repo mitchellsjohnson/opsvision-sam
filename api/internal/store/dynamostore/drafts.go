@@ -68,6 +68,10 @@ func (s *Store) GetDraft(ctx context.Context, tenantID, userID, id string) (doma
 	if err != nil {
 		return domain.AssistantDraft{}, err
 	}
+	// See the note on legacy rows above GetThread.
+	if it.UserID != userID {
+		return domain.AssistantDraft{}, store.ErrNotFound
+	}
 	return it.domain()
 }
 
@@ -79,6 +83,9 @@ func (s *Store) ListDrafts(ctx context.Context, tenantID, userID string) ([]doma
 	}
 	out := make([]domain.AssistantDraft, 0, len(items))
 	for _, it := range items {
+		if it.UserID != userID {
+			continue
+		}
 		d, err := it.domain()
 		if err != nil {
 			return nil, err
@@ -91,6 +98,9 @@ func (s *Store) ListDrafts(ctx context.Context, tenantID, userID string) ([]doma
 
 // DeleteDraft implements store.AssistantDraftStore.
 func (s *Store) DeleteDraft(ctx context.Context, tenantID, userID, id string) error {
+	if _, err := s.GetDraft(ctx, tenantID, userID, id); err != nil {
+		return err
+	}
 	_, err := s.client.DeleteItem(ctx, &dynamodb.DeleteItemInput{
 		TableName:           &s.table,
 		Key:                 s.keyOf(tenantPK(tenantID), assistantDraftSK(userID, id)),

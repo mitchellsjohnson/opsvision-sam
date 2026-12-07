@@ -121,11 +121,19 @@ func (s *Store) PutThread(ctx context.Context, tenantID string, t domain.Assista
 	return nil
 }
 
+// Rows written before user IDs were checked for '#' can sit inside another
+// user's key range (ATHREAD#u#x#t is in the range of user "u"), so every read
+// of a per-user range keeps only the rows whose stored UserID (and, for
+// messages, ThreadID) is the one asked for.
+
 // GetThread implements store.AssistantThreadStore.
 func (s *Store) GetThread(ctx context.Context, tenantID, userID, id string) (domain.AssistantThread, error) {
 	h, err := get[assistantThreadItem](ctx, s, tenantPK(tenantID), assistantThreadSK(userID, id))
 	if err != nil {
 		return domain.AssistantThread{}, err
+	}
+	if h.UserID != userID || h.ThreadID != id {
+		return domain.AssistantThread{}, store.ErrNotFound
 	}
 	t, err := h.domain()
 	if err != nil {
@@ -137,6 +145,9 @@ func (s *Store) GetThread(ctx context.Context, tenantID, userID, id string) (dom
 	}
 	t.Messages = make([]domain.AssistantMessage, 0, len(items))
 	for _, it := range items {
+		if it.UserID != userID || it.ThreadID != id {
+			continue
+		}
 		var m domain.AssistantMessage
 		if err := json.Unmarshal([]byte(it.Body), &m); err != nil {
 			return domain.AssistantThread{}, fmt.Errorf("dynamostore: decode thread message: %w", err)
@@ -155,6 +166,9 @@ func (s *Store) ListThreads(ctx context.Context, tenantID, userID string) ([]dom
 	}
 	out := make([]domain.AssistantThread, 0, len(items))
 	for _, it := range items {
+		if it.UserID != userID {
+			continue
+		}
 		t, err := it.domain()
 		if err != nil {
 			return nil, err
@@ -169,6 +183,13 @@ func (s *Store) ListThreads(ctx context.Context, tenantID, userID string) ([]dom
 // condition that it exists) and the messages go in one transaction; a thread
 // with more messages than one transaction holds loses the rest afterwards.
 func (s *Store) DeleteThread(ctx context.Context, tenantID, userID, id string) error {
+	h, err := get[assistantThreadItem](ctx, s, tenantPK(tenantID), assistantThreadSK(userID, id))
+	if err != nil {
+		return err
+	}
+	if h.UserID != userID || h.ThreadID != id {
+		return store.ErrNotFound
+	}
 	msgs, err := s.queryPK(ctx, tenantPK(tenantID), assistantMessagePrefix(userID, id), true)
 	if err != nil {
 		return err
@@ -178,6 +199,9 @@ func (s *Store) DeleteThread(ctx context.Context, tenantID, userID, id string) e
 	header.Delete.ConditionExpression = ptrTo("attribute_exists(PK)")
 	var rest []types.TransactWriteItem
 	for _, m := range msgs {
+		if strAttr(m, "UserID") != userID || strAttr(m, "ThreadID") != id {
+			continue
+		}
 		rest = append(rest, s.deleteTx(pk, strAttr(m, "SK")))
 	}
 	n := min(len(rest), maxTxItems-1)
