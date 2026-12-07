@@ -100,11 +100,12 @@ type Plan struct {
 	TemplateID   string        `json:"templateId,omitempty"`
 	TemplateName string        `json:"templateName,omitempty"`
 
-	Changes     []Change     `json:"changes"`
-	Unchanged   int          `json:"unchanged"`
-	Skipped     []Skip       `json:"skipped"`
-	OtherMonths []OtherMonth `json:"otherMonths"`
-	Problems    ProblemList  `json:"problems"`
+	// Changes are all kept, since the apply writes them.
+	Changes     []Change         `json:"changes"`
+	Unchanged   int              `json:"unchanged"`
+	Skipped     List[Skip]       `json:"skipped"`
+	OtherMonths List[OtherMonth] `json:"otherMonths"`
+	Problems    List[Problem]    `json:"problems"`
 }
 
 // Classify sorts every offered cell into exactly one of the plan's buckets.
@@ -120,8 +121,9 @@ type Plan struct {
 //  5. Unchanged: the slot already holds the value.
 //  6. Change.
 //
-// Each list keeps the offer's order. The offer's own problems come first,
-// and Problems keeps only the first MaxKeptProblems while counting them all.
+// Each list keeps the offer's order. The offer's own problems come first.
+// Skipped, OtherMonths and Problems keep only their first MaxKept entries
+// while counting them all.
 func Classify(o Offer, b Board, planID string) Plan {
 	pl := Plan{
 		ID:           planID,
@@ -130,9 +132,7 @@ func Classify(o Offer, b Board, planID string) Plan {
 		TemplateID:   o.TemplateID,
 		TemplateName: o.TemplateName,
 		Changes:      []Change{},
-		Skipped:      []Skip{},
-		OtherMonths:  []OtherMonth{},
-		Problems:     ProblemList{Kept: slices.Clone(o.Problems.Kept), Total: o.Problems.Total},
+		Problems:     List[Problem]{Kept: slices.Clone(o.Problems.Kept), Total: o.Problems.Total},
 	}
 	first := map[Key]string{}
 	for _, c := range o.Cells {
@@ -148,7 +148,7 @@ func Classify(o Offer, b Board, planID string) Plan {
 				d = DeniedScope
 			}
 			if d != Allowed {
-				pl.Skipped = append(pl.Skipped, Skip{Key: c.Key, Origin: c.Origin, To: c.Reading, Reason: d})
+				pl.Skipped.Add(Skip{Key: c.Key, Origin: c.Origin, To: c.Reading, Reason: d})
 				continue
 			}
 			cur, ok := b.Stored[c.Key]
@@ -160,7 +160,7 @@ func Classify(o Offer, b Board, planID string) Plan {
 				r := ReadingOf(cur)
 				om.From = &r
 			}
-			pl.OtherMonths = append(pl.OtherMonths, om)
+			pl.OtherMonths.Add(om)
 			continue
 		}
 
@@ -169,7 +169,7 @@ func Classify(o Offer, b Board, planID string) Plan {
 		case !ok:
 			pl.Problems.Add(Problem{Origin: c.Origin, Message: fmt.Sprintf("%s is not on Enter data for %s", b.describe(c.Key), b.Month)})
 		case slot.Denial != Allowed:
-			pl.Skipped = append(pl.Skipped, Skip{Key: c.Key, Origin: c.Origin, To: c.Reading, Reason: slot.Denial})
+			pl.Skipped.Add(Skip{Key: c.Key, Origin: c.Origin, To: c.Reading, Reason: slot.Denial})
 		case slot.Current != nil && c.Reading.Same(*slot.Current):
 			pl.Unchanged++
 		default:

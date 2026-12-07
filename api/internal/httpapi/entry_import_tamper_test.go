@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"testing"
 
 	"opsvision/internal/entryimport"
@@ -17,9 +18,9 @@ func TestEntryImportApplyRefusesATamperedPlan(t *testing.T) {
 		key [3]string
 	}{
 		{"an other month moved into the changes", func(p *entryimport.Plan, other string) {
-			om := p.OtherMonths[0]
+			om := p.OtherMonths.Kept[0]
 			p.Changes = append(p.Changes, entryimport.Change{Key: om.Key, To: om.To})
-			p.OtherMonths = nil
+			p.OtherMonths = entryimport.List[entryimport.OtherMonth]{}
 		}, [3]string{"on_time", "prod-1", "2026-M09"}},
 		{"a change for a subject outside the scope", func(p *entryimport.Plan, other string) {
 			p.Changes[0].Key.Subject = "prod-3"
@@ -66,6 +67,56 @@ func TestEntryImportApplyRefusesATamperedPlan(t *testing.T) {
 			}
 			e.expectError(t, 409, "preview_out_of_date", contributor, "POST", "/scorecards/ops/entry/imports/"+pv.ImportID+"/apply", map[string]string{"planId": pv.PlanID})
 			e.wantNotStored(t, tc.key[0], tc.key[1], tc.key[2])
+		})
+	}
+}
+
+func TestEntryImportApplyAsksForANewPreviewOfAPlanItCannotRead(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		spoil func(t *testing.T, raw []byte) []byte
+	}{
+		{"a plan stored before skips were capped", func(t *testing.T, raw []byte) []byte {
+			var m map[string]any
+			if err := json.Unmarshal(raw, &m); err != nil {
+				t.Fatal(err)
+			}
+			m["skipped"], m["otherMonths"] = []any{}, []any{}
+			out, err := json.Marshal(m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}},
+		{"a plan over the read limit", func(t *testing.T, raw []byte) []byte {
+			old := maxEntryPlanBytes
+			maxEntryPlanBytes = int64(len(raw)) - 1
+			t.Cleanup(func() { maxEntryPlanBytes = old })
+			return raw
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestEnv(t)
+			seedEntry(t, e)
+			contributor := e.tokens["t1-contributor"]
+			wb, _, _ := e.template(t, contributor, "on_time_pct", 2026)
+			file := edit(t, wb, map[string]any{findCell(t, wb, "On time", "Oct 2026", "prod-1"): 8.0})
+			pv := e.preview(t, contributor, e.upload(t, contributor, file), "2026-M10")
+			ctx := context.Background()
+			rc, _, err := e.objs.Get(ctx, entryPlanKey("t1", pv.ImportID))
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := io.ReadAll(rc)
+			rc.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := e.objs.Put(ctx, entryPlanKey("t1", pv.ImportID), "application/json", tc.spoil(t, raw)); err != nil {
+				t.Fatal(err)
+			}
+			e.expectError(t, 409, "preview_out_of_date", contributor, "POST", "/scorecards/ops/entry/imports/"+pv.ImportID+"/apply", map[string]string{"planId": pv.PlanID})
+			e.wantNotStored(t, "on_time", "prod-1", "2026-M10")
 		})
 	}
 }

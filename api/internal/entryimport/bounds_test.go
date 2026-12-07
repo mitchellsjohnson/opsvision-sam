@@ -198,7 +198,7 @@ func TestParseSheetQuotesLongTextWithAnEllipsis(t *testing.T) {
 
 func TestParseSheetCountsEveryProblemButKeepsFew(t *testing.T) {
 	wb := manyColumns(0, 3)
-	const bad = 3 * MaxKeptProblems
+	const bad = 3 * MaxKept
 	for i := 0; i < bad; i++ {
 		r := strconv.Itoa(4 + i)
 		wb.Sheets[0].Cells["B"+r] = text("B"+r, "prod-1")
@@ -208,11 +208,11 @@ func TestParseSheetCountsEveryProblemButKeepsFew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o.Problems.Total != bad || len(o.Problems.Kept) != MaxKeptProblems {
-		t.Errorf("%d problems counted and %d kept, want %d and %d", o.Problems.Total, len(o.Problems.Kept), bad, MaxKeptProblems)
+	if o.Problems.Total != bad || len(o.Problems.Kept) != MaxKept {
+		t.Errorf("%d problems counted and %d kept, want %d and %d", o.Problems.Total, len(o.Problems.Kept), bad, MaxKept)
 	}
-	if o.Problems.Kept[MaxKeptProblems-1].Origin != "On time!C"+strconv.Itoa(3+MaxKeptProblems) {
-		t.Errorf("the last problem kept is %+v, want the %dth in row order", o.Problems.Kept[MaxKeptProblems-1], MaxKeptProblems)
+	if o.Problems.Kept[MaxKept-1].Origin != "On time!C"+strconv.Itoa(3+MaxKept) {
+		t.Errorf("the last problem kept is %+v, want the %dth in row order", o.Problems.Kept[MaxKept-1], MaxKept)
 	}
 }
 

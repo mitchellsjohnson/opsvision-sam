@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	maxEntryPreviewList = 200
+	maxEntryPreviewList = entryimport.MaxKept
 	maxEntryImportYears = 10
 )
 
@@ -414,8 +414,8 @@ func apiEntryPreview(plan entryimport.Plan, b entryimport.Board) EntryImportPrev
 	}
 	pv.Counts.Changes = len(plan.Changes)
 	pv.Counts.Unchanged = plan.Unchanged
-	pv.Counts.Skipped = len(plan.Skipped)
-	pv.Counts.OtherMonths = len(plan.OtherMonths)
+	pv.Counts.Skipped = plan.Skipped.Total
+	pv.Counts.OtherMonths = plan.OtherMonths.Total
 	pv.Counts.Problems = plan.Problems.Total
 	if plan.TemplateID != "" {
 		pv.Template = &struct {
@@ -438,10 +438,10 @@ func apiEntryPreview(plan entryimport.Plan, b entryimport.Board) EntryImportPrev
 	for _, c := range plan.Changes[:min(len(plan.Changes), maxEntryPreviewList)] {
 		pv.Changes = append(pv.Changes, change(c.Key, c.Origin, c.From.Reading, c.To))
 	}
-	for _, c := range plan.OtherMonths[:min(len(plan.OtherMonths), maxEntryPreviewList)] {
+	for _, c := range plan.OtherMonths.Kept[:min(len(plan.OtherMonths.Kept), maxEntryPreviewList)] {
 		pv.OtherMonths = append(pv.OtherMonths, change(c.Key, c.Origin, c.From, c.To))
 	}
-	for _, c := range plan.Skipped[:min(len(plan.Skipped), maxEntryPreviewList)] {
+	for _, c := range plan.Skipped.Kept[:min(len(plan.Skipped.Kept), maxEntryPreviewList)] {
 		reason := EntryImportSkipReasonOutsideScope
 		if c.Reason == entryimport.DeniedDerived {
 			reason = EntryImportSkipReasonDerived
@@ -522,6 +522,8 @@ func (s *Server) ApplyEntryImport(ctx context.Context, req ApplyEntryImportReque
 	return ApplyEntryImport200JSONResponse{ImportId: im.ID, Period: plan.Month.String(), Written: res.DataPoints}, nil
 }
 
+var maxEntryPlanBytes int64 = objects.MaxUploadBytes * 4
+
 func loadEntryPlan(ctx context.Context, objs objects.Store, tenantID, importID string) (entryimport.Plan, bool, error) {
 	rc, _, err := objs.Get(ctx, entryPlanKey(tenantID, importID))
 	if errors.Is(err, objects.ErrNotFound) {
@@ -531,9 +533,15 @@ func loadEntryPlan(ctx context.Context, objs objects.Store, tenantID, importID s
 		return entryimport.Plan{}, false, err
 	}
 	defer rc.Close()
+	raw, err := io.ReadAll(io.LimitReader(rc, maxEntryPlanBytes+1))
+	if err != nil {
+		return entryimport.Plan{}, false, fmt.Errorf("httpapi: read the plan of import %s: %w", importID, err)
+	}
+	// A plan over the limit, or one stored by a build with another plan
+	// shape, cannot be applied, but previewing again replaces it.
 	var plan entryimport.Plan
-	if err := json.NewDecoder(io.LimitReader(rc, objects.MaxUploadBytes*4)).Decode(&plan); err != nil {
-		return entryimport.Plan{}, false, fmt.Errorf("httpapi: decode the plan of import %s: %w", importID, err)
+	if int64(len(raw)) > maxEntryPlanBytes || json.Unmarshal(raw, &plan) != nil {
+		return entryimport.Plan{}, false, nil
 	}
 	return plan, true, nil
 }

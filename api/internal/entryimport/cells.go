@@ -164,24 +164,23 @@ type Problem struct {
 	Message string `json:"message"`
 }
 
-// MaxKeptProblems is the most problems an offer or a plan keeps, the same
-// number a preview lists.
-const MaxKeptProblems = 200
+// MaxKept is the most entries a List keeps, the same number a preview lists.
+const MaxKept = 200
 
-// ProblemList counts every problem but keeps only the first MaxKeptProblems,
-// so a file of a million unreadable cells costs no more to hold and store
-// than one of two hundred. The preview shows Total, and a person fixes the
-// kept ones and previews again to see the rest.
-type ProblemList struct {
-	Kept  []Problem `json:"kept"`
-	Total int       `json:"total"`
+// List counts every entry but keeps only the first MaxKept, so a file of a
+// million cells costs no more to hold and store than one of two hundred. The
+// preview shows Total, and a person fixes the kept ones and previews again to
+// see the rest.
+type List[T any] struct {
+	Kept  []T `json:"kept"`
+	Total int `json:"total"`
 }
 
-// Add counts p and keeps it if there is room.
-func (l *ProblemList) Add(p Problem) {
+// Add counts v and keeps it if there is room.
+func (l *List[T]) Add(v T) {
 	l.Total++
-	if len(l.Kept) < MaxKeptProblems {
-		l.Kept = append(l.Kept, p)
+	if len(l.Kept) < MaxKept {
+		l.Kept = append(l.Kept, v)
 	}
 }
 
@@ -203,5 +202,5 @@ type Offer struct {
 	TemplateID   string
 	TemplateName string
 	Cells        []Cell
-	Problems     ProblemList
+	Problems     List[Problem]
 }

@@ -70,7 +70,7 @@ func TestClassifyChangesEveryPeriodThatEndsInTheMonth(t *testing.T) {
 	if len(pl.Changes) != 1 || pl.Changes[0].Key.Period != q4 {
 		t.Errorf("changes = %+v, want the Q4 cell", pl.Changes)
 	}
-	if len(pl.OtherMonths) != 1 || pl.OtherMonths[0].Key.Period != q3 {
+	if pl.OtherMonths.Total != 1 || pl.OtherMonths.Kept[0].Key.Period != q3 {
 		t.Errorf("other months = %+v, want the Q3 cell", pl.OtherMonths)
 	}
 }
@@ -111,9 +111,9 @@ func TestClassifyPrecedence(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pl := Classify(Offer{Format: FormatMetricSheet, Cells: tc.cells}, board(), "plan-1")
-			got := want{len(pl.Changes), pl.Unchanged, len(pl.Skipped), len(pl.OtherMonths), pl.Problems.Total, 0, ""}
-			if len(pl.Skipped) == 1 {
-				got.reason = pl.Skipped[0].Reason
+			got := want{len(pl.Changes), pl.Unchanged, pl.Skipped.Total, pl.OtherMonths.Total, pl.Problems.Total, 0, ""}
+			if pl.Skipped.Total == 1 {
+				got.reason = pl.Skipped.Kept[0].Reason
 			}
 			if len(pl.Problems.Kept) == 1 {
 				got.message = pl.Problems.Kept[0].Message
@@ -133,7 +133,7 @@ func TestClassifyCarriesWhatTheWriteNeeds(t *testing.T) {
 			cell(key("total", "prod-1", oct), Number(12), "S!D4"),
 			cell(key("done", "prod-1", sep), Number(8), "S!B4"),
 		},
-		Problems: ProblemList{Kept: []Problem{{Origin: "S!Z1", Message: "cannot read"}}, Total: 1},
+		Problems: List[Problem]{Kept: []Problem{{Origin: "S!Z1", Message: "cannot read"}}, Total: 1},
 	}
 	pl := Classify(o, board(), "plan-1")
 	if pl.ID != "plan-1" || pl.Month != oct || pl.Format != FormatLegacyWorkbook || pl.TemplateID != "tpl" || pl.TemplateName != "Workbook" {
@@ -152,7 +152,7 @@ func TestClassifyCarriesWhatTheWriteNeeds(t *testing.T) {
 	if second := pl.Changes[1]; second.From.Revision != 0 || second.From.Reading != nil {
 		t.Errorf("second change = %+v, want nothing stored", second)
 	}
-	om := pl.OtherMonths[0]
+	om := pl.OtherMonths.Kept[0]
 	if om.From == nil || *om.From != Number(4) || om.To != Number(8) || om.Origin != "S!B4" {
 		t.Errorf("other month = %+v, want 4 to 8", om)
 	}
@@ -178,8 +178,8 @@ func TestClassifyCarriesWhatTheWriteNeeds(t *testing.T) {
 }
 
 func TestClassifyKeepsAFixedNumberOfProblemsAndCountsAll(t *testing.T) {
-	o := Offer{Format: FormatMetricSheet, Problems: ProblemList{Kept: []Problem{{Message: "from the offer"}}, Total: 1}}
-	const bad = 5 * MaxKeptProblems
+	o := Offer{Format: FormatMetricSheet, Problems: List[Problem]{Kept: []Problem{{Message: "from the offer"}}, Total: 1}}
+	const bad = 5 * MaxKept
 	for i := 0; i < bad; i++ {
 		o.Cells = append(o.Cells, cell(key("done", "ghost", oct), Number(1), "S!C"+strconv.Itoa(i+4)))
 	}
@@ -187,10 +187,30 @@ func TestClassifyKeepsAFixedNumberOfProblemsAndCountsAll(t *testing.T) {
 	if pl.Problems.Total != bad+1 {
 		t.Errorf("problems counted = %d, want %d", pl.Problems.Total, bad+1)
 	}
-	if len(pl.Problems.Kept) != MaxKeptProblems || pl.Problems.Kept[0].Message != "from the offer" {
-		t.Errorf("%d problems kept, the first %q; want %d, the offer's first", len(pl.Problems.Kept), pl.Problems.Kept[0].Message, MaxKeptProblems)
+	if len(pl.Problems.Kept) != MaxKept || pl.Problems.Kept[0].Message != "from the offer" {
+		t.Errorf("%d problems kept, the first %q; want %d, the offer's first", len(pl.Problems.Kept), pl.Problems.Kept[0].Message, MaxKept)
 	}
 	if len(o.Problems.Kept) != 1 {
 		t.Errorf("Classify changed the offer's problems: %+v", o.Problems)
+	}
+}
+
+func TestClassifyKeepsAFixedNumberOfSkipsAndOtherMonthsAndCountsAll(t *testing.T) {
+	b := board()
+	const many = 3 * MaxKept
+	var o Offer
+	for i := 0; i < many; i++ {
+		s := "x-" + strconv.Itoa(i)
+		b.Subjects[s] = s
+		o.Cells = append(o.Cells,
+			cell(key("points", s, sep), Number(1), "S!C"+strconv.Itoa(i+4)),
+			cell(key("done", s, sep), Number(1), "S!D"+strconv.Itoa(i+4)))
+	}
+	pl := Classify(o, b, "plan-1")
+	if pl.Skipped.Total != many || len(pl.Skipped.Kept) != MaxKept || pl.Skipped.Kept[0].Origin != "S!C4" {
+		t.Errorf("skipped: %d counted, %d kept, first %+v; want %d, %d, S!C4", pl.Skipped.Total, len(pl.Skipped.Kept), pl.Skipped.Kept[0], many, MaxKept)
+	}
+	if pl.OtherMonths.Total != many || len(pl.OtherMonths.Kept) != MaxKept || pl.OtherMonths.Kept[0].Origin != "S!D4" {
+		t.Errorf("other months: %d counted, %d kept, first %+v; want %d, %d, S!D4", pl.OtherMonths.Total, len(pl.OtherMonths.Kept), pl.OtherMonths.Kept[0], many, MaxKept)
 	}
 }

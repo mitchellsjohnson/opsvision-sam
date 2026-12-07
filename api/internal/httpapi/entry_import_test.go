@@ -772,6 +772,8 @@ func TestEntryPreviewListsAreCappedAndCountsExact(t *testing.T) {
 		k := entryimport.Key{Measure: "on_time", Subject: fmt.Sprintf("s-%d", i), Period: plan.Month}
 		plan.Changes = append(plan.Changes, entryimport.Change{Key: k, To: entryimport.Number(1)})
 		plan.Problems.Add(entryimport.Problem{Message: "x"})
+		plan.Skipped.Add(entryimport.Skip{Key: k, To: entryimport.Number(1)})
+		plan.OtherMonths.Add(entryimport.OtherMonth{Key: k, To: entryimport.Number(1)})
 	}
 	pv := apiEntryPreview(plan, entryimport.Board{})
 	if len(pv.Changes) != maxEntryPreviewList || pv.Counts.Changes != maxEntryPreviewList+1 {
@@ -780,7 +782,10 @@ func TestEntryPreviewListsAreCappedAndCountsExact(t *testing.T) {
 	if len(pv.Problems) != maxEntryPreviewList || pv.Counts.Problems != maxEntryPreviewList+1 {
 		t.Errorf("problems: %d listed of %d counted", len(pv.Problems), pv.Counts.Problems)
 	}
-	if entryimport.MaxKeptProblems < maxEntryPreviewList {
-		t.Errorf("a plan keeps %d problems but a preview lists %d", entryimport.MaxKeptProblems, maxEntryPreviewList)
+	if len(pv.Skipped) != maxEntryPreviewList || pv.Counts.Skipped != maxEntryPreviewList+1 {
+		t.Errorf("skipped: %d listed of %d counted", len(pv.Skipped), pv.Counts.Skipped)
+	}
+	if len(pv.OtherMonths) != maxEntryPreviewList || pv.Counts.OtherMonths != maxEntryPreviewList+1 {
+		t.Errorf("other months: %d listed of %d counted", len(pv.OtherMonths), pv.Counts.OtherMonths)
 	}
 }
