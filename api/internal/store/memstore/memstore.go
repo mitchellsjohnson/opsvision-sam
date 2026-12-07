@@ -93,6 +93,7 @@ type tenantData struct {
 	threads         map[threadKey]*storedThread
 	drafts          map[draftKey]domain.AssistantDraft
 	rcas            map[rcaKey]domain.CellRCA
+	locks           map[lockKey]domain.PeriodLock
 }
 
 type snapshotKey struct{ recordType, id string }

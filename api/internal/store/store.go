@@ -428,6 +428,20 @@ type RCAStore interface {
 	ListRCAsRange(ctx context.Context, tenantID, scorecardID string, from, to period.Period) ([]domain.CellRCA, error)
 }
 
+// PeriodLockStore holds month locks, at most one per (scorecard, month).
+type PeriodLockStore interface {
+	// ListPeriodLocks returns a scorecard's locks, earliest month first; a
+	// non-nil empty slice when there are none.
+	ListPeriodLocks(ctx context.Context, tenantID, scorecardID string) ([]domain.PeriodLock, error)
+	// PutPeriodLock locks l.Period of l.ScorecardID. When the month is
+	// already locked it changes nothing and returns the stored lock with
+	// created false, so a repeated lock converges.
+	PutPeriodLock(ctx context.Context, tenantID string, l domain.PeriodLock) (stored domain.PeriodLock, created bool, err error)
+	// DeletePeriodLock unlocks a month and returns the lock it removed, with
+	// ok false (and no error) when the month was not locked.
+	DeletePeriodLock(ctx context.Context, tenantID, scorecardID string, month period.Period) (existed domain.PeriodLock, ok bool, err error)
+}
+
 // RCAPeriodEnd returns the last fiscal month of p as (fiscal year, month
 // index 1-12): a quarter's third, a half's sixth, a year's twelfth. It needs
 // no calendar, because periods are numbered in fiscal months.
@@ -502,6 +516,17 @@ type Store interface {
 	AssistantThreadStore
 	AssistantDraftStore
 	RCAStore
+	PeriodLockStore
+}
+
+// SortPeriodLocks sorts locks earliest month first, then by scorecard.
+func SortPeriodLocks(ls []domain.PeriodLock) {
+	slices.SortFunc(ls, func(a, b domain.PeriodLock) int {
+		if c := ComparePeriod(a.Period, b.Period); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ScorecardID, b.ScorecardID)
+	})
 }
 
 // SortDrafts sorts drafts in list order: newest CreatedAt first, then ID

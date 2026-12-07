@@ -96,6 +96,10 @@ func Run(t *testing.T, newStore func(t *testing.T) store.Store) {
 		{"AssistantDraftIsolation", assistantDraftIsolation},
 		{"AssistantDraftOneWriterWins", assistantDraftOneWriterWins},
 		{"RCAs", rcas},
+		{"PeriodLockRoundTrip", periodLockRoundTrip},
+		{"PeriodLockDelete", periodLockDelete},
+		{"PeriodLocksScoped", periodLocksScoped},
+		{"PeriodLocksSorted", periodLocksSorted},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, newStore(t)) })
@@ -2843,4 +2847,121 @@ func rcas(t *testing.T, s store.Store) {
 	read, err = s.GetRCA(ctx, tn, "sc", "uptime", "search", oct)
 	must(t, err)
 	wantEq(t, "mine kept", read.Text, "note")
+}
+
+func periodLock(sc string, p period.Period, by, reason string) domain.PeriodLock {
+	return domain.PeriodLock{ScorecardID: sc, Period: p, LockedBy: by, LockedAt: at(5), Reason: reason}
+}
+
+func lockPeriods(ls []domain.PeriodLock) []string {
+	out := []string{}
+	for _, l := range ls {
+		out = append(out, l.ScorecardID+"/"+l.Period.String())
+	}
+	return out
+}
+
+func periodLockRoundTrip(t *testing.T, s store.Store) {
+	ctx := context.Background()
+	tn := newTenant(t, s)
+	none, err := s.ListPeriodLocks(ctx, tn, "sc")
+	wantEmpty(t, "no locks", none, err)
+
+	first := periodLock("sc", month(2026, 10), "user-a", "Board pack sent")
+	got, created, err := s.PutPeriodLock(ctx, tn, first)
+	must(t, err)
+	wantEq(t, "created", created, true)
+	wantEq(t, "stored", got, first)
+	list, err := s.ListPeriodLocks(ctx, tn, "sc")
+	must(t, err)
+	wantEq(t, "listed", list, []domain.PeriodLock{first})
+
+	second := periodLock("sc", month(2026, 10), "user-b", "")
+	second.LockedAt = at(6)
+	got, created, err = s.PutPeriodLock(ctx, tn, second)
+	must(t, err)
+	wantEq(t, "second put created", created, false)
+	wantEq(t, "second put returns the first lock", got, first)
+	list, err = s.ListPeriodLocks(ctx, tn, "sc")
+	must(t, err)
+	wantEq(t, "still one lock", list, []domain.PeriodLock{first})
+}
+
+func periodLockDelete(t *testing.T, s store.Store) {
+	ctx := context.Background()
+	tn := newTenant(t, s)
+	l := periodLock("sc", month(2026, 10), "user-a", "")
+	_, _, err := s.PutPeriodLock(ctx, tn, l)
+	must(t, err)
+
+	removed, ok, err := s.DeletePeriodLock(ctx, tn, "sc", month(2026, 10))
+	must(t, err)
+	wantEq(t, "deleted", ok, true)
+	wantEq(t, "removed lock", removed, l)
+	none, err := s.ListPeriodLocks(ctx, tn, "sc")
+	wantEmpty(t, "after delete", none, err)
+
+	_, ok, err = s.DeletePeriodLock(ctx, tn, "sc", month(2026, 10))
+	must(t, err)
+	wantEq(t, "second delete", ok, false)
+	_, ok, err = s.DeletePeriodLock(ctx, tn, "sc", month(2026, 11))
+	must(t, err)
+	wantEq(t, "delete of a never locked month", ok, false)
+
+	_, created, err := s.PutPeriodLock(ctx, tn, l)
+	must(t, err)
+	wantEq(t, "lock again after delete", created, true)
+}
+
+func periodLocksScoped(t *testing.T, s store.Store) {
+	ctx := context.Background()
+	tn, other := newTenant(t, s), newTenant(t, s)
+	must(t, s.PutScorecard(ctx, tn, domain.Scorecard{ID: "sc1", Name: "SC 1"}))
+	oct := month(2026, 10)
+	for _, c := range []struct {
+		tenant string
+		lock   domain.PeriodLock
+	}{
+		{tn, periodLock("sc1", oct, "user-a", "")},
+		{tn, periodLock("sc10", month(2026, 11), "user-a", "")},
+		{other, periodLock("sc1", month(2026, 12), "user-b", "")},
+	} {
+		_, _, err := s.PutPeriodLock(ctx, c.tenant, c.lock)
+		must(t, err)
+	}
+
+	list, err := s.ListPeriodLocks(ctx, tn, "sc1")
+	must(t, err)
+	wantEq(t, "sc1 only", lockPeriods(list), []string{"sc1/2026-M10"})
+	list, err = s.ListPeriodLocks(ctx, tn, "sc10")
+	must(t, err)
+	wantEq(t, "sc10 only", lockPeriods(list), []string{"sc10/2026-M11"})
+	list, err = s.ListPeriodLocks(ctx, other, "sc1")
+	must(t, err)
+	wantEq(t, "other tenant's sc1", lockPeriods(list), []string{"sc1/2026-M12"})
+
+	_, ok, err := s.DeletePeriodLock(ctx, other, "sc1", oct)
+	must(t, err)
+	wantEq(t, "other tenant cannot unlock", ok, false)
+	list, err = s.ListPeriodLocks(ctx, tn, "sc1")
+	must(t, err)
+	wantEq(t, "mine kept", lockPeriods(list), []string{"sc1/2026-M10"})
+
+	scs, err := s.ListScorecards(ctx, tn)
+	must(t, err)
+	if len(scs) != 1 || scs[0].ID != "sc1" {
+		t.Fatalf("scorecards = %+v, want only sc1", scs)
+	}
+}
+
+func periodLocksSorted(t *testing.T, s store.Store) {
+	ctx := context.Background()
+	tn := newTenant(t, s)
+	for _, p := range []period.Period{month(2027, 1), month(2026, 10), month(2026, 2)} {
+		_, _, err := s.PutPeriodLock(ctx, tn, periodLock("sc", p, "user-a", ""))
+		must(t, err)
+	}
+	list, err := s.ListPeriodLocks(ctx, tn, "sc")
+	must(t, err)
+	wantEq(t, "sorted", lockPeriods(list), []string{"sc/2026-M02", "sc/2026-M10", "sc/2027-M01"})
 }
