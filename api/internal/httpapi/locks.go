@@ -136,7 +136,14 @@ const (
 
 const maxRevisionKeys = 500
 
-func (s *Server) auditLockedWrites(ctx context.Context, p auth.Principal, scorecardID, via, importID string, locks periodlock.Set, pts []domain.DataPoint, ovs []domain.Override) error {
+// before is the lock set the caller checked; the locks are read again here
+// because a month locked after that check still took the write.
+func (s *Server) auditLockedWrites(ctx context.Context, p auth.Principal, scorecardID, via, importID string, before periodlock.Set, pts []domain.DataPoint, ovs []domain.Override) error {
+	current, err := periodlock.Load(ctx, s.store, p.Tenant.ID, scorecardID)
+	if err != nil {
+		return err
+	}
+	locks := before.Union(current)
 	var written []period.Period
 	keys := []string{}
 	for _, dp := range pts {

@@ -261,8 +261,27 @@ func TestPeriodLockedBetweenCheckAndWrite(t *testing.T) {
 	t.Run("admin writes stay allowed", func(t *testing.T) {
 		e, armed := newEnv(t)
 		*armed = true
-		e.expect(t, 200, e.tokens["t1-admin"], "POST", batchPath, batchBody(wr("on_time", "prod-1", "2026-M10", 5, 0)), nil)
+		e.expect(t, 200, e.tokens["t1-admin"], "POST", batchPath, batchBody(
+			wr("on_time", "prod-1", "2026-M11", 4, 0), wr("on_time", "prod-1", "2026-M10", 5, 0),
+		), nil)
 		e.wantStored(t, "on_time", "prod-1", "2026-M10", 5, domain.SourceGrid)
+		r := wantOneRevision(t, e, "ops", revisionDataBatch, "2026-M10")
+		if !slices.Equal(r.Keys, []string{"on_time/prod-1/2026-M10"}) {
+			t.Errorf("revision keys = %v, want only the month locked mid-request", r.Keys)
+		}
+	})
+
+	t.Run("admin entry import apply is revised", func(t *testing.T) {
+		e, armed := newEnv(t)
+		admin := e.tokens["t1-admin"]
+		wb, _, _ := e.template(t, admin, "on_time_pct", 2026)
+		pv := e.preview(t, admin, e.upload(t, admin, edit(t, wb, map[string]any{findCell(t, wb, "On time", "Oct 2026", "prod-1"): 8.0})), "2026-M10")
+		*armed = true
+		e.expect(t, 200, admin, "POST", "/scorecards/ops/entry/imports/"+pv.ImportID+"/apply", map[string]string{"planId": pv.PlanID}, nil)
+		e.wantStored(t, "on_time", "prod-1", "2026-M10", 8, domain.SourceImport)
+		if r := wantOneRevision(t, e, "ops", revisionImportApply, "2026-M10"); r.ImportID != pv.ImportID {
+			t.Errorf("revision import = %q, want %q", r.ImportID, pv.ImportID)
+		}
 	})
 }
 

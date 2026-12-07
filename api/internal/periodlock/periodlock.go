@@ -6,6 +6,7 @@ package periodlock
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	"opsvision/internal/domain"
@@ -32,6 +33,16 @@ func Load(ctx context.Context, st store.PeriodLockStore, tenantID, scorecardID s
 		return Set{}, fmt.Errorf("periodlock: list locks of scorecard %s: %w", scorecardID, err)
 	}
 	return New(ls), nil
+}
+
+// Union returns the locks in s or o; o's lock wins for a month in both.
+func (s Set) Union(o Set) Set {
+	u := Set{byMonth: maps.Clone(s.byMonth)}
+	if u.byMonth == nil {
+		u.byMonth = make(map[period.Period]domain.PeriodLock, len(o.byMonth))
+	}
+	maps.Copy(u.byMonth, o.byMonth)
+	return u
 }
 
 // Covering returns the lock of p's last month, if it is locked.
