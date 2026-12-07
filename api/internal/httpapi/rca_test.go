@@ -294,6 +294,42 @@ func TestPutMetricSummaryLinks(t *testing.T) {
 	}
 }
 
+// TestPutMetricSummaryRequirement: the requirement a write returns is the
+// publish gate's verdict for the month that closes the period. A coarse
+// period is judged in its closing month (2026-M06 closes 2026-Q2 and
+// 2026-H1), never in a later month that only lists it.
+func TestPutMetricSummaryRequirement(t *testing.T) {
+	e := newDemoEnv(t)
+	clearSummaries(t, e)
+	admin := e.tokens["admin"]
+	seen := map[string]int{}
+	for _, mo := range []string{"2026-M06", "2026-M10"} {
+		var list struct {
+			Items []metricSummaryJSON `json:"items"`
+		}
+		e.expect(t, 200, admin, "GET", demoSummaries+"?period="+mo+"&state=all", nil, &list)
+		for _, gate := range list.Items {
+			coarse := gate.Period != mo
+			if coarse && mo != "2026-M06" {
+				continue
+			}
+			var got metricSummaryJSON
+			e.expect(t, 200, admin, "PUT", summaryPath(gate.MetricKey, gate.Period), summaryBody("Checked.", nil, 0), &got)
+			if got.Requirement != gate.Requirement || got.RequirementReason != gate.RequirementReason {
+				t.Errorf("%s %s: put says %s (%q), the %s gate says %s (%q)", gate.MetricKey, gate.Period,
+					got.Requirement, got.RequirementReason, mo, gate.Requirement, gate.RequirementReason)
+			}
+			seen[gate.Requirement]++
+			if coarse {
+				seen["coarse"]++
+			}
+		}
+	}
+	if seen["required"] == 0 || seen["optional"] == 0 || seen["coarse"] < 2 {
+		t.Fatalf("want required, optional and coarse slots checked, got %v", seen)
+	}
+}
+
 func TestMetricSummaryRevisionsAndAudit(t *testing.T) {
 	e := newDemoEnv(t)
 	clearSummaries(t, e)
