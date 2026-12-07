@@ -114,6 +114,9 @@ func TestOnlyListedFunctionsWriteDataPoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, k := range slices.Sorted(maps.Keys(dataWriters)) {
+		if w := dataWriters[k]; w.kind < refusesNonAdmins || w.kind > outsideRequests || strings.TrimSpace(w.why) == "" {
+			t.Errorf("dataWriters entry %s has kind %d and reason %q; give it one of the writer kinds and say why it may write", k, w.kind, w.why)
+		}
 		if !used[k] {
 			t.Errorf("dataWriters lists %s, which no longer writes data points; remove it", k)
 		}
