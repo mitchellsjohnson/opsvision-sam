@@ -78,24 +78,45 @@ export function ReportLockStatus({ scorecardId, period, periodLabel, id }: Perio
   )
 }
 
+type Direction = 'lock' | 'unlock'
+
+const DIRECTIONS: Record<Direction, { title: string; description: string; label: string; pendingLabel: string }> = {
+  lock: {
+    title: 'Lock',
+    description:
+      'Contributors can no longer change its data. Admins still can, and each change is recorded as a revision.',
+    label: 'Lock month',
+    pendingLabel: 'Locking…',
+  },
+  unlock: {
+    title: 'Unlock',
+    description: 'Contributors can change its data again.',
+    label: 'Unlock month',
+    pendingLabel: 'Unlocking…',
+  },
+}
+
 /** Lock month or Unlock month, each behind a confirmation. Admins only; renders nothing for others. */
 export function PeriodLockControl({ scorecardId, period, periodLabel }: PeriodLockProps) {
   const me = useMe()
   const lock = usePeriodLock(scorecardId, period)
   const lockMonth = useLockPeriod(scorecardId)
   const unlockMonth = useUnlockPeriod(scorecardId)
-  const [open, setOpen] = useState(false)
+  // The direction is fixed when the dialog opens: the lock can change under an open
+  // dialog while its own mutation refreshes the page, and must not turn Lock into Unlock.
+  const [open, setOpen] = useState<Direction | null>(null)
   const [reason, setReason] = useState('')
   if (me.data?.role !== 'admin' || lock === undefined) return null
 
-  const locked = lock !== null
-  const action = locked ? unlockMonth : lockMonth
-  const pending = action.isPending
-  const errors = action.error ? [`Nothing was changed. ${action.error.message}`] : []
+  const pending = lockMonth.isPending || unlockMonth.isPending
+  const direction = open ?? (lock ? 'unlock' : 'lock')
+  const text = DIRECTIONS[direction]
+  const error = (direction === 'lock' ? lockMonth : unlockMonth).error
+  const errors = error ? [`Nothing was changed. ${error.message}`] : []
 
   function onOpenChange(next: boolean) {
     if (pending) return
-    setOpen(next)
+    setOpen(next ? direction : null)
     if (next) {
       setReason('')
       lockMonth.reset()
@@ -105,18 +126,18 @@ export function PeriodLockControl({ scorecardId, period, periodLabel }: PeriodLo
 
   function confirm(e: FormEvent) {
     e.preventDefault()
-    const done = { onSuccess: () => setOpen(false) }
-    if (locked) unlockMonth.mutate(period, done)
+    if (pending) return
+    const done = { onSuccess: () => setOpen(null) }
+    if (direction === 'unlock') unlockMonth.mutate(period, done)
     else lockMonth.mutate({ period, reason: reason.trim() }, done)
   }
 
-  const label = locked ? 'Unlock month' : 'Lock month'
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root open={open !== null} onOpenChange={onOpenChange}>
       <Dialog.Trigger asChild>
         <button type="button" aria-haspopup="dialog" className={clsx(secondaryButton, 'inline-flex items-center gap-1.5')}>
           <Lock aria-hidden="true" className="size-4" />
-          {label}
+          {DIRECTIONS[lock ? 'unlock' : 'lock'].label}
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>
@@ -128,16 +149,12 @@ export function PeriodLockControl({ scorecardId, period, periodLabel }: PeriodLo
           onPointerDownOutside={(e) => pending && e.preventDefault()}
         >
           <Dialog.Title className="text-lg font-semibold text-accent-deep">
-            {locked ? `Unlock ${periodLabel}?` : `Lock ${periodLabel}?`}
+            {`${text.title} ${periodLabel}?`}
           </Dialog.Title>
-          <Dialog.Description className="mt-1 text-sm text-ink/80">
-            {locked
-              ? 'Contributors can change its data again.'
-              : 'Contributors can no longer change its data. Admins still can, and each change is recorded as a revision.'}
-          </Dialog.Description>
+          <Dialog.Description className="mt-1 text-sm text-ink/80">{text.description}</Dialog.Description>
           <form onSubmit={confirm} className="mt-4 space-y-4">
             <FormError messages={errors} />
-            {!locked && (
+            {direction === 'lock' && (
               <TextAreaField
                 label="Reason (optional)"
                 hint="Shown to everyone who opens this month."
@@ -152,7 +169,7 @@ export function PeriodLockControl({ scorecardId, period, periodLabel }: PeriodLo
                 Cancel
               </button>
               <button type="submit" className={primaryButton} disabled={pending}>
-                {pending ? (locked ? 'Unlocking…' : 'Locking…') : label}
+                {pending ? text.pendingLabel : text.label}
               </button>
             </div>
           </form>

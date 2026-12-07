@@ -1,6 +1,6 @@
 import { http, HttpResponse } from 'msw'
 import type { components } from '../api/schema'
-import { API } from './server'
+import { API, server } from './server'
 
 type PeriodLock = components['schemas']['PeriodLock']
 
@@ -66,4 +66,40 @@ export function periodLockedResponse(periods: string[]) {
     },
     { status: 409 },
   )
+}
+
+/** Each title an alert dialog shows, in order, until `stop()`. */
+export function recordDialogTitles() {
+  const titles: string[] = []
+  const read = () => {
+    const title = document.querySelector('[role="alertdialog"] h2')?.textContent
+    if (title && titles.at(-1) !== title) titles.push(title)
+  }
+  const observer = new MutationObserver(read)
+  observer.observe(document.body, { subtree: true, childList: true, characterData: true })
+  read()
+  return { titles, stop: () => observer.disconnect() }
+}
+
+/** A promise a handler can await until the test calls `release()`. */
+export function deferred() {
+  let release!: () => void
+  const promise = new Promise<void>((resolve) => (release = resolve))
+  return { promise, release }
+}
+
+/** The number of requests MSW has received and not yet answered, until `stop()`. */
+export function trackInFlight() {
+  const open = new Set<string>()
+  const start = ({ requestId }: { requestId: string }) => open.add(requestId)
+  const end = ({ requestId }: { requestId: string }) => open.delete(requestId)
+  server.events.on('request:start', start)
+  server.events.on('response:mocked', end)
+  return {
+    count: () => open.size,
+    stop: () => {
+      server.events.removeListener('request:start', start)
+      server.events.removeListener('response:mocked', end)
+    },
+  }
 }

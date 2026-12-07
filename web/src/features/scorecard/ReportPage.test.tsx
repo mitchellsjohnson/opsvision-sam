@@ -27,7 +27,7 @@ import {
   reportViewWithUptime,
   type ReportHandlerOptions,
 } from '../../test/reportFixtures'
-import { lockHandlers, periodLock } from '../../test/lockFixtures'
+import { deferred, lockHandlers, periodLock, recordDialogTitles } from '../../test/lockFixtures'
 import { renderApp } from '../../test/utils'
 import { assistantHandlers, newAssistantSeen, type AssistantFakeOptions } from '../../test/assistantFixtures'
 import { viewHandlers } from '../../test/viewFixtures'
@@ -816,6 +816,37 @@ describe('ReportPage: month lock', () => {
     expect(await within(controls()).findByRole('button', { name: 'Unlock month' })).toBeTruthy()
     expect(describedBy()).toContain('Oct 2026 is locked. Data changes are recorded as revisions. Reason: Board pack sent')
     expect(historyLine('Oct 2026')).toContain('Locked')
+  })
+
+  it('keeps the Lock confirmation, its button disabled, while the report refreshes after the lock', async () => {
+    const fake = lockHandlers()
+    server.use(...fake.handlers)
+    renderReport()
+    const user = userEvent.setup()
+    await screen.findByRole('heading', { name: 'Needs attention', level: 2 })
+    const held = deferred()
+    server.use(
+      http.get(`${API}/v1/scorecards/sc-main/reports/:period`, async () => {
+        await held.promise
+        return HttpResponse.json(reportDocument())
+      }),
+    )
+
+    await user.click(within(controls()).getByRole('button', { name: 'Lock month' }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Lock Oct 2026?' })
+    const shown = recordDialogTitles()
+    await user.click(within(dialog).getByRole('button', { name: 'Lock month' }))
+    expect(await screen.findByText('Oct 2026 is locked. Data changes are recorded as revisions.')).toBeTruthy()
+    const submit = within(dialog).getAllByRole('button').at(-1) as HTMLButtonElement
+    expect(submit.textContent).toBe('Locking…')
+    expect(submit.disabled).toBe(true)
+    await user.click(submit)
+
+    held.release()
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    shown.stop()
+    expect(shown.titles).toEqual(['Lock Oct 2026?'])
+    expect(fake.requests).toEqual([{ method: 'PUT', period: '2026-M10', body: {} }])
   })
 
   it('an admin unlocks a locked month', async () => {

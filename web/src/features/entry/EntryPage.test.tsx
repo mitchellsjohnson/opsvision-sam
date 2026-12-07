@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { useLocation } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { axe } from 'vitest-axe'
-import { lockHandlers, periodLock } from '../../test/lockFixtures'
+import { deferred, lockHandlers, periodLock, recordDialogTitles, trackInFlight } from '../../test/lockFixtures'
 import { API, server, state } from '../../test/server'
 import { renderApp } from '../../test/utils'
 import { viewHandlers } from '../../test/viewFixtures'
@@ -152,6 +152,40 @@ describe('EntryPage with a locked month', () => {
       'Oct 2026 is locked. Changes you save are recorded as revisions. Reason: Board pack sent',
     )
     expect(fake.requests).toEqual([{ method: 'PUT', period: '2026-M10', body: { reason: 'Board pack sent' } }])
+  })
+
+  it('keeps the Lock confirmation, its button disabled, until the month has refreshed', async () => {
+    const fake = lockHandlers()
+    server.use(...fake.handlers)
+    const { user } = setup(ROUTE)
+    await screen.findByRole('table', { name: 'Main scorecard, Oct 2026' })
+    const held = deferred()
+    let entryHeld = false
+    server.use(
+      http.get(`${API}/v1/scorecards/:sc/entry`, async () => {
+        entryHeld = true
+        await held.promise
+        return HttpResponse.json({ period: '2026-M10', rows: entryRows('2026-M10', 'Unit A') })
+      }),
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Lock month' }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Lock Oct 2026?' })
+    const shown = recordDialogTitles()
+    const inFlight = trackInFlight()
+    await user.click(within(dialog).getByRole('button', { name: 'Lock month' }))
+    await waitFor(() => expect(entryHeld && inFlight.count() === 1).toBe(true))
+    inFlight.stop()
+    const submit = within(dialog).getAllByRole('button').at(-1) as HTMLButtonElement
+    expect(submit.textContent).toBe('Locking…')
+    expect(submit.disabled).toBe(true)
+    await user.click(submit)
+
+    held.release()
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    shown.stop()
+    expect(shown.titles).toEqual(['Lock Oct 2026?'])
+    expect(fake.requests).toEqual([{ method: 'PUT', period: '2026-M10', body: {} }])
   })
 
   it('announces a lock and an unlock in the same status region', async () => {
