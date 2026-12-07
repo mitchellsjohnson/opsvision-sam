@@ -729,11 +729,12 @@ func Build(ctx context.Context, st store.Store, tenant domain.Tenant, scorecardI
 	}
 	cur := pointsBySlot(pts)
 	use := useSet(ans.UseRecords)
-	p.Writes = writesFor(wantAfter, notes, cur, func(period.Period) bool { return false }, use)
+	var waiting []store.DataWrite
+	p.Writes, waiting = writesFor(wantAfter, notes, cur, before.locks.Frozen(), use)
 
 	p.Story, err = buildStory(storyInput{
 		tenant: tenant, before: before, after: &after, data: pts, overrides: ovs, cur: cur, use: use,
-		wantBefore: wantBefore, wantAfter: wantAfter, writes: p.Writes, newIDs: newIDs,
+		wantBefore: wantBefore, wantAfter: wantAfter, writes: p.Writes, waiting: waiting, newIDs: newIDs,
 	})
 	if err != nil {
 		return Plan{}, err
@@ -745,7 +746,7 @@ func Build(ctx context.Context, st store.Store, tenant domain.Tenant, scorecardI
 	}
 	laterDate := hasPrev && prev.Before(asOf)
 	p.Story.SameRecords = len(p.Revisions) == 0 && laterDate && p.Counts.Unchanged > 0 && p.Counts.Unmatched == 0
-	p.Story.NothingChanged = len(p.Revisions) == 0 && len(p.Writes) == 0 && !laterDate
+	p.Story.NothingChanged = len(p.Revisions) == 0 && len(p.Writes) == 0 && len(waiting) == 0 && !laterDate
 	return p, nil
 }
 
@@ -932,9 +933,9 @@ func ApplyVia(ctx context.Context, st store.Store, tenant domain.Tenant, scoreca
 		return fmt.Errorf("apply plan: saving snapshot %s: %w", sn.ID, err)
 	}
 
-	// Records belong to the tenant, so every scorecard's derived values move.
-	// The typed slots the admin chose records for are the previewed
-	// scorecard's.
+	// Records belong to the tenant, so every scorecard's derived values move,
+	// each but in its own locked months. The typed slots the admin chose
+	// records for are the previewed scorecard's.
 	cards, err := st.ListScorecards(ctx, tenant.ID)
 	if err != nil {
 		return err
@@ -951,7 +952,7 @@ func ApplyVia(ctx context.Context, st store.Store, tenant domain.Tenant, scoreca
 		if id == scorecardID {
 			use = ans.UseRecords
 		}
-		writes, err := Recalculate(ctx, st, tenant, id, func(period.Period) bool { return false }, use)
+		writes, err := Recalculate(ctx, st, tenant, id, use, nil)
 		if err != nil {
 			return fmt.Errorf("apply plan: recalculating derived values of scorecard %s: %w", id, err)
 		}

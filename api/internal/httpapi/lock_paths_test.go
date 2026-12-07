@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"opsvision/internal/domain"
+	"opsvision/internal/period"
 )
 
 type revisionJSON struct {
@@ -317,4 +318,158 @@ func TestPeriodLockWritePaths(t *testing.T) {
 			t.Errorf("revision = %+v, want import %s and only 2025-M02 keys", r, up.ImportID)
 		}
 	})
+
+	t.Run("records import/admin/preview and apply per scorecard", func(t *testing.T) {
+		e := newTestEnv(t)
+		seedRecords(t, e)
+		addQualityScorecard(t, e, "sc2")
+		applyDefects(t, e)
+		lockMonth(t, e, "sc", "2026-M09")
+
+		id := e.createCSVImport(t, "t1", readDefects(t))
+		var pv lockedRecordsPreviewJSON
+		e.expect(t, 200, e.tokens["t1-admin"], "POST", "/imports/"+id+"/records-preview", recordsBodyAsOf("2026-10-15"), &pv)
+		if !slices.ContainsFunc(pv.Story.LockedWaiting, func(l storyLineJSON) bool { return l.Period == "2026-M09" && l.SubjectID == "checkout" }) {
+			t.Errorf("lockedWaiting = %+v, want the September checkout line", pv.Story.LockedWaiting)
+		}
+		for _, l := range pv.Story.Lines {
+			if l.Period == "2026-M09" {
+				t.Errorf("story line in the locked month: %+v", l)
+			}
+		}
+		if !slices.ContainsFunc(pv.Story.Lines, func(l storyLineJSON) bool { return l.Period == "2026-M10" }) {
+			t.Errorf("story lines = %+v, want the open October lines", pv.Story.Lines)
+		}
+
+		e.expect(t, 200, e.tokens["t1-admin"], "POST", "/imports/"+id+"/apply", map[string]any{"planId": pv.PlanID, "answers": defectAnswers()}, nil)
+		if v := derivedValue(t, e, "sc", "defect_days", "checkout", "2026-M09"); v != 15 {
+			t.Errorf("sc's locked September defect days = %v, want 15 unchanged", v)
+		}
+		if v := derivedValue(t, e, "sc", "defect_days", "checkout", "2026-M10"); v != 15 {
+			t.Errorf("sc's open October defect days = %v, want 15", v)
+		}
+		if v := derivedValue(t, e, "sc2", "defect_days", "checkout", "2026-M09"); v != 30 {
+			t.Errorf("sc2's open September defect days = %v, want 30: only sc locks it", v)
+		}
+	})
+
+	t.Run("methodology publish/admin", func(t *testing.T) {
+		e := newTestEnv(t)
+		seedRecords(t, e)
+		applyDefects(t, e)
+		applyDefectsAsOf(t, e, "2026-10-15")
+		sep := derivedValue(t, e, "sc", "defect_points_sum", "checkout", "2026-M09")
+		oct := derivedValue(t, e, "sc", "defect_points_sum", "checkout", "2026-M10")
+		lockMonth(t, e, "sc", "2026-M09")
+
+		flat := map[string]float64{"P1": 1, "P2": 1, "P3": 1, "P4": 1, "none": 1}
+		v := saveDraft(t, e, newDraft(t, e, "sc", "Flat", ""), defectMethodology(flat))
+		e.expect(t, 200, e.tokens["t1-admin"], "POST", "/scorecards/sc/versions/"+v.ID+"/publish", map[string]any{"effectiveFrom": "2026-M09"}, nil)
+		if got := derivedValue(t, e, "sc", "defect_points_sum", "checkout", "2026-M09"); got != sep {
+			t.Errorf("locked September after publish = %v, want %v unchanged", got, sep)
+		}
+		if got := derivedValue(t, e, "sc", "defect_points_sum", "checkout", "2026-M10"); got == oct {
+			t.Errorf("open October after publish = %v, want it recalculated from %v", got, oct)
+		}
+	})
+
+	t.Run("batch/admin/clear derived in a locked month", func(t *testing.T) {
+		e := newTestEnv(t)
+		seedRecords(t, e)
+		applyDefects(t, e)
+		admin := e.tokens["t1-admin"]
+		typed := map[string]any{"measureKey": "defect_points_sum", "subjectId": "checkout", "period": "2026-M09", "value": 900, "expectedRevision": 1}
+		e.expect(t, 200, admin, "POST", "/scorecards/sc/data:batch", batchBody(typed), nil)
+		lockMonth(t, e, "sc", "2026-M10")
+		applyDefectsAsOf(t, e, "2026-10-15")
+		if pts := scorecardPoints(t, e, "sc", "2026-M10"); len(pts) != 0 {
+			t.Fatalf("locked October was written by the records apply: %+v", pts)
+		}
+		lockMonth(t, e, "sc", "2026-M09")
+
+		dp, _ := storedPoint(t, e, "defect_points_sum", "checkout", sep2026)
+		clear := map[string]any{"measureKey": "defect_points_sum", "subjectId": "checkout", "period": "2026-M09", "clear": true, "expectedRevision": dp.Revision}
+		e.expect(t, 200, admin, "POST", "/scorecards/sc/data:batch", batchBody(clear), nil)
+		if dp, ok := storedPoint(t, e, "defect_points_sum", "checkout", sep2026); !ok || dp.Source != domain.SourceRecords || dp.Value == nil {
+			t.Errorf("cleared September = %+v, want the value from records restored", dp)
+		}
+		if pts := scorecardPoints(t, e, "sc", "2026-M10"); len(pts) != 0 {
+			t.Errorf("the clear recalculated locked October too: %+v", pts)
+		}
+		wantOneRevision(t, e, "sc", "data.batch", "2026-M09")
+	})
+}
+
+type storyLineJSON struct {
+	Period    string `json:"period"`
+	MetricKey string `json:"metricKey"`
+	SubjectID string `json:"subjectId"`
+}
+
+type lockedRecordsPreviewJSON struct {
+	PlanID string `json:"planId"`
+	Story  struct {
+		Lines         []storyLineJSON `json:"lines"`
+		LockedWaiting []storyLineJSON `json:"lockedWaiting"`
+	} `json:"story"`
+}
+
+func recordsBodyAsOf(asOf string) map[string]any {
+	b := previewBody(defectAnswers())
+	b["asOf"] = asOf
+	return b
+}
+
+// applyDefectsAsOf uploads the defects export again as of asOf and applies it.
+func applyDefectsAsOf(t *testing.T, e *testEnv, asOf string) {
+	t.Helper()
+	id := e.createCSVImport(t, "t1", readDefects(t))
+	plan := previewPlan(t, e, id, recordsBodyAsOf(asOf))
+	e.expect(t, 200, e.tokens["t1-admin"], "POST", "/imports/"+id+"/apply", map[string]any{"planId": plan, "answers": defectAnswers()}, nil)
+}
+
+// addQualityScorecard adds a second scorecard with seedRecords' methodology.
+func addQualityScorecard(t *testing.T, e *testEnv, id string) {
+	t.Helper()
+	ctx := context.Background()
+	pub := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := e.store.PutScorecard(ctx, "t1", domain.Scorecard{ID: id, Name: "Quality two"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.PutVersion(ctx, "t1", domain.MethodologyVersion{
+		ID: "v1", ScorecardID: id, Name: "2026", Status: domain.VersionPublished, PublishedAt: &pub,
+		EffectiveFrom: sep2026, Content: defectMethodology(defectWeights),
+	}, 0); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func scorecardPoints(t *testing.T, e *testEnv, sc, per string) []domain.DataPoint {
+	t.Helper()
+	p, err := period.Parse(per)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pts, _, err := e.store.ListData(context.Background(), "t1", sc, []int{p.FY})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []domain.DataPoint
+	for _, dp := range pts {
+		if dp.Period == p {
+			out = append(out, dp)
+		}
+	}
+	return out
+}
+
+func derivedValue(t *testing.T, e *testEnv, sc, measure, subject, per string) float64 {
+	t.Helper()
+	for _, dp := range scorecardPoints(t, e, sc, per) {
+		if dp.MeasureKey == measure && dp.SubjectID == subject && dp.Value != nil {
+			return *dp.Value
+		}
+	}
+	t.Fatalf("no %s/%s/%s on %s", measure, subject, per, sc)
+	return 0
 }

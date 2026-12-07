@@ -494,7 +494,8 @@ func (s *Server) BatchSaveData(ctx context.Context, req BatchSaveDataRequestObje
 
 // restoreCleared recalculates a scorecard's derived values when the batch
 // cleared a derived measure's point, and returns the points written, by
-// writeKey.
+// writeKey. Of the locked months, only those the batch wrote are
+// recalculated.
 func (s *Server) restoreCleared(ctx context.Context, p auth.Principal, scorecardID string, ws *writeSet) (map[string]domain.DataPoint, error) {
 	cleared := false
 	for i, w := range ws.writes {
@@ -505,7 +506,7 @@ func (s *Server) restoreCleared(ctx context.Context, p auth.Principal, scorecard
 	if !cleared {
 		return nil, nil
 	}
-	writes, err := recordimport.Recalculate(ctx, s.store, *p.Tenant, scorecardID, func(period.Period) bool { return false }, nil)
+	writes, err := recordimport.Recalculate(ctx, s.store, *p.Tenant, scorecardID, nil, ws.periods)
 	if err != nil || len(writes) == 0 {
 		return nil, err
 	}
