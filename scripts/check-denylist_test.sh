@@ -40,4 +40,33 @@ rc=$?
 if [ "$rc" -eq 0 ]; then pass "unset exits 0"; else fail "unset: expected exit 0, got $rc"; fi
 if printf '%s' "$err" | grep -q 'no denylist configured'; then pass "unset warns"; else fail "unset: missing warning: $err"; fi
 
+QUIET_MSG='check-denylist: denied terms found (details withheld; run locally)'
+QUIET_LIST="$(printf 'unrelated-term\nzz-canary-term-7f3a')"
+LEAK_FILE=zz-leak-file-7f3a.txt
+SUMMARY="$TMP/step-summary.md"
+: > "$SUMMARY"
+
+OPSVISION_DENYLIST="$QUIET_LIST" bash "$SCRIPT" --quiet >/dev/null 2>&1
+rc=$?
+if [ "$rc" -eq 0 ]; then pass "quiet clean exits 0"; else fail "quiet clean: expected exit 0, got $rc"; fi
+
+printf 'first line\nsee Zz-Canary-Term-7f3a here\n' > "$LEAK_FILE"
+git add "$LEAK_FILE"
+
+out="$(OPSVISION_DENYLIST="$QUIET_LIST" GITHUB_STEP_SUMMARY="$SUMMARY" bash "$SCRIPT" --quiet 2>&1)"
+rc=$?
+if [ "$rc" -eq 1 ]; then pass "quiet match exits 1"; else fail "quiet match: expected exit 1, got $rc"; fi
+if [ "$out" = "$QUIET_MSG" ]; then pass "quiet output is the generic line"; else fail "quiet output is not exactly the generic line"; fi
+if printf '%s' "$out" | grep -qi 'zz-canary-term-7f3a'; then fail "quiet output leaks the matched term"; else pass "quiet output withholds the matched term"; fi
+if printf '%s' "$out" | grep -qi 'unrelated-term'; then fail "quiet output leaks an unmatched term"; else pass "quiet output withholds unmatched terms"; fi
+if printf '%s' "$out" | grep -qF "$LEAK_FILE"; then fail "quiet output leaks the file name"; else pass "quiet output withholds the file name"; fi
+if printf '%s' "$out" | grep -qF ':2:'; then fail "quiet output leaks the line number"; else pass "quiet output withholds the line number"; fi
+if [ ! -s "$SUMMARY" ]; then pass "quiet leaves the step summary empty"; else fail "quiet wrote to the step summary"; fi
+
+out="$(OPSVISION_DENYLIST="$QUIET_LIST" GITHUB_STEP_SUMMARY="$SUMMARY" bash -x "$SCRIPT" --quiet 2>&1)"
+rc=$?
+if [ "$rc" -eq 1 ]; then pass "quiet under xtrace exits 1"; else fail "quiet under xtrace: expected exit 1, got $rc"; fi
+if printf '%s' "$out" | grep -qi -e 'zz-canary-term-7f3a' -e 'unrelated-term'; then fail "quiet under xtrace leaks a term"; else pass "quiet under xtrace withholds terms"; fi
+if printf '%s' "$out" | grep -qF "$LEAK_FILE"; then fail "quiet under xtrace leaks the file name"; else pass "quiet under xtrace withholds the file name"; fi
+
 exit "$FAILED"

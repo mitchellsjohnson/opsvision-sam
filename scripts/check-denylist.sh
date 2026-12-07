@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Name guard: fail if any tracked file contains a denied term.
 #
-# Usage: scripts/check-denylist.sh [path...]
+# Usage: scripts/check-denylist.sh [--quiet] [path...]
+#
+# --quiet stops at the first match and prints only a generic failure, for logs
+# others can read (CI).
 #
 # Terms are newline-separated and come from $OPSVISION_DENYLIST (e.g. a CI
 # secret) or, if that is unset/empty, the untracked file .denylist in the
@@ -11,6 +14,13 @@
 # Prints file:line:term for each match and exits 1 if any are found.
 # Exits 0 (with a warning on stderr) if no list is configured.
 set -u
+
+quiet=0
+if [ "${1:-}" = "--quiet" ]; then
+  quiet=1
+  shift
+  set +x
+fi
 
 terms=""
 if [ -n "${OPSVISION_DENYLIST:-}" ]; then
@@ -34,6 +44,7 @@ while IFS= read -r term; do
   matches="$(git grep -n -i -F -I -e "$term" -- "$@" 2>/dev/null)"
   if [ -n "$matches" ]; then
     found=1
+    [ "$quiet" -eq 1 ] && break
     # Report file:line:term without echoing the surrounding content.
     printf '%s\n' "$matches" | awk -F: -v t="$term" '{ print $1 ":" $2 ":" t }'
   fi
@@ -42,7 +53,11 @@ $terms
 EOF
 
 if [ "$found" -ne 0 ]; then
-  echo "check-denylist: denied terms found in tracked files" >&2
+  if [ "$quiet" -eq 1 ]; then
+    echo "check-denylist: denied terms found (details withheld; run locally)" >&2
+  else
+    echo "check-denylist: denied terms found in tracked files" >&2
+  fi
   exit 1
 fi
 exit 0
