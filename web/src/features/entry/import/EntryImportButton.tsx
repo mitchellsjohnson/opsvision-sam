@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { CircleCheck, FileSpreadsheet, Info, LoaderCircle, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useId, useReducer, useRef, useState } from 'react'
-import { ApiError } from '../../../api/errors'
+import { ApiError, isPeriodLocked } from '../../../api/errors'
 import {
   useApplyEntryImport,
   useCreateEntryImport,
@@ -38,7 +38,8 @@ export interface EntryImportButtonProps {
 
 export function EntryImportButton(props: EntryImportButtonProps) {
   const [open, setOpen] = useState(false)
-  if (props.metrics.length === 0) return null
+  // An open dialog stays when the rows turn read-only (a lock refusal), so its message can be read.
+  if (props.metrics.length === 0 && !open) return null
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger asChild>
@@ -168,6 +169,8 @@ function ImportFlow({
         } catch (again) {
           send({ type: 'failed', message: messageOf(again) })
         }
+      } else if (isPeriodLocked(err)) {
+        send({ type: 'failed', message: `${periodLabel} is locked. Only an admin can change its values.` })
       } else if (err instanceof ApiError && err.code === 'already_applied') {
         send({
           type: 'failed',

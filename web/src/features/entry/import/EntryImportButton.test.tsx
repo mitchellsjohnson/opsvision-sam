@@ -5,7 +5,8 @@ import { axe } from 'vitest-axe'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { components } from '../../../api/schema'
 import { UPLOAD_ORIGIN } from '../../../test/methodologyFixtures'
-import { API, server } from '../../../test/server'
+import { periodLockedResponse } from '../../../test/lockFixtures'
+import { API, server, state } from '../../../test/server'
 import { renderApp } from '../../../test/utils'
 import { viewHandlers } from '../../../test/viewFixtures'
 import { MAX_UPLOAD_BYTES } from '../../import/recordsModel'
@@ -430,5 +431,42 @@ describe('EntryImportButton', () => {
     const { user } = setup()
     await openDialog(user)
     expect((await axe(document.body)).violations).toEqual([])
+  })
+
+  it('lists the cells of a locked month as skipped, saying why', async () => {
+    state.role = 'contributor'
+    const { h, user } = setup()
+    h.previewAnswers = [
+      {
+        ...nothingChanged(),
+        counts: { changes: 0, unchanged: 0, skipped: 1, otherMonths: 0, problems: 0 },
+        skipped: [{ ...fullPreview().skipped[0]!, subjectId: 'unit-a', subjectName: 'Unit A', reason: 'locked' }],
+      },
+    ]
+    const dialog = await openDialog(user)
+    await uploadFile(user, dialog)
+    expect(section(dialog, 'Skipped').textContent).toContain(
+      'The month is locked; only an admin can change it. The file has 7.',
+    )
+    expect(within(dialog).queryByRole('button', { name: /^Apply/ })).toBeNull()
+  })
+
+  it('says the month is locked when the apply is refused, and does not preview again', async () => {
+    state.role = 'contributor'
+    const { h, user } = setup()
+    h.failNextApply = () => {
+      for (const r of h.rows) r.canEdit = false
+      return periodLockedResponse([PERIOD])
+    }
+    const dialog = await openDialog(user)
+    await uploadFile(user, dialog)
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes to Oct 2026' }))
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert.textContent).toContain('filled.xlsx could not be imported. Oct 2026 is locked. Only an admin can change its values.')
+    expect(h.previews).toHaveLength(1)
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Value, Closed items, Unit B', hidden: true }).getAttribute('aria-readonly')).toBe('true'),
+    )
+    expect(screen.getByRole('dialog', { name: 'Import from Excel' })).toBe(dialog)
   })
 })
