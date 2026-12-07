@@ -91,7 +91,8 @@ A metric-month's **company standing** is its company (root unit) cell for the mo
 - The requirement is a **tenant fact**, computed from every subject, not from what the reader can see.
 - The status is after overrides; an override that sets the status is shown in the card.
 - Per-subject bands: each subject's own rule decides its best status (row 4).
-- **Coarse metrics** (quarterly, twice-yearly, yearly) are judged at their own period: the summary belongs to `2026-Q3`, and the **month that closes the period** (Sep for Q3 with a January fiscal year) is the one whose publication requires it. Other months show the counted period's summary.
+- **Coarse metrics** (quarterly, twice-yearly, yearly) are judged at their own period: the summary belongs to `2026-Q3`, and the **month that closes the period** (Sep for Q3 with a January fiscal year) is the one whose publication requires it. Other months show the counted period's summary. A request about the period itself, with no month (`getMetricSummary`, `putMetricSummary`), resolves it to its **last month**: the requirement it returns is the closing month's (kept decision, 2026-12-07: it is the only month whose gate lists the period, so the answer matches the gate).
+- **One top-level unit.** The company is the single top-level org unit in the month. An organization with two or more top-level units in a month has no company standing, so no summary is required or can be written for that month and the gate does not block it (kept decision, 2026-12-07; the reason is in §9.7).
 - YTD columns never require a summary.
 - **Optional summaries**: an admin may write one for a perfect metric; it shows like any other and never blocks.
 
@@ -115,7 +116,7 @@ Every cell with a gap (any subject, any period) has **attribution**: `rca.Attrib
 | Kind (how it is recognized) | Ideal | Gap and headline | Evidence |
 |---|---|---|---|
 | **Downtime** (`chartKind: uptime`, or an incident link with mode `downtime` on the metric, §5.5) | 100% | `100 − displayed` points; minutes from the reported downtime (§5.1). `0.94 pts short of 100% · 7h 00m down` | Incidents (§5) |
-| **Downtime, company of an item metric** (no company value) | 100% | `6 of 24 services below 100% · worst Webhooks 99.06%` | Worst contributors (§4.6), incidents deduplicated |
+| **Downtime, company of an item metric** (no company value) | 100% | `13 of 21 services below 100% · worst Webhooks 99.06%` | Worst contributors (§4.6), incidents deduplicated |
 | **Ratio percent, higher is better** (`percent0/1/2`, direction higher, formula a ratio of two measures: `rca.RatioParts`) | 100% | `100 − displayed` points and the shortfall in the denominator's unit. `27 pts short of 100% · 3 of 11 epics missed` | Records behind the denominator that are not in the numerator (§6.1); else the parts only |
 | **Percent, higher is better, not a ratio** | 100% | `5 pts short of 100%` | Parts if the formula has them; else none |
 | **Percent, lower is better** (not money plan) | none | Distance past the best band's edge. `4 pts above the Green line (10% or less)` | Records, if derived |
@@ -477,7 +478,7 @@ MetricSummary:
     requirement: { type: string, enum: [required, optional] }
     requirementReason: { type: string, example: 'Below 100% (99.97%)' }
     state: { type: string, enum: [missing, written, stale, optional] }
-    standing: { type: object, required: [display, status, headline], properties: { display: { type: string }, status: { type: string }, headline: { type: string, example: '6 of 24 services below 100% · worst Webhooks 99.06%' } } }
+    standing: { type: object, required: [display, status, headline], properties: { display: { type: string }, status: { type: string }, headline: { type: string, example: '13 of 21 services below 100% · worst Webhooks 99.06%' } } }
     text: { type: string }
     links: { type: array, items: { $ref: '#/components/schemas/RcaLink' }, description: 'All links in getMetricSummary and full lists; the first 3 elsewhere.' }
     linksTotal: { type: integer, minimum: 0 }
@@ -713,10 +714,10 @@ Mockups `summaries-needed-1440.png`, `-390.png`. Route `/scorecards/:sc/exec-sum
   Exec summaries needed for Oct 2026 (3), required to publish:
   - Weighted support backlog · 588 Red · 138 above the Green line
   - Deployment uptime · 99.63% Red · worst Notification Relay - Multi-Region Active
-  - Security training completion · 94% Green · 6 pts short of 100%
+  - Security training completion · 91% Green · 9 pts short of 100%
   https://{host}/scorecards/service-fulfillment/exec-summaries?period=2026-M10
   ```
-- Table (≥ 640px), grouped by category (`th scope="rowgroup"`): **Metric** (`th scope="row"`) · **This month** (value + chip, or `worst {item} {value}`) · **Why it's required** (`Red`, `Below 100% (94%)`, `6 of 24 services below 100%`) · **Attribution** (`3 incidents · 0.09 pts not explained`, `3 of 11 epics missed`, `Nothing linked`) · **Exec summary** (tag, or excerpt `line-clamp-2` + `Avery Admin · Nov 2` + `12 links`) · action: admins `Write` (primary 28px) / `Review` / `Edit`; others `Open`. The action opens the Why card for the company cell (with its value row); after Save the row updates in place, focus stays, live region `Exec summary saved for Uptime`.
+- Table (≥ 640px), grouped by category (`th scope="rowgroup"`): **Metric** (`th scope="row"`) · **This month** (value + chip, or `worst {item} {value}`) · **Why it's required** (`Red`, `Below 100% (91%)`, `13 of 21 services below 100%`) · **Attribution** (`3 incidents · 0.09 pts not explained`, `3 of 11 epics missed`, `Nothing linked`) · **Exec summary** (tag, or excerpt `line-clamp-2` + `Avery Admin · Nov 2` + `12 links`) · action: admins `Write` (primary 28px) / `Review` / `Edit`; others `Open`. The action opens the Why card for the company cell (with its value row); after Save the row updates in place, focus stays, live region `Exec summary saved for Uptime`.
 - Phones: one `li` card per metric, full-width 40px action.
 - Empty: `Every exec summary for Oct 2026 is written. The month can be published.` (+ `Go to the Report ›`); nothing required: `Every metric is at 100% this month; no exec summary is required.`
 - Deep link `?why={metric}` opens that metric's card on load.
@@ -829,9 +830,9 @@ Local working folder `.superpowers/sdd/2026-11-20-metric-rca/mockups/` (not comm
 
 The demo (landed in T2c, reworked in T2c′) has an `incident` record type with `explains` links to `uptime` and `deployment_uptime`, one incident snapshot (as-of 2026-11-01) and, after the rework, **company-level exec summaries by Avery Admin** for Oct 2026:
 
-- **Written:** Uptime (`Webhooks lost 7h to a queue saturation after the 3 Oct deploy (INC-2041) and an overlapping crash loop and DNS fault on 17 Oct; Analytics Ingest and Search had short incidents. 40m on Webhooks has no incident.`, 4 links); Epics delivered on time (2 links); Incident postmortems on time.
+- **Written (7 required):** Uptime (`Webhooks lost 7h to a queue saturation after the 3 Oct deploy (INC-2041) and an overlapping crash loop and DNS fault on 17 Oct; Analytics Ingest and Search had short incidents. 40m on Webhooks has no incident.`, 4 links; standing `13 of 21 services below 100% · worst Webhooks 99.06%`); Epics delivered on time (2 links); Weighted defect score; Customer satisfaction; Concepts delivered on budget; Incident postmortems on time; Open-source risk SLO. Concepts delivered expected value has an optional summary for `2026-Q3`.
 - **Stale:** Spend vs plan (basis display differs), so the Report shows the stale line.
-- **Missing (required):** Deployment uptime, Weighted support backlog, Security training completion (Green below 100%) — so the Oct Report shows the required block and Publish is disabled until an admin writes them.
+- **Missing (required):** Deployment uptime (`6 of 9 deployments below 100%`), Weighted support backlog, Security training completion (91%, Green below 100%) — so the Oct Report shows the required block and Publish is disabled until an admin writes them.
 - The previous per-cell notes (Webhooks, Search, Checkout epics; one by the contributor) are removed.
 - The metric names above are the intended shape; T2c′ pins each set to metrics the seed actually makes required (if a named metric is perfect in the seed, it picks another of the same kind and updates this list), and its test asserts the gate reports exactly the missing set.
 - Sep 2026 gets a summary for every required metric, so the demo has one publishable month.
