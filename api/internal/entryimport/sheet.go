@@ -156,6 +156,7 @@ var ErrOtherScorecard = errors.New("this sheet is for another scorecard")
 
 type metaColumn struct {
 	col     string
+	num     int
 	measure string
 	period  period.Period
 }
@@ -219,7 +220,8 @@ func ParseSheet(wb *xlsx.Workbook, scorecardID string) (Offer, error) {
 		if len(cols) == MaxColumns {
 			return Offer{}, fmt.Errorf("%s names more than %d columns; download a new sheet from Enter data", MetaSheet, MaxColumns)
 		}
-		cols = append(cols, metaColumn{col: col, measure: vals[1], period: per})
+		num, _, _ := xlsx.SplitRef(col + "1")
+		cols = append(cols, metaColumn{col: col, num: num, measure: vals[1], period: per})
 	}
 	meta := func(k string) string {
 		if v, ok := kv[k]; ok {
@@ -248,9 +250,9 @@ func ParseSheet(wb *xlsx.Workbook, scorecardID string) (Offer, error) {
 		return Offer{}, fmt.Errorf("the sheet %q is missing; download a new sheet from Enter data", xlsx.Echo(meta("dataSheet")))
 	}
 
-	colIndex := make(map[string]int, len(cols))
+	colIndex := make(map[int]int, len(cols))
 	for i, mc := range cols {
-		colIndex[mc.col] = i
+		colIndex[mc.num] = i
 	}
 	type present struct {
 		col  int
@@ -258,7 +260,7 @@ func ParseSheet(wb *xlsx.Workbook, scorecardID string) (Offer, error) {
 	}
 	byRow := map[int][]present{}
 	for ref, c := range data.Cells {
-		col, row, ok := splitRef(ref)
+		col, row, ok := xlsx.SplitRef(ref)
 		if i, mapped := colIndex[col]; ok && mapped && row >= firstRow {
 			byRow[row] = append(byRow[row], present{i, c})
 		}
@@ -337,15 +339,4 @@ func unreadable(text string) string {
 
 func cellText(sh *xlsx.Sheet, col string, row int) string {
 	return strings.TrimSpace(sh.Cells[col+strconv.Itoa(row)].Text)
-}
-
-// splitRef splits a canonical cell reference such as "AB12" into its column
-// letters and row.
-func splitRef(ref string) (col string, row int, ok bool) {
-	i := strings.IndexFunc(ref, func(r rune) bool { return r >= '0' && r <= '9' })
-	if i <= 0 {
-		return "", 0, false
-	}
-	n, err := strconv.Atoi(ref[i:])
-	return ref[:i], n, err == nil
 }

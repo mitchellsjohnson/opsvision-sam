@@ -720,7 +720,7 @@ func parseSheet(name string, data []byte, sst []string, maxCells, maxText int, w
 				}
 			}
 			if ref != "" {
-				col, row, ok := splitRef(ref)
+				col, row, ok := SplitRef(ref)
 				if !ok {
 					return nil, fmt.Errorf("xlsx: %s: invalid cell reference %q", name, ref)
 				}
@@ -909,8 +909,9 @@ const (
 	maxRow = 1048576
 )
 
-// splitRef parses "AB12" into 1-based column and row.
-func splitRef(ref string) (col, row int, ok bool) {
+// SplitRef parses a cell reference such as "AB12" into its 1-based column
+// and row.
+func SplitRef(ref string) (col, row int, ok bool) {
 	i := 0
 	for i < len(ref) && (ref[i] >= 'A' && ref[i] <= 'Z' || ref[i] >= 'a' && ref[i] <= 'z') {
 		c := int(ref[i] &^ 0x20) // upper-case
@@ -952,7 +953,7 @@ func parseIndex(s string, max int) (int, bool) {
 // canonicalRef returns ref upper-cased and normalised when it is a valid cell
 // reference, otherwise ref unchanged.
 func canonicalRef(ref string) string {
-	if col, row, ok := splitRef(ref); ok {
+	if col, row, ok := SplitRef(ref); ok {
 		return ColumnName(col) + strconv.Itoa(row)
 	}
 	return ref
@@ -972,7 +973,7 @@ func ColumnName(n int) string {
 func (s *Sheet) RowNumbers() []int {
 	seen := map[int]bool{}
 	for ref := range s.Cells {
-		if _, row, ok := splitRef(ref); ok {
+		if _, row, ok := SplitRef(ref); ok {
 			seen[row] = true
 		}
 	}
