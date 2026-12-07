@@ -293,30 +293,33 @@ func TestAttributionLongIDsStayDistinct(t *testing.T) {
 }
 
 // TestBudgetAttributionHostile: valid input built to be as large as JSON
-// allows. 300 incidents in one outage, half from a source named with "&",
-// with keys, titles and severities of "<", ">" and "&" (6 bytes each as
-// JSON) and 2,048-byte links of "&", under a stale company summary with 3
-// links at the title and URL limits, also of "<" and "&". Every page of the
-// service's and the company's cards, first and by cursor, stays under 32 KB.
+// allows. 300 incidents in one outage, with keys, titles and severities of
+// "<", ">" and "&" (6 bytes each as JSON); half from one source with plain
+// 2,048-byte links, half from a source named with "&" with 2,048-byte links
+// of "&", which are dropped. Over them is a stale company summary of "<"
+// with 3 links at the title and URL limits, 2 plain and 1 of "&". Every page
+// of the service's and the company's cards, first and by cursor, stays under
+// 32 KB.
 func TestBudgetAttributionHostile(t *testing.T) {
 	e := newDemoEnv(t)
 	setDowntime(t, e, "checkout-api", 1200)
-	hostileURL := func(prefix string) string {
+	longURL := func(prefix, fill string) string {
 		u := "https://tracker.example/browse?" + prefix
-		return u + strings.Repeat("&", domain.MaxRCAURLBytes-len(u))
+		return u + strings.Repeat(fill, domain.MaxRCAURLBytes-len(u))
 	}
 	for _, source := range []string{"incident-tracker", "status&" + strings.Repeat("&", 200)} {
+		fill := map[bool]string{true: "&", false: "a"}[strings.Contains(source, "&")]
 		incs := make([]incidentFixture, 150)
 		for i := range incs {
 			k := fmt.Sprintf("%s%03d", source[:3], i)
 			incs[i] = incidentFixture{key: k + strings.Repeat("<>&", 300), service: "Checkout API", start: oct(7, 9, 0, 0), length: 20 * time.Minute,
-				severity: strings.Repeat("&", 300), url: hostileURL(k)}
+				severity: strings.Repeat("&", 300), url: longURL(k, fill)}
 		}
 		addIncidentRecords(t, e, source, incs...)
 	}
 	links := make([]domain.RCALink, 3)
 	for i := range links {
-		links[i] = domain.RCALink{Title: strings.Repeat("<", domain.MaxRCATitleRunes), URL: hostileURL(fmt.Sprint(i))}
+		links[i] = domain.RCALink{Title: strings.Repeat("<", domain.MaxRCATitleRunes), URL: longURL(fmt.Sprint(i), map[bool]string{true: "&", false: "a"}[i == 1])}
 	}
 	putSummary(t, e, "uptime", oct2026, strings.Repeat("<", domain.MaxRCATextRunes), links)
 	admin := e.tokens["admin"]
@@ -346,7 +349,13 @@ func TestBudgetAttributionHostile(t *testing.T) {
 			for _, in := range page.Incidents {
 				if strings.Contains(in.Key, "<>&") {
 					seen++
+					if amp := strings.Contains(in.Source, "&"); amp != (in.Url == "") {
+						t.Fatalf("%.12s… from %.8q… has link %.40q", in.Key, in.Source, in.Url)
+					}
 				}
+			}
+			if s := page.Summary; pages == 0 && (s == nil || len(s.Links) != 2 || s.LinksTotal != 3) {
+				t.Fatalf("%s summary = %+v, want the 2 plain links of 3", subject, s)
 			}
 			if page.IncidentsCursor == nil {
 				break
@@ -357,5 +366,15 @@ func TestBudgetAttributionHostile(t *testing.T) {
 		if seen != 300 {
 			t.Errorf("%s lists %d incidents, want 300", subject, seen)
 		}
+	}
+}
+
+// TestCardLimits pins the card's limits to the values spec §6.6 states.
+func TestCardLimits(t *testing.T) {
+	got := []int{importedTitleRunes, importedTitleBytes, importedKeyRunes, importedKeyBytes, importedTagRunes, importedTagBytes, importedURLBytes, noteKeys,
+		attributionResponseBytes, cursorBytes, firstIncidents, firstRecords, attributionPage}
+	want := []int{200, 600, 128, 384, 64, 192, 2048, 5, 32768, 64, 5, 10, 50}
+	if !slices.Equal(got, want) {
+		t.Errorf("limits = %v, want %v", got, want)
 	}
 }
