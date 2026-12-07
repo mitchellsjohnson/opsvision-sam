@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -306,8 +307,12 @@ func TestFailedRevisionAuditKeepsTheRevisionInTheLog(t *testing.T) {
 		}
 		return ovs
 	}
+	var workbookImport string
 	cases := []struct {
 		name    string
+		seed    func(t *testing.T, e *testEnv)
+		sc      string
+		month   string
 		before  func(t *testing.T, e *testEnv)
 		write   func(t *testing.T, e *testEnv)
 		stored  func(t *testing.T, e *testEnv)
@@ -366,6 +371,38 @@ func TestFailedRevisionAuditKeepsTheRevisionInTheLog(t *testing.T) {
 			channel: changeset.AuditAction,
 			key:     "on_time/prod-1/2026-M10",
 		},
+		{
+			name:  "workbook import apply",
+			seed:  seedLegacy,
+			sc:    "sc",
+			month: "2025-M02",
+			before: func(t *testing.T, e *testEnv) {
+				e.putTemplate(t, e.tokens["t1-admin"], sampleTemplate(t, "legacy-1"))
+				workbookImport = e.createImport(t, readSample(t)).ImportID
+				e.parse(t, workbookImport, "legacy-1")
+			},
+			write: func(t *testing.T, e *testEnv) {
+				e.expectError(t, 500, "internal", e.tokens["t1-admin"], "POST", "/imports/"+workbookImport+"/apply", nil)
+			},
+			stored: func(t *testing.T, e *testEnv) {
+				pts, _, err := e.store.ListData(context.Background(), "t1", "sc", []int{2025})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !slices.ContainsFunc(pts, func(dp domain.DataPoint) bool {
+					return writeKey(dp) == "epics_done/north/2025-M02" && dp.Value != nil && *dp.Value == 50
+				}) {
+					t.Errorf("the workbook's 2025-M02 value was not stored")
+				}
+				im, err := e.store.GetImport(context.Background(), "t1", workbookImport)
+				if err != nil || im.Status != importApplied {
+					t.Errorf("import status = %q (err %v), want %q: the import is marked applied before the revision audit", im.Status, err, importApplied)
+				}
+				e.expectError(t, 409, "conflict", e.tokens["t1-admin"], "POST", "/imports/"+workbookImport+"/apply", nil)
+			},
+			channel: changeset.AuditAction,
+			key:     "epics_done/north/2025-M02",
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -374,8 +411,12 @@ func TestFailedRevisionAuditKeepsTheRevisionInTheLog(t *testing.T) {
 			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 			t.Cleanup(func() { slog.SetDefault(prev) })
 
+			sc, month, seed := cmp.Or(c.sc, "ops"), cmp.Or(c.month, "2026-M10"), seedEntry
+			if c.seed != nil {
+				seed = c.seed
+			}
 			e := newTestEnvWith(t, func(st store.Store) store.Store { return failingRevise{st} })
-			seedEntry(t, e)
+			seed(t, e)
 			if c.before != nil {
 				c.before(t, e)
 			}
@@ -386,7 +427,7 @@ func TestFailedRevisionAuditKeepsTheRevisionInTheLog(t *testing.T) {
 				return len(auditPayloads(t, e, c.channel))
 			}
 			channelBefore := channelAudits()
-			lockMonth(t, e, "ops", "2026-M10")
+			lockMonth(t, e, sc, month)
 			c.write(t, e)
 
 			c.stored(t, e)
@@ -402,7 +443,7 @@ func TestFailedRevisionAuditKeepsTheRevisionInTheLog(t *testing.T) {
 					line = l
 				}
 			}
-			for _, want := range []string{"scorecard=ops", "2026-M10", c.key} {
+			for _, want := range []string{"scorecard=" + sc, month, c.key} {
 				if !strings.Contains(line, want) {
 					t.Errorf("log line %q does not name %s", line, want)
 				}
