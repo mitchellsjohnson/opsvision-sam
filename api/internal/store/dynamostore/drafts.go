@@ -98,13 +98,14 @@ func (s *Store) ListDrafts(ctx context.Context, tenantID, userID string) ([]doma
 
 // DeleteDraft implements store.AssistantDraftStore.
 func (s *Store) DeleteDraft(ctx context.Context, tenantID, userID, id string) error {
-	if _, err := s.GetDraft(ctx, tenantID, userID, id); err != nil {
-		return err
-	}
+	// The delete checks the stored owner itself; see the note on legacy rows
+	// above GetThread.
 	_, err := s.client.DeleteItem(ctx, &dynamodb.DeleteItemInput{
-		TableName:           &s.table,
-		Key:                 s.keyOf(tenantPK(tenantID), assistantDraftSK(userID, id)),
-		ConditionExpression: ptrTo("attribute_exists(PK)"),
+		TableName:                 &s.table,
+		Key:                       s.keyOf(tenantPK(tenantID), assistantDraftSK(userID, id)),
+		ConditionExpression:       ptrTo("#u = :u AND #d = :d"),
+		ExpressionAttributeNames:  map[string]string{"#u": "UserID", "#d": "DraftID"},
+		ExpressionAttributeValues: avMap{":u": str(userID), ":d": str(id)},
 	})
 	if isConditionFailed(err) {
 		return store.ErrNotFound

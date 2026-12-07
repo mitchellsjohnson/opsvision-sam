@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/auth0/go-jwt-middleware/v3/core"
 	"github.com/auth0/go-jwt-middleware/v3/jwks"
@@ -274,14 +275,19 @@ var errInvalidToken = errors.New("invalid token")
 var errUnusableSubject = fmt.Errorf("%w: sub is not a usable user ID", errInvalidToken)
 
 // maxLoggedSubject bounds how much of a refused sub reaches the log; a signed
-// token can carry a sub of any length.
+// token can carry a sub of any length. The cut falls on a character
+// boundary; the caller quotes the result, which escapes control characters.
 const maxLoggedSubject = 256
 
 func clipSubject(s string) string {
 	if len(s) <= maxLoggedSubject {
 		return s
 	}
-	return fmt.Sprintf("%s...(%d bytes)", s[:maxLoggedSubject], len(s))
+	cut := maxLoggedSubject
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return fmt.Sprintf("%s...(%d bytes)", s[:cut], len(s))
 }
 
 // verify validates tokenString and returns its identity. Beyond the

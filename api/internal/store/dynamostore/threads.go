@@ -183,26 +183,27 @@ func (s *Store) ListThreads(ctx context.Context, tenantID, userID string) ([]dom
 // condition that it exists) and the messages go in one transaction; a thread
 // with more messages than one transaction holds loses the rest afterwards.
 func (s *Store) DeleteThread(ctx context.Context, tenantID, userID, id string) error {
-	h, err := get[assistantThreadItem](ctx, s, tenantPK(tenantID), assistantThreadSK(userID, id))
-	if err != nil {
-		return err
-	}
-	if h.UserID != userID || h.ThreadID != id {
-		return store.ErrNotFound
-	}
-	msgs, err := s.queryPK(ctx, tenantPK(tenantID), assistantMessagePrefix(userID, id), true)
-	if err != nil {
-		return err
-	}
 	pk := tenantPK(tenantID)
-	header := s.deleteTx(pk, assistantThreadSK(userID, id))
-	header.Delete.ConditionExpression = ptrTo("attribute_exists(PK)")
+	msgs, err := s.queryPK(ctx, pk, assistantMessagePrefix(userID, id), true)
+	if err != nil {
+		return err
+	}
+	// Each delete checks the stored owner itself (see the note on legacy rows
+	// above GetThread), so a row that is not the caller's stays in place.
+	owned := func(sk string) types.TransactWriteItem {
+		tx := s.deleteTx(pk, sk)
+		tx.Delete.ConditionExpression = ptrTo("#u = :u AND #t = :t")
+		tx.Delete.ExpressionAttributeNames = map[string]string{"#u": "UserID", "#t": "ThreadID"}
+		tx.Delete.ExpressionAttributeValues = avMap{":u": str(userID), ":t": str(id)}
+		return tx
+	}
+	header := owned(assistantThreadSK(userID, id))
 	var rest []types.TransactWriteItem
 	for _, m := range msgs {
 		if strAttr(m, "UserID") != userID || strAttr(m, "ThreadID") != id {
 			continue
 		}
-		rest = append(rest, s.deleteTx(pk, strAttr(m, "SK")))
+		rest = append(rest, owned(strAttr(m, "SK")))
 	}
 	n := min(len(rest), maxTxItems-1)
 	if err := s.transact(ctx, append([]types.TransactWriteItem{header}, rest[:n]...)); err != nil {
