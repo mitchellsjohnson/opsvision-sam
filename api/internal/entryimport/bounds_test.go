@@ -227,3 +227,26 @@ func TestParseSheetRefusesASubjectNoOrgUnitCanHave(t *testing.T) {
 		t.Errorf("offer = %+v, want the second row's cell and one problem for the first", o)
 	}
 }
+
+func TestParseSheetRefusesAValueCellLongerThanAnyValueBeforeReadingIt(t *testing.T) {
+	wb := manyColumns(2, 1)
+	long := "NA: " + strings.Repeat("x", maxValueBytes-3)
+	longest := long[:maxValueBytes]
+	wb.Sheets[0].Cells["C4"] = text("C4", long)
+	wb.Sheets[0].Cells["C5"] = text("C5", longest)
+	o, err := ParseSheet(wb, "ops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `cannot read "` + xlsx.Echo(long) + `" as a number or NA`
+	if o.Problems.Total != 1 || o.Problems.Kept[0].Origin != "On time!C4" || o.Problems.Kept[0].Message != want {
+		t.Errorf("problems = %+v, want one for the %d-byte cell C4", o.Problems.Kept, len(long))
+	}
+	if len(o.Cells) != 1 || o.Cells[0].Origin != "On time!C5" || !o.Cells[0].Reading.IsNA() {
+		var at []string
+		for _, c := range o.Cells {
+			at = append(at, c.Origin)
+		}
+		t.Errorf("cells at %v, want only the %d-byte cell C5, read as NA", at, len(longest))
+	}
+}
