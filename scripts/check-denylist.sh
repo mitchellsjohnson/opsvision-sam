@@ -4,17 +4,19 @@
 # Usage: scripts/check-denylist.sh [--quiet] [path...]
 #
 # --quiet (in any position) stops at the first match and prints only a generic
-# failure, for logs others can read (CI). In quiet mode an empty list fails,
-# so a scan that checked nothing never reads as a pass.
+# failure, for logs others can read (CI). In quiet mode an empty term list
+# exits 2 instead of passing. Pathspecs are passed to git grep unchecked, and
+# unknown flags are treated as pathspecs.
 #
 # Terms are newline-separated and come from $OPSVISION_DENYLIST (e.g. a CI
 # secret) or, if that is unset/empty, the untracked file .denylist in the
-# current directory. Matching is case-insensitive and fixed-string, over
+# current directory. Leading and trailing blanks are trimmed from each term.
+# Matching is case-insensitive and fixed-string, over
 # tracked files only (git grep). Binary files are skipped.
 #
 # Prints file:line:term for each match and exits 1 if any are found.
-# Exits 0 (with a warning on stderr) if no list is configured, and 2 if git
-# grep fails.
+# Exits 0 (with a warning on stderr) if no list is configured. Exits 2 when
+# the scan could not run: git grep failed, or quiet mode had no terms.
 set -u
 
 quiet=0
@@ -35,12 +37,13 @@ elif [ -f .denylist ]; then
   terms="$(cat .denylist)"
 fi
 
-# Drop blank lines (an empty pattern would match everything) and CR characters.
-terms="$(printf '%s\n' "$terms" | tr -d '\r' | sed '/^[[:space:]]*$/d')"
+# Drop CR characters, trim blanks around each term, and drop blank lines (an
+# empty pattern would match everything).
+terms="$(printf '%s\n' "$terms" | tr -d '\r' | sed -e 's/^[[:blank:]]*//' -e 's/[[:blank:]]*$//' -e '/^[[:space:]]*$/d')"
 
 if [ -z "$terms" ] && [ "$quiet" -eq 1 ]; then
   echo "check-denylist: the denylist has no terms, so nothing was scanned" >&2
-  exit 1
+  exit 2
 fi
 
 if [ -z "$terms" ]; then

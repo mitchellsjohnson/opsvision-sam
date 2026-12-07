@@ -11,7 +11,8 @@ pass() { echo "PASS: $*"; }
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-cd "$TMP" || exit 1
+mkdir "$TMP/repo" "$TMP/outside"
+cd "$TMP/repo" || exit 1
 git init -q .
 git config user.email test@example.com
 git config user.name test
@@ -74,19 +75,40 @@ rc=$?
 if [ "$rc" -eq 1 ]; then pass "quiet after a pathspec exits 1"; else fail "quiet after a pathspec: expected exit 1, got $rc"; fi
 if [ "$out" = "$QUIET_MSG" ]; then pass "quiet after a pathspec prints only the generic line"; else fail "quiet after a pathspec is not exactly the generic line"; fi
 
+mkdir sub
+echo "nothing here either" > sub/clean.txt
+git add sub/clean.txt
+for args in "--quiet sub" "sub --quiet"; do
+  # shellcheck disable=SC2086
+  out="$(OPSVISION_DENYLIST="$QUIET_LIST" bash "$SCRIPT" $args 2>&1)"
+  rc=$?
+  if [ "$rc" -eq 0 ]; then pass "pathspec ($args) skips the leak file"; else fail "pathspec ($args): expected exit 0, got $rc"; fi
+  if [ -z "$out" ]; then pass "pathspec ($args) prints nothing"; else fail "pathspec ($args) printed output"; fi
+done
+
+PERIOD_FILE=period.txt
+echo "Welcome to zz-canary-term-7f3a." > "$PERIOD_FILE"
+git add "$PERIOD_FILE"
+out="$(OPSVISION_DENYLIST="$(printf 'zz-canary-term-7f3a \t')" bash "$SCRIPT" "$PERIOD_FILE" 2>/dev/null)"
+rc=$?
+if [ "$rc" -eq 1 ]; then pass "padded term exits 1"; else fail "padded term: expected exit 1, got $rc"; fi
+if [ "$out" = "$PERIOD_FILE:1:zz-canary-term-7f3a" ]; then pass "padded term matches the bare name"; else fail "padded term: output is not the trimmed file:line:term"; fi
+
 NO_TERMS_MSG='check-denylist: the denylist has no terms, so nothing was scanned'
 out="$(OPSVISION_DENYLIST="$(printf '  \n\t\n')" bash "$SCRIPT" --quiet 2>&1)"
 rc=$?
-if [ "$rc" -eq 1 ]; then pass "quiet whitespace-only list exits 1"; else fail "quiet whitespace-only list: expected exit 1, got $rc"; fi
+if [ "$rc" -eq 2 ]; then pass "quiet whitespace-only list exits 2"; else fail "quiet whitespace-only list: expected exit 2, got $rc"; fi
 if [ "$out" = "$NO_TERMS_MSG" ]; then pass "quiet whitespace-only list says nothing was scanned"; else fail "quiet whitespace-only list: missing no-terms line: $out"; fi
 
 GREP_FAIL_MSG='check-denylist: git grep failed, so the scan is incomplete'
-NOT_REPO="$(mktemp -d)"
-trap 'rm -rf "$TMP" "$NOT_REPO"' EXIT
+NOT_REPO="$TMP/outside"
+if (cd "$NOT_REPO" && GIT_CEILING_DIRECTORIES="$TMP" git rev-parse --git-dir >/dev/null 2>&1); then
+  fail "outside dir is inside a git repo"
+fi
 for mode in default quiet; do
   flag=()
   [ "$mode" = quiet ] && flag=(--quiet)
-  out="$(cd "$NOT_REPO" && GIT_CEILING_DIRECTORIES="$(dirname "$NOT_REPO")" OPSVISION_DENYLIST="$QUIET_LIST" bash "$SCRIPT" ${flag[@]+"${flag[@]}"} 2>&1)"
+  out="$(cd "$NOT_REPO" && GIT_CEILING_DIRECTORIES="$TMP" OPSVISION_DENYLIST="$QUIET_LIST" bash "$SCRIPT" ${flag[@]+"${flag[@]}"} 2>&1)"
   rc=$?
   if [ "$rc" -eq 2 ]; then pass "$mode outside a repo exits 2"; else fail "$mode outside a repo: expected exit 2, got $rc"; fi
   if [ "$out" = "$GREP_FAIL_MSG" ]; then pass "$mode outside a repo prints only the git grep failure"; else fail "$mode outside a repo is not exactly the git grep failure line"; fi
