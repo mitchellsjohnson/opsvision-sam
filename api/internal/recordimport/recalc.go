@@ -347,6 +347,12 @@ func sameValue(a, b float64) bool {
 
 func refOf(dp domain.DataPoint) CellRef { return CellRef{dp.MeasureKey, dp.SubjectID, dp.Period} }
 
+// writesFor returns the writes that bring the stored points cur to the
+// derived values want. A slot whose point did not come from records keeps it
+// unless use lists the slot. A records point no longer derived is deleted,
+// unless its measure could not be derived for the period (notes.failed).
+// Writes are unconditional, ordered by period, measure, then subject. Writes
+// to frozen cells come back as waiting instead.
 func writesFor(want derived, notes deriveNotes, cur map[CellRef]domain.DataPoint, frozen func(CellRef) bool, use map[CellRef]bool) (writes, waiting []store.DataWrite) {
 	var out []store.DataWrite
 	for k, d := range want {

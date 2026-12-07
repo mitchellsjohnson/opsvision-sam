@@ -933,6 +933,9 @@ func ApplyVia(ctx context.Context, st store.Store, tenant domain.Tenant, scoreca
 		return fmt.Errorf("apply plan: saving snapshot %s: %w", sn.ID, err)
 	}
 
+	// Records belong to the tenant, so every scorecard's derived values move.
+	// The typed slots the admin chose records for are the previewed
+	// scorecard's.
 	cards, err := st.ListScorecards(ctx, tenant.ID)
 	if err != nil {
 		return err
