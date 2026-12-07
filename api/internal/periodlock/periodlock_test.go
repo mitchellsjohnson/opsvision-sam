@@ -66,6 +66,27 @@ func TestMonths(t *testing.T) {
 	}
 }
 
+func TestUnion(t *testing.T) {
+	a := New([]domain.PeriodLock{{ScorecardID: "sc", Period: m(2026, 3), Reason: "a"}, {ScorecardID: "sc", Period: m(2026, 10), Reason: "a"}})
+	b := New([]domain.PeriodLock{{ScorecardID: "sc", Period: m(2026, 10), Reason: "b"}, {ScorecardID: "sc", Period: m(2026, 12), Reason: "b"}})
+	u := a.Union(b)
+	if got, want := u.Months(m(2026, 3), m(2026, 10), m(2026, 11), m(2026, 12)), []period.Period{m(2026, 3), m(2026, 10), m(2026, 12)}; !slices.Equal(got, want) {
+		t.Errorf("union months = %v, want %v", got, want)
+	}
+	if l, _ := u.Covering(m(2026, 10)); l.Reason != "b" {
+		t.Errorf("union lock of 2026-M10 has reason %q, want the argument's", l.Reason)
+	}
+	if _, ok := a.Covering(m(2026, 12)); ok {
+		t.Error("Union changed its receiver")
+	}
+	if got := (Set{}).Union(b).Months(m(2026, 10), m(2026, 12)); len(got) != 2 {
+		t.Errorf("zero Set union months = %v, want both of the argument's", got)
+	}
+	if got := a.Union(Set{}).Months(m(2026, 3), m(2026, 10)); len(got) != 2 {
+		t.Errorf("union with the zero Set months = %v, want both of the receiver's", got)
+	}
+}
+
 func TestRefuse(t *testing.T) {
 	s := testSet()
 	if err := s.Refuse(true, m(2026, 10), y(2026)); err != nil {

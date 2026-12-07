@@ -238,6 +238,24 @@ func (l lockBeforeWrite) PutDataPoints(ctx context.Context, tenantID, scorecardI
 	return saved, lock()
 }
 
+// unlockBeforeWrite removes the lock after the handler has checked the locks
+// and before its PutDataPoints commits.
+type unlockBeforeWrite struct {
+	store.Store
+	month period.Period
+	armed *bool
+}
+
+func (u unlockBeforeWrite) PutDataPoints(ctx context.Context, tenantID, scorecardID string, pts []store.DataWrite, guards ...store.WriteGuard) ([]domain.DataPoint, error) {
+	if *u.armed {
+		*u.armed = false
+		if _, _, err := u.Store.DeletePeriodLock(ctx, tenantID, scorecardID, u.month); err != nil {
+			return nil, err
+		}
+	}
+	return u.Store.PutDataPoints(ctx, tenantID, scorecardID, pts, guards...)
+}
+
 func TestPeriodLockedBetweenCheckAndWrite(t *testing.T) {
 	oct := period.Period{Grain: period.Month, FY: 2026, Index: 10}
 	newEnv := func(t *testing.T) (*testEnv, *bool) {
@@ -302,6 +320,20 @@ func TestPeriodLockedBetweenCheckAndWrite(t *testing.T) {
 		if n := len(auditPayloads(t, e, "period.revise")); n != 0 {
 			t.Errorf("period.revise entries = %d, want 0 for a contributor's write into an open month", n)
 		}
+	})
+
+	t.Run("admin write into a month unlocked mid-request is revised", func(t *testing.T) {
+		armed := new(bool)
+		e := newTestEnvWith(t, func(st store.Store) store.Store { return unlockBeforeWrite{Store: st, month: oct, armed: armed} })
+		seedEntry(t, e)
+		lockMonth(t, e, "ops", "2026-M10")
+		*armed = true
+		e.expect(t, 200, e.tokens["t1-admin"], "POST", batchPath, batchBody(wr("on_time", "prod-1", "2026-M10", 5, 0)), nil)
+		e.wantStored(t, "on_time", "prod-1", "2026-M10", 5, domain.SourceGrid)
+		if *armed {
+			t.Fatal("the lock was never removed during the write")
+		}
+		wantOneRevision(t, e, "ops", revisionDataBatch, "2026-M10")
 	})
 
 	t.Run("admin entry import apply is revised", func(t *testing.T) {
