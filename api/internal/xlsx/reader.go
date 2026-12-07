@@ -75,27 +75,45 @@ type Comment struct {
 	At     *time.Time
 }
 
-type limits struct {
-	maxPart, maxTotal int64
-	maxSheets         int
-	maxCells          int
-	maxWbCells        int
+// Limits are the bounds a read enforces. Open uses DefaultLimits; a caller
+// that expects small workbooks passes tighter ones to OpenWithLimits. Every
+// field must be positive.
+type Limits struct {
+	// MaxPart is the most uncompressed bytes of any one package part.
+	MaxPart int64
+	// MaxTotal is the most uncompressed bytes read across all parts.
+	MaxTotal int64
+	// MaxSheets is the most sheets in the workbook.
+	MaxSheets int
+	// MaxCells is the most <c> elements in one sheet.
+	MaxCells int
+	// MaxWbCells is the most <c> elements across all sheets.
+	MaxWbCells int
+	// MaxCellBytes is the most bytes of text in one cell.
+	MaxCellBytes int
 }
 
-var defaultLimits = limits{
-	maxPart:    MaxPartBytes,
-	maxTotal:   MaxTotalBytes,
-	maxSheets:  MaxSheets,
-	maxCells:   MaxCellsPerSheet,
-	maxWbCells: MaxCellsPerWorkbook,
+// DefaultLimits are the limits of Open. MaxCellBytes is MaxPartBytes, the
+// most any cell could hold anyway.
+func DefaultLimits() Limits {
+	return Limits{
+		MaxPart:      MaxPartBytes,
+		MaxTotal:     MaxTotalBytes,
+		MaxSheets:    MaxSheets,
+		MaxCells:     MaxCellsPerSheet,
+		MaxWbCells:   MaxCellsPerWorkbook,
+		MaxCellBytes: MaxPartBytes,
+	}
 }
 
 // Open reads the workbook in r (an .xlsx zip of the given size).
 func Open(r io.ReaderAt, size int64) (*Workbook, error) {
-	return openWithLimits(r, size, defaultLimits)
+	return OpenWithLimits(r, size, DefaultLimits())
 }
 
-func openWithLimits(r io.ReaderAt, size int64, lim limits) (*Workbook, error) {
+// OpenWithLimits is Open with the given limits, which may be tighter than
+// the defaults.
+func OpenWithLimits(r io.ReaderAt, size int64, lim Limits) (*Workbook, error) {
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
 		return nil, fmt.Errorf("xlsx: not a valid zip archive: %w", err)
@@ -116,7 +134,7 @@ func openWithLimits(r io.ReaderAt, size int64, lim limits) (*Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
-	sheetRefs, err := parseWorkbook(wbPath, wbData, lim.maxSheets)
+	sheetRefs, err := parseWorkbook(wbPath, wbData, lim.MaxSheets)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +174,7 @@ func openWithLimits(r io.ReaderAt, size int64, lim limits) (*Workbook, error) {
 			if err != nil {
 				return nil, err
 			}
-			sh.Cells, err = parseSheet(sheetPath, data, sst, lim.maxCells, &wbCells, lim.maxWbCells)
+			sh.Cells, err = parseSheet(sheetPath, data, sst, lim.MaxCells, lim.MaxCellBytes, &wbCells, lim.MaxWbCells)
 			if err != nil {
 				return nil, err
 			}
@@ -174,7 +192,7 @@ func openWithLimits(r io.ReaderAt, size int64, lim limits) (*Workbook, error) {
 
 type pkg struct {
 	files map[string]*zip.File
-	lim   limits
+	lim   Limits
 	total int64
 }
 
@@ -185,22 +203,22 @@ func (p *pkg) read(name string) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("xlsx: required part %q is missing", name)
 	}
-	if f.UncompressedSize64 > uint64(p.lim.maxPart) {
+	if f.UncompressedSize64 > uint64(p.lim.MaxPart) {
 		return nil, fmt.Errorf("xlsx: part %q declares %d bytes, exceeding MaxPartBytes (%d)",
-			name, f.UncompressedSize64, p.lim.maxPart)
+			name, f.UncompressedSize64, p.lim.MaxPart)
 	}
 	rc, err := f.Open()
 	if err != nil {
 		return nil, fmt.Errorf("xlsx: open part %q: %w", name, err)
 	}
 	defer rc.Close()
-	data, err := readLimited(rc, p.lim.maxPart, name)
+	data, err := readLimited(rc, p.lim.MaxPart, name)
 	if err != nil {
 		return nil, err
 	}
 	p.total += int64(len(data))
-	if p.total > p.lim.maxTotal {
-		return nil, fmt.Errorf("xlsx: reading part %q exceeds MaxTotalBytes (%d)", name, p.lim.maxTotal)
+	if p.total > p.lim.MaxTotal {
+		return nil, fmt.Errorf("xlsx: reading part %q exceeds MaxTotalBytes (%d)", name, p.lim.MaxTotal)
 	}
 	return data, nil
 }
@@ -638,8 +656,9 @@ func parseSharedStrings(name string, data []byte) ([]string, error) {
 }
 
 // parseSheet parses one worksheet. wbCells is the running count of <c>
-// elements across all sheets of the workbook, capped at maxWbCells.
-func parseSheet(name string, data []byte, sst []string, maxCells int, wbCells *int, maxWbCells int) (map[string]Cell, error) {
+// elements across all sheets of the workbook, capped at maxWbCells. A cell's
+// text and formula are each capped at maxText bytes.
+func parseSheet(name string, data []byte, sst []string, maxCells, maxText int, wbCells *int, maxWbCells int) (map[string]Cell, error) {
 	dec := newDecoder(data)
 	cells := map[string]Cell{}
 	rowNum, colNum, count := 0, 0, 0
@@ -708,6 +727,9 @@ func parseSheet(name string, data []byte, sst []string, maxCells int, wbCells *i
 				return nil, parseErr(name, err)
 			}
 			if has {
+				if len(cell.Text) > maxText || len(cell.Formula) > maxText {
+					return nil, fmt.Errorf("xlsx: %s: cell %s holds more than %d bytes of text", name, ref, maxText)
+				}
 				cells[ref] = cell
 			}
 		}

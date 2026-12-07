@@ -481,9 +481,9 @@ func TestRejectsTooManySheets(t *testing.T) {
 
 func TestRejectsTooManyCells(t *testing.T) {
 	b := minimal(t, `<row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>2</v></c><c r="C1"><v>3</v></c></row>`)
-	lim := defaultLimits
-	lim.maxCells = 2
-	_, err := openWithLimits(bytes.NewReader(b), int64(len(b)), lim)
+	lim := DefaultLimits()
+	lim.MaxCells = 2
+	_, err := OpenWithLimits(bytes.NewReader(b), int64(len(b)), lim)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -492,9 +492,9 @@ func TestRejectsTooManyCells(t *testing.T) {
 
 func TestRejectsTotalBytesOverLimit(t *testing.T) {
 	b := minimal(t, `<row r="1"><c r="A1"><v>1</v></c></row>`)
-	lim := defaultLimits
-	lim.maxTotal = 200
-	_, err := openWithLimits(bytes.NewReader(b), int64(len(b)), lim)
+	lim := DefaultLimits()
+	lim.MaxTotal = 200
+	_, err := OpenWithLimits(bytes.NewReader(b), int64(len(b)), lim)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -556,16 +556,16 @@ func TestRejectsTooManyCellsPerWorkbook(t *testing.T) {
 		{Name: "A", Rows: [][]any{{1, 2}}},
 		{Name: "B", Rows: [][]any{{3, 4}}},
 	})
-	lim := defaultLimits
-	lim.maxWbCells = 3 // each sheet (2 cells) is under maxCells; the workbook (4) is over.
-	_, err := openWithLimits(bytes.NewReader(b), int64(len(b)), lim)
+	lim := DefaultLimits()
+	lim.MaxWbCells = 3 // each sheet (2 cells) is under MaxCells; the workbook (4) is over.
+	_, err := OpenWithLimits(bytes.NewReader(b), int64(len(b)), lim)
 	if err == nil {
 		t.Fatal("expected error")
 	}
 	mustContain(t, err, "MaxCellsPerWorkbook")
 
-	lim.maxWbCells = 4
-	if _, err := openWithLimits(bytes.NewReader(b), int64(len(b)), lim); err != nil {
+	lim.MaxWbCells = 4
+	if _, err := OpenWithLimits(bytes.NewReader(b), int64(len(b)), lim); err != nil {
 		t.Fatalf("at the limit should pass: %v", err)
 	}
 }
@@ -682,4 +682,30 @@ func TestReadsRealWorkbook(t *testing.T) {
 		}
 	}
 	t.Logf("sheets=%d hidden=%d comments=%d", len(wb.Sheets), hidden, comments)
+}
+
+func TestOpenWithLimitsIsTighterThanOpen(t *testing.T) {
+	b := minimal(t, `<row r="1"><c r="A1" t="inlineStr"><is><t>0123456789</t></is></c></row>`)
+	if _, err := Open(bytes.NewReader(b), int64(len(b))); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	for name, tight := range map[string]func(*Limits){
+		"cell text":      func(l *Limits) { l.MaxCellBytes = 9 },
+		"sheets":         func(l *Limits) { l.MaxSheets = 0 },
+		"part bytes":     func(l *Limits) { l.MaxPart = 100 },
+		"total bytes":    func(l *Limits) { l.MaxTotal = 100 },
+		"cells":          func(l *Limits) { l.MaxCells = 0 },
+		"workbook cells": func(l *Limits) { l.MaxWbCells = 0 },
+	} {
+		lim := DefaultLimits()
+		tight(&lim)
+		if _, err := OpenWithLimits(bytes.NewReader(b), int64(len(b)), lim); err == nil {
+			t.Errorf("%s: a workbook over the limit opened", name)
+		}
+	}
+	lim := DefaultLimits()
+	lim.MaxCellBytes = 10
+	if _, err := OpenWithLimits(bytes.NewReader(b), int64(len(b)), lim); err != nil {
+		t.Errorf("a cell at the limit: %v", err)
+	}
 }
