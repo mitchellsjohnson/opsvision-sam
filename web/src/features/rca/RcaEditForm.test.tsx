@@ -150,19 +150,47 @@ describe('RcaEditForm: links', () => {
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('hides Add link at 25 rows and removes a link with its 32px button', async () => {
-    const { user } = renderForm(uptimeSummary)
-    for (let i = 0; i < 13; i++) await user.click(await screen.findByRole('button', { name: 'Add link' }))
-    // The counter counts links that will be saved, not blank rows (Minor 2).
-    expect(screen.getByText('12 / 25 links')).toBeTruthy()
+  const titles = () => screen.getAllByRole('textbox', { name: /^Link \d+ title$/ })
+  const fillLink = (n: number) => {
+    fireEvent.change(screen.getByRole('textbox', { name: `Link ${n} title` }), { target: { value: `Doc ${n}` } })
+    fireEvent.change(screen.getByRole('textbox', { name: `Link ${n} URL` }), { target: { value: `https://docs.example/${n}` } })
+  }
+  const linksOf = (n: number) => Array.from({ length: n }, (_, i) => ({ title: `Doc ${i + 1}`, url: `https://docs.example/${i + 1}` }))
+
+  it('keeps Add link until 25 links are filled, reusing a blank row instead of piling them up', async () => {
+    const { user } = renderForm({ ...uptimeSummary, links: linksOf(20), linksTotal: 20 })
+    for (let i = 0; i < 6; i++) await user.click(await screen.findByRole('button', { name: 'Add link' }))
+    expect(titles()).toHaveLength(21)
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Link 21 title' }))
+    expect(screen.getByText('20 / 25 links')).toBeTruthy()
+    for (let n = 21; n <= 25; n++) {
+      if (n > 21) await user.click(screen.getByRole('button', { name: 'Add link' }))
+      expect(document.activeElement).toBe(screen.getByRole('textbox', { name: `Link ${n} title` }))
+      fillLink(n)
+    }
+    expect(screen.getByText('25 / 25 links')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Add link' })).toBeNull()
-    const remove = screen.getByRole('button', { name: 'Remove link 25' })
+  })
+
+  it('brings Add link back when a link is cleared, and sends Add link to that blank row', async () => {
+    const { user } = renderForm({ ...uptimeSummary, links: linksOf(25), linksTotal: 25 })
+    await screen.findByText('25 / 25 links')
+    expect(screen.queryByRole('button', { name: 'Add link' })).toBeNull()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Link 3 title' }), { target: { value: '' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Link 3 URL' }), { target: { value: '' } })
+    expect(screen.getByText('24 / 25 links')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Add link' }))
+    expect(titles()).toHaveLength(25)
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Link 3 title' }))
+  })
+
+  it('removes a link with its 32px button', async () => {
+    const { user } = renderForm(uptimeSummary)
+    const remove = await screen.findByRole('button', { name: 'Remove link 12' })
     expect(remove.className).toContain('size-8')
     await user.click(remove)
-    expect(screen.getByRole('button', { name: 'Add link' })).toBeTruthy()
-    fireEvent.change(screen.getByRole('textbox', { name: 'Link 13 title' }), { target: { value: 'Runbook' } })
-    fireEvent.change(screen.getByRole('textbox', { name: 'Link 13 URL' }), { target: { value: 'https://docs.example/runbook' } })
-    expect(screen.getByText('13 / 25 links')).toBeTruthy()
+    expect(titles()).toHaveLength(11)
+    expect(screen.getByText('11 / 25 links')).toBeTruthy()
   })
 
   it('counts a blank new row as no link', async () => {

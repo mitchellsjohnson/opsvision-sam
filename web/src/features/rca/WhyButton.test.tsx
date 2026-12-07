@@ -117,6 +117,48 @@ describe('WhyButton: the summary prefix on attention cards', () => {
   })
 })
 
+describe('WhyButton: WCAG 2.5.3 label in name', () => {
+  const states: [string, SummaryDisplay | undefined][] = [
+    ['attribution only', undefined],
+    ['missing, admin', { state: 'missing', canEdit: true }],
+    ['missing, admin, needed for another month', { state: 'missing', canEdit: true, neededFor: 'Jun 2026' }],
+    ['missing, viewer', { state: 'missing', canEdit: false }],
+    ['missing, viewer, needed for another month', { state: 'missing', canEdit: false, neededFor: 'Jun 2026' }],
+    ['written, admin', { ...written, canEdit: true }],
+    ['written, viewer', written],
+    ['stale, admin', { ...written, state: 'stale', canEdit: true }],
+    ['stale, viewer', { ...written, state: 'stale', canEdit: false }],
+  ]
+  const variants = [
+    { prefix: 'why', compact: false },
+    { prefix: 'summary', compact: false },
+    { prefix: 'why', compact: true },
+    { prefix: 'summary', compact: true },
+  ] as const
+  const cases = variants.flatMap((v) => states.map(([state, summary]) => ({ ...v, state, summary })))
+  const ignoringPunctuation = (s: string) => s.toLowerCase().replace(/[?:.,]/g, ' ').replace(/\s+/g, ' ').trim()
+
+  it.each(cases)('prefix $prefix, compact $compact, $state: the name holds each visible label, in order', ({ prefix, compact, summary }) => {
+    renderButton({ prefix, compact, summary })
+    let name = ''
+    const button = screen.getByRole('button', {
+      name: (n) => {
+        name = n
+        return true
+      },
+    })
+    const excerpt = summary && summary.state !== 'missing' ? summary.excerpt : null
+    const labels = Array.from(button.childNodes, (n) => n.textContent ?? '').filter((t) => t !== excerpt)
+    expect(labels.length).toBeGreaterThan(0)
+    let from = 0
+    for (const label of labels) {
+      const at = ignoringPunctuation(name).indexOf(ignoringPunctuation(label), from)
+      expect(at, `"${label}" in "${name}"`).toBeGreaterThanOrEqual(0)
+      from = at + ignoringPunctuation(label).length
+    }
+  })
+})
+
 describe('WhyButton: compact and hints', () => {
   it('keeps compact buttons to one word', () => {
     const a = renderButton({ compact: true, summary: written })
