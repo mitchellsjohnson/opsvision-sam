@@ -2,17 +2,22 @@
 
 ## Summary
 
-This review covers the code that runs in the dev deployment, ahead of the first monthly close. It found no P0. It found one P1, F-05, and this change fixes it: a sign-in subject containing `#` let one member read, delete and write another member's assistant threads. Cross-tenant isolation, access-token verification and revocation, credential sealing and RCA link validation held under code reading, the test suites, and live probes against a local server. The findings below qualify parts of that.
+This review covers the code that runs in the dev deployment, ahead of the first monthly close. It found no P0. It found three P1s, and this change fixes all three:
 
-It also found 11 P2 and 14 P3 issues. One P3, F-26, is fixed by the F-05 change. Each of the others is either filed as a follow-up bug or accepted with a reason. Two P2s become P1 under a condition this review could not check: F-02 (see its open question) and F-12 (the advisory text). Four P2s deserve attention before the close:
+- F-03. An access token, or an agent over MCP, could grant an admin role. The grant outlived the token's revocation.
+- F-04. An access token could replace its owner's model key, and later prompts then went to whoever held the new key.
+- F-05. A user id containing `#` let one member read, delete and write another member's assistant threads.
 
-- F-02. An admin cannot remove a member, so a departed person's access token keeps working until it expires. This is P1 if departed people keep a route into the internal network.
-- F-03 and F-04. A leaked access token can make changes that outlive it.
+Cross-tenant isolation, access-token verification and revocation, credential sealing and RCA link validation held under code reading, the test suites, and live probes against a local server. The findings below qualify parts of that.
+
+It also found 9 P2 and 14 P3 issues. One P3, F-26, is fixed by the F-05 change. Each of the others is either filed as a follow-up bug or accepted with a reason. Two P2s deserve attention before the close:
+
+- F-02. An admin cannot remove a member, so a departed person's access token keeps working until it expires. This is P1 if departed people keep a route into the internal network (see its open question).
 - F-12. Shipped client libraries carry high-score advisories, and patch upgrades exist.
 
 ## Scope
 
-- **Code.** The API and web client at commit `e4ecb2d`. That commit is the dev deployment's pinned commit `11de0b8`, plus a dependency upgrade (`kin-openapi` v0.142.0 to v0.153.0) and changes to the README and a design document. The F-05 fix in this change comes on top.
+- **Code.** The API and web client at commit `e4ecb2d`. That commit is the dev deployment's pinned commit `11de0b8`, plus a dependency upgrade (`kin-openapi` v0.142.0 to v0.153.0) and changes to the README and a design document. The fixes for F-03, F-04 and F-05 in this change come on top.
 - **Date.** 2026-12-07.
 - **Method.**
   - Code reading in four slices: authentication and tenant isolation; access tokens and the MCP endpoint; the in-app assistant and its credentials; data handling, uploads and the web client.
@@ -43,8 +48,8 @@ A P0 or P1 needs a concrete trigger: the input, the code path, and what the atta
 | --- | --- | --- | --- | --- |
 | F-01 | P2 | Authorization | Contributor scope limits writes, not reads, but the UI and API text say it limits both | Filed |
 | F-02 | P2 | Members, tokens | No way to remove a member or revoke another member's access tokens | Filed |
-| F-03 | P2 | MCP | Access tokens reach role-granting tools through MCP | Filed |
-| F-04 | P2 | Assistant, tokens | An access token can replace or delete the user's model API key | Filed |
+| F-03 | P1 | Members, MCP | Access tokens and MCP can grant roles, create tenants and change assistant settings | Fixed |
+| F-04 | P1 | Assistant, tokens | An access token can replace or delete the user's model API key | Fixed |
 | F-05 | P1 | Sign-in, store keys | A sign-in subject containing `#` reaches another member's assistant threads | Fixed |
 | F-06 | P2 | Web, imports | Imported record URLs are rendered as links without the https-only check | Filed |
 | F-07 | P2 | Imports | Import expansion is not bounded by file size (memory exhaustion) | Filed |
@@ -80,41 +85,40 @@ Paths are relative to the repository root.
 
 ### F-02 (P2). No offboarding path
 
-- **Where.** `/members/{userId}` has only PATCH. `DeleteMembership`, which already deletes a member's tokens, is called only to clean up pending invites (`api/internal/auth/middleware.go:251`). `DELETE /me/tokens/{id}` covers only the caller's own tokens.
+- **Where.** `/members/{userId}` has only PATCH. `DeleteMembership`, which already deletes a member's tokens, is called only to clean up pending invites (`api/internal/auth/middleware.go:257`). `DELETE /me/tokens/{id}` covers only the caller's own tokens.
 - **Trigger.** A person leaves and loses access to the identity provider, but holds an access token valid for up to 365 days. Single-organization mode re-checks the trusted sign-in source on every web session token (`api/internal/auth/singleorg.go:137`), but never on an access token (`api/internal/auth/pat.go:46`). An admin can only demote the person to viewer.
 - **Docs.** `docs/mcp.md` promises "If ... you are removed from the organization, the token follows", and no API does that.
 - **Why P2, not P1.** The infrastructure code makes the load balancer internal-only, so the person also needs internal network access. This review did not check that offboarding removes network access. If departed people can keep it, rate this P1.
 - **Open question.** When a person leaves, is every route they had into the internal network removed no later than the day their identity provider account is disabled? That covers their VPN account and any other internal network or workload in the load balancer's allowed range (F-13). If the answer is no for any route, F-02 is P1 and needs the fix before the close.
 - **Fix.** Add an admin action that removes a member and their tokens, and an admin list-and-revoke for other members' tokens. Stop removed users from being provisioned again on their next sign-in.
 
-### F-03 (P2). Access tokens reach role-granting tools through MCP
+### F-03 (P1, fixed). Access tokens and MCP can grant roles
 
-- **Where.** `api/internal/httpapi/mcp.go:25`. The exclusion list hides tokens, credentials and summary deletes, for the stated reason that "an injected incident title could steer an agent". It still exposes these tools:
-  - `invite_member`
-  - `update_member`
-  - `put_assistant_settings`
-- **Operator tools.** `create_operator_tenant` and `list_operator_tenants` are also listed, but they need an operator (`api/internal/httpapi/server.go:239`), and an access token never is one.
-- **Trigger.** Confirmed live. An admin's access token called `invite_member` with `role: admin` for a new email and got a pending admin invite. A leaked admin token, or an agent steered by injected record text, can grant an admin seat that outlives the token's revocation.
-- **Why P2, not P1.** The admin invite takes effect only when someone signs in through a trusted connection with a verified email that matches it. The grant therefore needs the token holder to also have, or be able to make, an account in that connection.
-- **Fix.** Exclude these tools from MCP, and require an interactive web session for role grants.
+- **Where.** `InviteMember` and `UpdateMember` (`api/internal/httpapi/members.go`) checked only the caller's role, not how the request arrived. MCP listed `invite_member`, `update_member`, `put_assistant_settings` and `create_operator_tenant` as tools (`api/internal/httpapi/mcp.go`).
+- **Trigger.** Confirmed live. An admin's access token called `update_member` with `role: admin` for a viewer, and the viewer was an admin at once. `invite_member` with `role: admin` made a pending admin invite. The same calls worked over REST with the token. Revoking the token leaves either grant in place. An agent steered by injected record text can make the same calls.
+- **Why P1.** It is a role grant by a credential that should not be able to make one, and it outlives that credential.
+- **Fix.** Token creation already refused every channel but the web app. That check now also guards inviting and changing members, creating a tenant, and changing the assistant settings. Anything other than a person signed in to the web app gets 403. MCP no longer lists those four tools, and `docs/mcp.md` says so.
+- **Tests.** `TestAccessTokenCannotGrantOrChangeKeys` (REST with an access token), `TestMCPCannotGrantOrChangeSettings` (MCP) and `TestWebOnlyHandlersRefuseOtherChannels` (each handler, each channel) failed before the fix and pass after.
+- **Live probe.** After the fix, an admin's access token got 403 on each REST call and "unknown tool" over MCP, and nothing changed. The web session could still change a role.
 
-### F-04 (P2). An access token can replace or delete the model API key
+### F-04 (P1, fixed). An access token can replace or delete the model API key
 
-- **Where.** `PutMyAssistantCredential` and `DeleteMyAssistantCredential` (`api/internal/httpapi/assistant_settings.go:65`, `:166`) accept any member channel. The token-create guard in `api/internal/httpapi/tokens.go:59` exists because "a leaked token cannot outlive its own expiry", and these two handlers lack it.
-- **Trigger.** A leaked token sets the attacker's own provider key. The key stays after the token is revoked, so the user's later prompts and tool results go to the attacker's provider account.
-- **Why P2, not P1.** The precondition is a leaked access token, which already gives its holder the user's data until it is revoked. The key swap adds disclosure after revocation, limited to what the user later sends to the assistant and the tool results the model receives. The user's settings show the last four characters of the configured key, so the swap is visible there.
-- **Fix.** Require an interactive web session for both handlers, as token creation does. The guard is the same one-line check.
+- **Where.** `PutMyAssistantCredential` and `DeleteMyAssistantCredential` (`api/internal/httpapi/assistant_settings.go`) accepted any member channel. Token creation (`api/internal/httpapi/tokens.go`) is limited to the web app so that "a leaked token cannot outlive its own expiry", and these two handlers broke that rule.
+- **Trigger.** Confirmed by test. A leaked token sets the attacker's own provider key. The key stays after the token is revoked, so the user's later prompts and tool results go to the attacker's provider account.
+- **Why P1.** It is credential exposure that survives revocation.
+- **Fix.** Both handlers now refuse every channel but the web app, with the same check as F-03. MCP already left them out.
 
 ### F-05 (P1, fixed). A sign-in subject containing `#` reaches another member's threads
 
 - **Where.** The table store builds per-user sort keys as `prefix + userID + "#" + id` (under `api/internal/store`) for threads, messages, drafts, access tokens and layouts. It lists a user's threads and drafts by the `prefix + userID + "#"` prefix. The token's subject became the user id unchecked (`api/internal/auth/jwt.go`). Admin requests and invitations already refused `#` in user ids.
 - **Trigger.** Two members `u` and `u#x` in one tenant. `u` listed the other member's thread, read it as thread `x#<id>`, and deleted it. The path id reaches the read and the write in the post-message handler too (`api/internal/httpapi/assistant_threads.go:283`, `:329`). A member whose subject is `<member>#<thread id>` planted a thread in that member's list. The memory store keys records differently, so the local server cannot show the collision itself.
 - **Why P1.** It is a cross-member read, delete and write inside one tenant. The verdict does not depend on whether today's identity connections can issue such a subject.
-- **Fix.** The middleware now refuses a token whose subject contains `#`, in every sign-in mode, with 401 and a warning log line that names the subject. One rule, `store.ValidUserID`, serves both ways a user id enters: the token subject and the admin's member requests. With no user id containing `#`, the last `#` in each of these keys splits the user id from the item id unambiguously, so the thread, message, draft, token (F-26) and layout keys are all covered.
+- **Fix.** The middleware now refuses a token whose subject contains `#`, in every sign-in mode, with 401 and a warning log line. The line quotes the subject, cut to 256 bytes. An access token whose stored owner id contains `#`, issued before this check, is refused the same way. One rule, `store.ValidUserID`, covers every way a user id enters: the token subject, the admin's member requests and the bootstrap file. Invitations already refuse `#` in emails. When no user id contains `#`, the first `#` after a key's prefix ends the user id. So no two users' thread, message, draft, token (F-26) or layout keys can overlap.
+- **Rows written before the fix.** The table store's thread and draft reads, lists and deletes now keep only rows whose stored user id (and, for messages, thread id) is the one asked for, as the token list already did. A row left under a `#` user id is no longer visible to the member whose id is its prefix. No key changes.
 - **Not done.** Escaping each key component was considered and not taken. It would change the stored keys of any existing user id that contains the escape character. That user's access tokens would then drop out of listing and revocation, while their hash lookup still let them sign in.
-- **Tests.** `TestCraftedSubCannotReachAnotherMembersThreads` and `TestNoMemberReachesAThreadThroughAHashInItsID` drive the real middleware and handlers over the table layout, and both failed before the fix. `TestRejectsSubjectWithKeySeparator` covers both sign-in modes and the log line.
+- **Tests.** Three tests drive the real middleware and handlers over the table layout, and each failed before its fix: `TestCraftedSubCannotReachAnotherMembersThreads`, `TestLegacyHashRowsStayWithTheirOwner` (rows seeded directly) and `TestAccessTokenOwnerWithHashIsRefused` (REST and MCP). `TestRejectsSubjectWithKeySeparator` covers the hosted, single-organization and dev sign-in modes and the warning line. `TestRejectedSubjectLogIsBounded` covers the length cap.
 - **Live probe.** Before the fix, the local server answered 200 and 201 to two subjects containing `#`. After it, both got 401, and the server logged one warning per request. A plain subject was unaffected.
-- **Residual.** Data written before the fix under a subject containing `#` would stay in the table. This review touched no cloud account, so it did not check the dev table for such items.
+- **Residual.** Data written before the fix under a user id containing `#` stays in the table, and its owner can no longer sign in to reach it. This review touched no cloud account, so it did not check the dev table for such items.
 
 ### F-06 (P2). Imported record URLs are linked without the https-only check
 
@@ -178,7 +182,7 @@ Paths are relative to the repository root.
 
 ### F-13 (P2). Load balancer ingress allows the whole internal private range
 
-- **What.** The infrastructure code lets the internal load balancer accept traffic from the whole internal private address range. The deployment's design calls for VPN-only ingress. The range also covers other internal workloads, such as the network the load balancer itself sits in. Authentication still applies.
+- **What.** The infrastructure code lets the internal load balancer accept traffic from the whole internal private address range. The deployment's design calls for VPN-only ingress. Authentication still applies.
 - **Not checked.** The VPN's own client range and routing were not reviewed.
 - **Fix.** Restrict ingress to the VPN client range, with a narrow separate rule for any health check source.
 
@@ -192,7 +196,7 @@ Paths are relative to the repository root.
 
 ### F-15 (P3). MCP tool list and docs
 
-- **Deny-list.** A new API operation becomes an MCP tool by default (`api/internal/mcp/catalog.go:80`). A test that classifies every operation, with a reason for each exclusion, would make F-03 visible.
+- **Deny-list.** A new API operation becomes an MCP tool by default (`api/internal/mcp/catalog.go:80`). A test that classifies every operation, with a reason for each exclusion, would have caught F-03.
 - **Model key spend.** `draft_report_summary`, `create_assistant_thread` and `post_assistant_message` stay MCP tools and run on the user's model key. That conflicts with the stated reason for excluding the metric summary drafts.
 - **Doc drift.** `docs/mcp.md` has drifted from the code:
   - It omits several exclusions.
@@ -237,12 +241,7 @@ The dev server allows dev sign-in against a real table on a non-loopback address
 
 ### F-22 (P3). Infrastructure least privilege
 
-- The API and the worker share one role, so each holds the other's queue and key rights.
-- The turn queue has no policy that limits who may send to it.
-- The deploy role can edit the app role's trust policy and the function code, which bypasses its own deny on reading tenant data.
-- The upload bucket's cross-origin rule allows a local development origin.
-- Upload size and type are enforced only by the app's signed URL.
-- The key policy does not reserve the assistant-credential context to the app role.
+Least-privilege hardening of the infrastructure roles and policies. The details are tracked privately.
 
 ### F-23 to F-26
 
@@ -272,6 +271,7 @@ The dev server allows dev sign-in against a real table on a non-loopback address
   - Each token carries 256 random bits, and only its SHA-256 hash is stored.
   - Lookup is by hash. Expiry, revocation, role changes and the tenant are checked on every request, with no cache.
   - Live probe: a revoked token got 401 on the next REST and MCP request. A token could not create a token (403). Listing returned neither the secret nor the hash.
+  - Since the F-03 and F-04 fixes, a token cannot grant roles, create tenants, or change the assistant settings or its owner's key.
 - **MCP endpoint.**
   - It sits behind the same authentication as the API.
   - The body limit is 4 MiB, batches are refused, and only declared path and query arguments are forwarded.
@@ -327,6 +327,7 @@ The probes ran against `go run ./cmd/devserver -seed demo -auth dev` on a loopba
 - the access token lifecycle (create, use, the token-creates-token guard, listing, MCP `invite_member`, revoke, reuse);
 - cross-tenant requests from a second tenant that an operator token creates on a fresh server;
 - hostile RCA link URLs;
-- sign-in subjects containing `#`, before and after the F-05 fix.
+- sign-in subjects containing `#`, before and after the F-05 fix;
+- role grants and key changes with an access token over REST and MCP, after the F-03 and F-04 fixes.
 
-The cross-tenant and RCA link probes print a pass or fail line per request. The token lifecycle and subject probes print each request with its status. The F-06 render check ran the cell drawer under the test runner and in a headless browser. The transcripts are kept with the review record, outside this repository.
+The cross-tenant and RCA link probes print a pass or fail line per request. The token lifecycle, subject and grant probes print each request with its status. The F-06 render check ran the cell drawer under the test runner and in a headless browser. The transcripts are kept with the review record, outside this repository.
