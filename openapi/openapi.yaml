@@ -1535,6 +1535,149 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /scorecards/{sc}/entry/template:
+    parameters:
+      - $ref: '#/components/parameters/ScorecardId'
+    get:
+      operationId: getEntryTemplate
+      tags: [Data]
+      summary: Download a one-metric Excel sheet to fill in and import on Enter data
+      description: |
+        Rows are the subjects the caller can edit for the metric in some month
+        of the fiscal year. Columns are the metric's data periods in that year,
+        grouped by measure, filled in with the saved values. A hidden sheet
+        named `_opsvision_meta` lets an upload recognize the file. Derived
+        measures are left out for non-admins. Contributors and admins only.
+      parameters:
+        - name: metric
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/Key' }
+        - name: fiscalYear
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1970, maximum: 2200 }
+      responses:
+        '200':
+          description: The workbook
+          headers:
+            Content-Disposition:
+              description: attachment; filename="<scorecard>-<metric>-FY<year>.xlsx"
+              schema: { type: string }
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /scorecards/{sc}/entry/imports:
+    parameters:
+      - $ref: '#/components/parameters/ScorecardId'
+    post:
+      operationId: createEntryImport
+      tags: [Data]
+      summary: Start an Enter data import and get a URL to upload the workbook to
+      description: |
+        The upload URL accepts one .xlsx workbook of at most 20 MiB. The import
+        is visible only to the person who created it. Contributors and admins
+        only.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                filename: { type: string }
+      responses:
+        '201':
+          description: The import and its upload URL
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportUpload' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /scorecards/{sc}/entry/imports/{id}/preview:
+    parameters:
+      - $ref: '#/components/parameters/ScorecardId'
+      - $ref: '#/components/parameters/ServerIdPath'
+    post:
+      operationId: previewEntryImport
+      tags: [Data]
+      summary: Preview what the uploaded workbook would change in one month
+      description: |
+        Recognizes the workbook (a one-metric sheet from the template
+        download, or the scorecard's legacy workbook template), compares each
+        value with what is saved, and keeps the result as the import's plan.
+        Nothing is written. Only the selected month can change; differences
+        in other months are listed and never written. Values outside the
+        caller's scope are skipped. A cell that cannot be read is a problem
+        and blocks only itself. Previewing again replaces the plan and
+        returns a new `planId`. Lists hold at most 200 entries; counts are
+        exact.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [period]
+              properties:
+                period: { $ref: '#/components/schemas/Period' }
+      responses:
+        '200':
+          description: The preview; nothing has been written
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EntryImportPreview' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+
+  /scorecards/{sc}/entry/imports/{id}/apply:
+    parameters:
+      - $ref: '#/components/parameters/ScorecardId'
+      - $ref: '#/components/parameters/ServerIdPath'
+    post:
+      operationId: applyEntryImport
+      tags: [Data]
+      summary: Write the changes of the latest preview
+      description: |
+        Writes exactly the `changes` of the plan named by `planId`, all or
+        nothing, each checked against the revision the preview saw. The
+        result is one import change set, audited on the caller's channel
+        (`import` from the web app). A 409 has the code
+        `preview_out_of_date` when a value, the caller's access, or the
+        methodology changed since the preview, or when `planId` is not the
+        latest preview, and `already_applied` when the import was applied.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [planId]
+              properties:
+                planId: { $ref: '#/components/schemas/ServerId' }
+      responses:
+        '200':
+          description: What was written
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EntryImportApplied' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
   /scorecards/{sc}/data:batch:
     parameters:
       - $ref: '#/components/parameters/ScorecardId'
@@ -3310,6 +3453,101 @@ components:
         uploadUrl:
           type: string
           description: Pre-signed URL to PUT the file to.
+    EntryImportPreview:
+      type: object
+      required: [importId, planId, period, format, counts, changes, skipped, otherMonths, problems]
+      properties:
+        importId: { $ref: '#/components/schemas/ServerId' }
+        planId: { $ref: '#/components/schemas/ServerId' }
+        period:
+          $ref: '#/components/schemas/Period'
+        format:
+          type: string
+          enum: [metric_sheet, legacy_workbook]
+        template:
+          description: The legacy workbook template the file matched (legacy_workbook only).
+          type: object
+          required: [id, name]
+          properties:
+            id: { type: string }
+            name: { type: string }
+        counts:
+          type: object
+          required: [changes, unchanged, skipped, otherMonths, problems]
+          properties:
+            changes: { type: integer }
+            unchanged: { type: integer }
+            skipped: { type: integer }
+            otherMonths: { type: integer }
+            problems: { type: integer }
+        changes:
+          type: array
+          maxItems: 200
+          items: { $ref: '#/components/schemas/EntryImportChange' }
+        skipped:
+          type: array
+          maxItems: 200
+          items: { $ref: '#/components/schemas/EntryImportSkip' }
+        otherMonths:
+          type: array
+          maxItems: 200
+          items: { $ref: '#/components/schemas/EntryImportChange' }
+        problems:
+          type: array
+          maxItems: 200
+          items: { $ref: '#/components/schemas/EntryImportProblem' }
+    EntryImportValue:
+      type: object
+      description: A number, or not available with a reason. Exactly one is set.
+      properties:
+        value: { type: number, format: double }
+        naReason: { type: string }
+    EntryImportChange:
+      type: object
+      description: A value in the file that differs from the saved one. `from` is absent when nothing is saved.
+      required: [measureKey, measureName, subjectId, subjectName, period, to]
+      properties:
+        measureKey: { $ref: '#/components/schemas/Key' }
+        measureName: { type: string }
+        subjectId: { type: string }
+        subjectName: { type: string }
+        period: { $ref: '#/components/schemas/Period' }
+        origin:
+          type: string
+          description: Where the value is in the file, such as `Sheet1!C7`.
+        from: { $ref: '#/components/schemas/EntryImportValue' }
+        to: { $ref: '#/components/schemas/EntryImportValue' }
+    EntryImportSkip:
+      type: object
+      description: A value for the selected month that the caller may not write. The saved value is never shown.
+      required: [measureKey, measureName, subjectId, subjectName, period, to, reason]
+      properties:
+        measureKey: { $ref: '#/components/schemas/Key' }
+        measureName: { type: string }
+        subjectId: { type: string }
+        subjectName: { type: string }
+        period: { $ref: '#/components/schemas/Period' }
+        origin: { type: string }
+        to: { $ref: '#/components/schemas/EntryImportValue' }
+        reason:
+          type: string
+          enum: [outside_scope, derived]
+    EntryImportProblem:
+      type: object
+      description: A cell, or the file, that could not be read. It blocks only itself.
+      required: [message]
+      properties:
+        origin: { type: string }
+        message: { type: string }
+    EntryImportApplied:
+      type: object
+      required: [importId, period, written]
+      properties:
+        importId: { $ref: '#/components/schemas/ServerId' }
+        period: { $ref: '#/components/schemas/Period' }
+        written:
+          type: integer
+          description: The number of data points written.
     ParseImportRequest:
       type: object
       required: [profile]

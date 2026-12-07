@@ -973,6 +973,122 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scorecards/{sc}/entry/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Download a one-metric Excel sheet to fill in and import on Enter data
+         * @description Rows are the subjects the caller can edit for the metric in some month
+         *     of the fiscal year. Columns are the metric's data periods in that year,
+         *     grouped by measure, filled in with the saved values. A hidden sheet
+         *     named `_opsvision_meta` lets an upload recognize the file. Derived
+         *     measures are left out for non-admins. Contributors and admins only.
+         */
+        get: operations["getEntryTemplate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scorecards/{sc}/entry/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start an Enter data import and get a URL to upload the workbook to
+         * @description The upload URL accepts one .xlsx workbook of at most 20 MiB. The import
+         *     is visible only to the person who created it. Contributors and admins
+         *     only.
+         */
+        post: operations["createEntryImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scorecards/{sc}/entry/imports/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+                /** @description Server-generated identifier. */
+                id: components["parameters"]["ServerIdPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview what the uploaded workbook would change in one month
+         * @description Recognizes the workbook (a one-metric sheet from the template
+         *     download, or the scorecard's legacy workbook template), compares each
+         *     value with what is saved, and keeps the result as the import's plan.
+         *     Nothing is written. Only the selected month can change; differences
+         *     in other months are listed and never written. Values outside the
+         *     caller's scope are skipped. A cell that cannot be read is a problem
+         *     and blocks only itself. Previewing again replaces the plan and
+         *     returns a new `planId`. Lists hold at most 200 entries; counts are
+         *     exact.
+         */
+        post: operations["previewEntryImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scorecards/{sc}/entry/imports/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+                /** @description Server-generated identifier. */
+                id: components["parameters"]["ServerIdPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write the changes of the latest preview
+         * @description Writes exactly the `changes` of the plan named by `planId`, all or
+         *     nothing, each checked against the revision the preview saw. The
+         *     result is one import change set, audited on the caller's channel
+         *     (`import` from the web app). A 409 has the code
+         *     `preview_out_of_date` when a value, the caller's access, or the
+         *     methodology changed since the preview, or when `planId` is not the
+         *     latest preview, and `already_applied` when the import was applied.
+         */
+        post: operations["applyEntryImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scorecards/{sc}/data:batch": {
         parameters: {
             query?: never;
@@ -2193,6 +2309,70 @@ export interface components {
             importId: components["schemas"]["ServerId"];
             /** @description Pre-signed URL to PUT the file to. */
             uploadUrl: string;
+        };
+        EntryImportPreview: {
+            importId: components["schemas"]["ServerId"];
+            planId: components["schemas"]["ServerId"];
+            period: components["schemas"]["Period"];
+            /** @enum {string} */
+            format: "metric_sheet" | "legacy_workbook";
+            /** @description The legacy workbook template the file matched (legacy_workbook only). */
+            template?: {
+                id: string;
+                name: string;
+            };
+            counts: {
+                changes: number;
+                unchanged: number;
+                skipped: number;
+                otherMonths: number;
+                problems: number;
+            };
+            changes: components["schemas"]["EntryImportChange"][];
+            skipped: components["schemas"]["EntryImportSkip"][];
+            otherMonths: components["schemas"]["EntryImportChange"][];
+            problems: components["schemas"]["EntryImportProblem"][];
+        };
+        /** @description A number, or not available with a reason. Exactly one is set. */
+        EntryImportValue: {
+            /** Format: double */
+            value?: number;
+            naReason?: string;
+        };
+        /** @description A value in the file that differs from the saved one. `from` is absent when nothing is saved. */
+        EntryImportChange: {
+            measureKey: components["schemas"]["Key"];
+            measureName: string;
+            subjectId: string;
+            subjectName: string;
+            period: components["schemas"]["Period"];
+            /** @description Where the value is in the file, such as `Sheet1!C7`. */
+            origin?: string;
+            from?: components["schemas"]["EntryImportValue"];
+            to: components["schemas"]["EntryImportValue"];
+        };
+        /** @description A value for the selected month that the caller may not write. The saved value is never shown. */
+        EntryImportSkip: {
+            measureKey: components["schemas"]["Key"];
+            measureName: string;
+            subjectId: string;
+            subjectName: string;
+            period: components["schemas"]["Period"];
+            origin?: string;
+            to: components["schemas"]["EntryImportValue"];
+            /** @enum {string} */
+            reason: "outside_scope" | "derived";
+        };
+        /** @description A cell, or the file, that could not be read. It blocks only itself. */
+        EntryImportProblem: {
+            origin?: string;
+            message: string;
+        };
+        EntryImportApplied: {
+            importId: components["schemas"]["ServerId"];
+            period: components["schemas"]["Period"];
+            /** @description The number of data points written. */
+            written: number;
         };
         ParseImportRequest: {
             /** @enum {string} */
@@ -4841,6 +5021,143 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getEntryTemplate: {
+        parameters: {
+            query: {
+                metric: components["schemas"]["Key"];
+                fiscalYear: number;
+            };
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workbook */
+            200: {
+                headers: {
+                    /** @description attachment; filename="<scorecard>-<metric>-FY<year>.xlsx" */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createEntryImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    filename?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The import and its upload URL */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportUpload"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    previewEntryImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+                /** @description Server-generated identifier. */
+                id: components["parameters"]["ServerIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    period: components["schemas"]["Period"];
+                };
+            };
+        };
+        responses: {
+            /** @description The preview; nothing has been written */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryImportPreview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    applyEntryImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+                /** @description Server-generated identifier. */
+                id: components["parameters"]["ServerIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    planId: components["schemas"]["ServerId"];
+                };
+            };
+        };
+        responses: {
+            /** @description What was written */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryImportApplied"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     batchSaveData: {
