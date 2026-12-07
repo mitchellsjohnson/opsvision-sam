@@ -28,6 +28,25 @@ const (
 	maxEntryImportYears = 10
 )
 
+// entryImportLimits are the reader limits for a workbook a contributor
+// uploads on Enter data, where the reader's own admin-sized ones let a 6 MiB
+// file reach a 680 MiB heap. The largest one-metric sheet the demo seed can
+// produce has 24 value columns, 24 rows and 635 cells in 6 KB. A realistic
+// legacy workbook has a sheet per fiscal year, at most maxEntryImportYears,
+// of about 200 rows by 30 columns: 60,000 cells, 1.9 MiB unpacked and 6 MiB
+// of heap (the test writer's markup; Excel's is about twice as large). The
+// limits below are four to sixteen times that, and at them the reader holds
+// about 37 MiB. No cell of a values workbook is more than a number, a few
+// words or a label, so a cell may hold 16 KiB, half of what Excel allows.
+var entryImportLimits = xlsx.Limits{
+	MaxPart:      8 << 20,
+	MaxTotal:     32 << 20,
+	MaxSheets:    50,
+	MaxCells:     100_000,
+	MaxWbCells:   250_000,
+	MaxCellBytes: 16 << 10,
+}
+
 func entryPlanKey(tenantID, importID string) string {
 	return "t/" + tenantID + "/imports/" + importID + ".entry-plan.json"
 }
@@ -225,7 +244,7 @@ func (s *Server) PreviewEntryImport(ctx context.Context, req PreviewEntryImportR
 	if im.Status == importApplied {
 		return nil, alreadyApplied("this import was already applied")
 	}
-	wb, err := readWorkbook(ctx, objs, im.ObjectKey)
+	wb, err := readWorkbookWith(ctx, objs, im.ObjectKey, entryImportLimits)
 	if err != nil {
 		return nil, err
 	}
