@@ -289,7 +289,7 @@ All of it reads the existing contributions (`records.Derive` with contributions,
 
 ### 6.6 Limits: everything imported is available
 
-Imported incidents and records are **unlimited**. The card shows the first **5 incidents** or **10 records** in evidence order, then `Show all 37 incidents` / `Show all 34 epics`, which expands the list in the card, loading pages of up to 50, fewer when their incidents or records would pass 20 KB as JSON (`attributionCursor`, §9.1), as the reader scrolls to the end of what is loaded; `Show fewer` collapses it. Arithmetic (headline, bar, remainder) always covers every incident, not only the loaded ones.
+Imported incidents and records are **unlimited**. The card shows the first **5 incidents** or **10 records** in evidence order, then `Show all 37 incidents` / `Show all 34 epics`, which expands the list in the card, loading pages of up to 50, fewer when their incidents or records would pass 20 KB as JSON (`attributionCursor`, §9.1), as the reader scrolls to the end of what is loaded; `Show fewer` collapses it. Arithmetic (headline, bar, remainder) always covers every incident, not only the loaded ones. The card cuts imported text where it shows it, so one row stays small: titles to 200 runes, keys and external IDs to 128, severities and priorities to 64, each ending in `…` when cut; record links pass the same https check as incident links (§8.2). Stale reasons name at most five incidents each way (`NEW-1, …, NEW-5 and 7 more`).
 
 ## 7. Incident record type and templates
 
@@ -592,15 +592,15 @@ MetricSummaryDraft:       # ReportSummaryDraft plus warnings
 ```go
 // httpapi/rca_explain.go
 func (s *Server) newExplainer(ctx context.Context, p auth.Principal, sc string, periods []period.Period, opts explainOpts) (*explainer, error)
-func (e *explainer) attribution(metric, subject string, per period.Period, d explainDepth, cursors attributionCursors) (CellAttribution, error) // d: state | summary | full
+func (e *explainer) attribution(metric, subject string, per period.Period, d explainDepth, cursors attributionCursors) (CellAttribution, error) // d: summary | full
 func (e *explainer) summary(metric string, per period.Period, full bool) (MetricSummary, error)
 func (e *explainer) required(per period.Period) ([]MetricSummary, error) // the publish gate's data: every required metric-month and its state
 ```
 
-The explainer loads once per request: the engine input and the computed view for its periods; summaries via one `ListRCAsRange`; incidents only for metrics with a downtime link (all at `full`/`summary`; at `state` only for metrics whose month has a summary); the derive input lazily; contributions memoized per measure and period.
+The explainer loads once per request: the engine input and the computed view for its periods; summaries via one `ListRCAsRange`; incidents only for metrics with a downtime link (for a view, only for metrics whose month has a summary); the derive input lazily; contributions memoized per measure and period.
 
-- **View annotation** (`annotateSummaries`): depth `state`, company-root cells only.
-- **The list** (`listMetricSummaries`): `summary` per metric; `countsOnly` and the publish check use `required` at depth `state` plus full staleness for written summaries.
+- **View annotation** (`annotateSummaries`): summary state only, company-root cells only.
+- **The list** (`listMetricSummaries`): `summary` per metric; `countsOnly` and the publish check use `required`, with full staleness for written summaries.
 - **The card**: `attribution` at `full` (first page) and the metric's `summary` (excerpt).
 - **Publish**: `required` (gate), then `summary(full)` for every metric and top evidence for the snapshot.
 - **Drafts**: `attribution` at `full` for the company cell and its worst children.
