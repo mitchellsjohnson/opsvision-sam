@@ -296,9 +296,11 @@ export function useApplyEntryImport(sc: string) {
 /** Computes the cells a batch would affect, without saving it. */
 export function usePreview(sc: string) {
   const api = useApi()
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: DataBatchRequest) =>
       unwrap(api.POST('/scorecards/{sc}/preview', { params: { path: { sc } }, body })),
+    onError: (e) => refreshLocksAfterRefusal(queryClient, sc, e),
   })
 }
 

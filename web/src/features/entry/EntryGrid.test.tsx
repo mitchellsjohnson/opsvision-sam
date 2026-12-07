@@ -6,7 +6,7 @@ import { Link, useLocation } from 'react-router'
 import { axe } from 'vitest-axe'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { components } from '../../api/schema'
-import { lockHandlers, periodLock, periodLockedResponse } from '../../test/lockFixtures'
+import { deferred, lockHandlers, periodLock, periodLockedResponse } from '../../test/lockFixtures'
 import { API, server, state } from '../../test/server'
 import { renderApp } from '../../test/utils'
 import { viewHandlers } from '../../test/viewFixtures'
@@ -85,6 +85,8 @@ interface Harness {
   saves: DataWrite[][]
   /** When set, saves wait for it before answering (to type while a save is in flight). */
   gate?: Promise<void>
+  /** When set, entry reads wait for it before answering. */
+  entryGate?: Promise<void>
   /** Makes the next save fail with this response (once). */
   failNextSave?: () => Response
   externalChange(measureKey: string, subjectId: string, value: number): void
@@ -121,8 +123,9 @@ function setup(rows: EntryRow[] = baseRows(), lock: PeriodLock | null = null) {
   }
   server.use(
     ...viewHandlers({ onView: () => (h.counts.view += 1) }),
-    http.get(`${API}/v1/scorecards/sc-main/entry`, () => {
+    http.get(`${API}/v1/scorecards/sc-main/entry`, async () => {
       h.counts.entry += 1
+      if (h.entryGate) await h.entryGate
       return HttpResponse.json({ period: PERIOD, rows: h.rows, lock: h.lock })
     }),
     http.post(`${API}/v1/scorecards/sc-main/preview`, async ({ request }) => {
@@ -837,6 +840,48 @@ describe('a month locked while editing', () => {
     await waitFor(() => expect(saveButton().disabled).toBe(true))
     expect(document.activeElement).toBe(alert)
     expect((await axe(container)).violations).toEqual([])
+  })
+
+  it('refreshes the month when the preview is refused, and does not say a save could work', async () => {
+    state.role = 'contributor'
+    const { h, user, container } = setup()
+    server.use(
+      http.post(`${API}/v1/scorecards/sc-main/preview`, () => {
+        h.lockMonth()
+        return periodLockedResponse([PERIOD])
+      }),
+    )
+    await ready()
+    const refresh = deferred()
+    h.entryGate = refresh.promise
+    const entryFetches = h.counts.entry
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    await waitFor(() => expect(h.counts.entry).toBeGreaterThan(entryFetches))
+    expect(screen.queryByText(/The preview could not be computed/)).toBeNull()
+    refresh.release()
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe(
+      'Oct 2026 was locked while you were editing. Nothing was saved and your edits were discarded.',
+    )
+    expect(value('Closed items', 'Unit A').getAttribute('aria-readonly')).toBe('true')
+    expect(screen.queryByText(/The preview could not be computed/)).toBeNull()
+    expect(h.saves).toHaveLength(0)
+    expect((await axe(container)).violations).toEqual([])
+  })
+
+  it('still offers Save when the preview fails for another reason', async () => {
+    const { user } = setup()
+    server.use(
+      http.post(`${API}/v1/scorecards/sc-main/preview`, () =>
+        HttpResponse.json({ error: { code: 'internal', message: 'boom' } }, { status: 500 }),
+      ),
+    )
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    expect(await screen.findByText('The preview could not be computed. You can still save.')).toBeTruthy()
   })
 
   it('leaves nothing unsaved once the rows come back read-only', async () => {
