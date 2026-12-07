@@ -1,4 +1,5 @@
 import { http, HttpResponse } from 'msw'
+import { onTestFinished } from 'vitest'
 import type { components } from '../api/schema'
 import { API, server } from './server'
 
@@ -68,7 +69,7 @@ export function periodLockedResponse(periods: string[]) {
   )
 }
 
-/** Each title an alert dialog shows, in order, until `stop()`. */
+/** Each title an alert dialog shows, in order, until `stop()` or the end of the test. */
 export function recordDialogTitles() {
   const titles: string[] = []
   const read = () => {
@@ -78,28 +79,30 @@ export function recordDialogTitles() {
   const observer = new MutationObserver(read)
   observer.observe(document.body, { subtree: true, childList: true, characterData: true })
   read()
-  return { titles, stop: () => observer.disconnect() }
+  const stop = () => observer.disconnect()
+  onTestFinished(stop)
+  return { titles, stop }
 }
 
-/** A promise a handler can await until the test calls `release()`. */
+/** A promise a handler can await until the test calls `release()`, or the test ends. */
 export function deferred() {
   let release!: () => void
   const promise = new Promise<void>((resolve) => (release = resolve))
+  onTestFinished(release)
   return { promise, release }
 }
 
-/** The number of requests MSW has received and not yet answered, until `stop()`. */
+/** The number of requests MSW has received and not yet answered, until `stop()` or the end of the test. */
 export function trackInFlight() {
   const open = new Set<string>()
   const start = ({ requestId }: { requestId: string }) => open.add(requestId)
   const end = ({ requestId }: { requestId: string }) => open.delete(requestId)
   server.events.on('request:start', start)
   server.events.on('response:mocked', end)
-  return {
-    count: () => open.size,
-    stop: () => {
-      server.events.removeListener('request:start', start)
-      server.events.removeListener('response:mocked', end)
-    },
+  const stop = () => {
+    server.events.removeListener('request:start', start)
+    server.events.removeListener('response:mocked', end)
   }
+  onTestFinished(stop)
+  return { count: () => open.size, stop }
 }
