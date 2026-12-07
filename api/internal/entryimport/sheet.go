@@ -67,7 +67,7 @@ func BuildSheet(l Layout) []xlsx.OutSheet {
 	width := firstValueColumn - 1 + len(l.Columns)
 
 	title := make([]any, width)
-	title[0] = fmt.Sprintf("%s, FY%d. Type a number or NA in each cell to change. A blank cell keeps the saved value. Do not edit the ID column.", l.MetricName, l.FiscalYear)
+	title[0] = fmt.Sprintf("%s, FY%d. Type a number or NA in each cell to change. An import saves only the month selected on Enter data and lists differences in other months without saving them. A blank cell keeps the saved value. Do not edit the ID column.", l.MetricName, l.FiscalYear)
 	groups := make([]any, width)
 	headers := make([]any, width)
 	headers[0], headers[1] = "Subject", "ID (do not edit)"
