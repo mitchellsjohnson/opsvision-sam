@@ -278,6 +278,7 @@ func (s *Server) scorecardView(ctx context.Context, req GetScorecardViewRequestO
 	}
 
 	cols := append(append([]period.Period{}, vr.Periods...), vr.YTD...)
+	waitClose := s.startCloseIndex(ctx, p, sc.ID)
 	in, err := s.loadInput(ctx, *p.Tenant, sc.ID, fiscalYears(true, cols...))
 	if err != nil {
 		return ScorecardView{}, err
@@ -318,7 +319,7 @@ func (s *Server) scorecardView(ctx context.Context, req GetScorecardViewRequestO
 		return acc.canRead(r.SubjectID, []string{r.MetricKey}, asOf)
 	}, cutoffs)
 	setRcaIdeal(&out, in, vr)
-	ci, err := s.loadCloseIndex(ctx, p, sc.ID)
+	ci, err := waitClose()
 	if err != nil {
 		return ScorecardView{}, err
 	}

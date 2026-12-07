@@ -122,29 +122,48 @@ func Resolve(cfg domain.CloseConfig, dir Directory, cal period.Calendar, m domai
 	if ms := cal.Months(data); len(ms) == 0 || ms[len(ms)-1] != month {
 		return Assignment{}, false
 	}
-	mc := cfg.Metrics[m.Key]
-	a := Assignment{MetricKey: m.Key, SubjectID: subjectID, Period: data}
+	return Assignment{
+		MetricKey: m.Key,
+		SubjectID: subjectID,
+		Period:    data,
+		Owner:     OwnerOf(cfg, dir, m.Key, subjectID),
+		Due:       DueOf(cfg, cal, m.Key, data),
+	}, true
+}
+
+// OwnerOf returns who owns metricKey at subjectID, as Resolve does, without
+// the period gate: the owner does not depend on the period.
+func OwnerOf(cfg domain.CloseConfig, dir Directory, metricKey, subjectID string) Owner {
+	mc := cfg.Metrics[metricKey]
+	var o Owner
 	switch {
 	case mc.BySubject[subjectID] != "":
-		a.Owner = Owner{UserID: mc.BySubject[subjectID], Source: FromSubject}
+		o = Owner{UserID: mc.BySubject[subjectID], Source: FromSubject}
 	case mc.Owner != "":
-		a.Owner = Owner{UserID: mc.Owner, Source: FromMetric}
+		o = Owner{UserID: mc.Owner, Source: FromMetric}
+	default:
+		return Owner{}
 	}
-	if a.Owner.Source != FromNone {
-		if name, ok := dir.Name(a.Owner.UserID); ok {
-			a.Owner.Name, a.Owner.State = name, OwnerActive
-		} else {
-			a.Owner.State = OwnerFormer
-		}
+	if name, ok := dir.Name(o.UserID); ok {
+		o.Name, o.State = name, OwnerActive
+	} else {
+		o.State = OwnerFormer
 	}
-	rule, src := mc.Due, DueFromMetric
+	return o
+}
+
+// DueOf returns when metricKey's data for the data period is due, as Resolve
+// does, without the period gate: the due date does not depend on the subject.
+func DueOf(cfg domain.CloseConfig, cal period.Calendar, metricKey string, data period.Period) Due {
+	rule, src := cfg.Metrics[metricKey].Due, DueFromMetric
 	if rule.IsZero() {
 		rule, src = cfg.Due, DueFromScorecard
 	}
-	if d, ok := DueDate(rule, data, cal); ok {
-		a.Due = Due{Date: d, Rule: rule, Source: src}
+	d, ok := DueDate(rule, data, cal)
+	if !ok {
+		return Due{}
 	}
-	return a, true
+	return Due{Date: d, Rule: rule, Source: src}
 }
 
 // BusinessDaysAfter returns the n-th Monday to Friday strictly after lastDay

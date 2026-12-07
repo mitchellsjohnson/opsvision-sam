@@ -745,6 +745,7 @@ func (s *Server) GetDataEntry(ctx context.Context, req GetDataEntryRequestObject
 		return nil, err
 	}
 
+	waitClose := s.startCloseIndex(ctx, p, sc.ID)
 	in, err := s.loadInput(ctx, *p.Tenant, sc.ID, []int{month.FY})
 	if err != nil {
 		return nil, err
@@ -831,7 +832,7 @@ func (s *Server) GetDataEntry(ctx context.Context, req GetDataEntryRequestObject
 		grid.Rows = append(grid.Rows, row)
 	}
 	if len(grid.Rows) > 0 {
-		ci, err := s.loadCloseIndex(ctx, p, sc.ID)
+		ci, err := waitClose()
 		if err != nil {
 			return nil, err
 		}

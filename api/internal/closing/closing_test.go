@@ -149,6 +149,12 @@ func TestResolve(t *testing.T) {
 		if !reflect.DeepEqual(a, want) {
 			t.Errorf("%s:\n got %+v\nwant %+v", c.name, a, want)
 		}
+		if o := OwnerOf(cfg, dir, c.m.Key, c.subject); o != c.owner {
+			t.Errorf("%s: OwnerOf = %+v, want %+v", c.name, o, c.owner)
+		}
+		if d := DueOf(cfg, cal, c.m.Key, c.period); d != c.due {
+			t.Errorf("%s: DueOf = %+v, want %+v", c.name, d, c.due)
+		}
 	}
 
 	noDue, _ := Resolve(domain.CloseConfig{}, dir, cal, monthly("uptime"), "data", jul)

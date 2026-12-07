@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"sort"
+	"sync"
 
 	"opsvision/internal/auth"
 	"opsvision/internal/closing"
@@ -49,6 +50,24 @@ func (s *Server) loadCloseIndex(ctx context.Context, p auth.Principal, scorecard
 	return closeIndex{cfg: cfg, dir: closing.NewDirectory(ms, emails), cal: s.calendar(tenant)}, nil
 }
 
+// startCloseIndex runs loadCloseIndex in the background, so its reads
+// overlap the caller's other loading, and returns a func that waits for it.
+func (s *Server) startCloseIndex(ctx context.Context, p auth.Principal, scorecardID string) func() (closeIndex, error) {
+	type result struct {
+		ci  closeIndex
+		err error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		ci, err := s.loadCloseIndex(ctx, p, scorecardID)
+		ch <- result{ci, err}
+	}()
+	return sync.OnceValues(func() (closeIndex, error) {
+		r := <-ch
+		return r.ci, r.err
+	})
+}
+
 func (ci closeIndex) resolve(m domain.Metric, subjectID string, month period.Period) (closing.Assignment, bool) {
 	return closing.Resolve(ci.cfg, ci.dir, ci.cal, m, subjectID, month)
 }
@@ -58,16 +77,6 @@ func ownerRef(dir closing.Directory, userID string) OwnerRef {
 		return OwnerRef{UserId: userID, Name: name, State: OwnerStateActive}
 	}
 	return OwnerRef{UserId: userID, State: OwnerStateFormer}
-}
-
-func resolvedOwner(o closing.Owner) (OwnerRef, bool) {
-	switch o.State {
-	case closing.OwnerActive:
-		return OwnerRef{UserId: o.UserID, Name: o.Name, State: OwnerStateActive}, true
-	case closing.OwnerFormer:
-		return OwnerRef{UserId: o.UserID, State: OwnerStateFormer}, true
-	}
-	return OwnerRef{}, false
 }
 
 func apiDueRule(r domain.DueRule) *DueRule {
@@ -479,9 +488,9 @@ func (ci closeIndex) entryClose(row *EntryRow, metrics map[string]domain.Metric,
 		if !ok {
 			continue
 		}
-		if o, ok := resolvedOwner(a.Owner); ok && !seen[o.UserId] {
-			seen[o.UserId] = true
-			row.Owners = append(row.Owners, o)
+		if a.Owner.Source != closing.FromNone && !seen[a.Owner.UserID] {
+			seen[a.Owner.UserID] = true
+			row.Owners = append(row.Owners, ownerRef(ci.dir, a.Owner.UserID))
 		}
 		if a.Due.Source != closing.DueNone && (due.IsZero() || a.Due.Date.Before(due)) {
 			due = a.Due.Date
@@ -492,21 +501,23 @@ func (ci closeIndex) entryClose(row *EntryRow, metrics map[string]domain.Metric,
 	}
 }
 
+// viewClose sets each row's owner, when the view is as of a month, and the
+// due date of each cell whose period is one the row's metric is reported
+// for. The due date depends only on the metric and the period, so it is
+// computed once per pair.
 func (ci closeIndex) viewClose(v *ScorecardView, asOf period.Period) {
+	type cellKey struct{ metric, period string }
+	dues := map[cellKey]closing.Due{}
 	for i := range v.Rows {
 		row := &v.Rows[i]
-		m := domain.Metric{Key: row.MetricKey, Frequency: domain.Frequency(row.Frequency)}
-		g, ok := m.Frequency.Grain()
+		g, ok := domain.Frequency(row.Frequency).Grain()
 		if !ok {
 			continue
 		}
 		if asOf.Grain == period.Month {
-			if last, ok := lastMonth(ci.cal, ci.cal.Parent(asOf, g)); ok {
-				if a, ok := ci.resolve(m, row.SubjectId, last); ok {
-					if o, ok := resolvedOwner(a.Owner); ok {
-						row.Owner = &o
-					}
-				}
+			if o := closing.OwnerOf(ci.cfg, ci.dir, row.MetricKey, row.SubjectId); o.Source != closing.FromNone {
+				ref := ownerRef(ci.dir, o.UserID)
+				row.Owner = &ref
 			}
 		}
 		for j := range row.Cells {
@@ -514,16 +525,16 @@ func (ci closeIndex) viewClose(v *ScorecardView, asOf period.Period) {
 			if c.Ytd {
 				continue
 			}
-			p, err := period.Parse(c.Period)
-			if err != nil || p.Grain != g {
-				continue
+			k := cellKey{row.MetricKey, c.Period}
+			due, seen := dues[k]
+			if !seen {
+				if p, err := period.Parse(c.Period); err == nil && p.Grain == g {
+					due = closing.DueOf(ci.cfg, ci.cal, row.MetricKey, p)
+				}
+				dues[k] = due
 			}
-			last, ok := lastMonth(ci.cal, p)
-			if !ok {
-				continue
-			}
-			if a, ok := ci.resolve(m, row.SubjectId, last); ok && a.Due.Source != closing.DueNone {
-				c.DueDate = &Date{Time: a.Due.Date.Time}
+			if due.Source != closing.DueNone {
+				c.DueDate = &Date{Time: due.Date.Time}
 			}
 		}
 	}
