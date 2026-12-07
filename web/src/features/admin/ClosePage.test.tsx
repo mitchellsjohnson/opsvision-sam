@@ -44,6 +44,8 @@ interface Harness {
   assigns: unknown[]
   raceWith?: CloseConfig
   changed: number
+  afterAssign?: (config: CloseConfig) => CloseConfig
+  assignFails?: () => Response
 }
 
 let h: Harness
@@ -71,6 +73,8 @@ beforeEach(() => {
     }),
     http.post(`${API}/v1/scorecards/sc-main/close-config/owners:assign`, async ({ request }) => {
       h.assigns.push(await request.json())
+      if (h.assignFails) return h.assignFails()
+      if (h.afterAssign) h.config = h.afterAssign(h.config)
       return HttpResponse.json({ config: h.config, changed: h.changed })
     }),
   )
@@ -264,4 +268,105 @@ describe('ClosePage', () => {
     expect(within(dialog).queryByText(/subject/i)).toBeNull()
   })
 
+  it('keeps unsaved due date edits when an owner assignment changes the revision', async () => {
+    h.afterAssign = (c) => ({ ...c, revision: c.revision + 1 })
+    const { user } = await setup()
+    await user.selectOptions(screen.getByLabelText('Due date for On-time delivery'), '3')
+    await assignQualityTo(user, 'dev|contrib')
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Updated 3 assignments.'))
+    await waitFor(() => expect(h.config.revision).toBe(5))
+    expect((screen.getByLabelText('Due date for On-time delivery') as HTMLSelectElement).value).toBe('3')
+
+    await user.click(screen.getByRole('button', { name: 'Save due dates' }))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Saved the due dates.'))
+    expect(h.puts).toEqual([
+      {
+        dueRule: rule(8),
+        metricDueRules: [
+          { metricKey: 'on_time_pct', dueRule: rule(3) },
+          { metricKey: 'defect_rate', dueRule: rule(10) },
+        ],
+        expectedRevision: 5,
+      },
+    ])
+  })
+
+  it('keeps unsaved edits but still reports a conflict when someone else changed the due dates meanwhile', async () => {
+    h.afterAssign = (c) => ({ ...c, dueRule: rule(12), revision: c.revision + 1 })
+    const { user } = await setup()
+    await user.selectOptions(screen.getByLabelText('Due date for On-time delivery'), '3')
+    await assignQualityTo(user, 'dev|contrib')
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Updated 3 assignments.'))
+    expect((screen.getByLabelText('Due date for On-time delivery') as HTMLSelectElement).value).toBe('3')
+    expect((screen.getByLabelText(/^Default due date/) as HTMLSelectElement).value).toBe('8')
+
+    await user.click(screen.getByRole('button', { name: 'Save due dates' }))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Someone else changed the due dates/))
+    expect((h.puts[0] as { expectedRevision: number }).expectedRevision).toBe(4)
+    await waitFor(() => expect((screen.getByLabelText(/^Default due date/) as HTMLSelectElement).value).toBe('12'))
+  })
+
+  it('shows the latest due dates after an assignment when nothing was edited', async () => {
+    h.afterAssign = (c) => ({ ...c, dueRule: rule(12), revision: c.revision + 1 })
+    const { user } = await setup()
+    await assignQualityTo(user, 'dev|contrib')
+    await waitFor(() => expect((screen.getByLabelText(/^Default due date/) as HTMLSelectElement).value).toBe('12'))
+  })
+
+  it('shows a refused owner under the Owner field and keeps the dialog open', async () => {
+    h.assignFails = () =>
+      HttpResponse.json(
+        {
+          error: {
+            code: 'invalid_argument',
+            message: 'invalid request',
+            details: [{ path: 'ownerUserId', message: 'dev|contrib is not a member of this tenant' }],
+          },
+        },
+        { status: 400 },
+      )
+    const { user } = await setup()
+    const dialog = await assignQualityTo(user, 'dev|contrib')
+    expect(await within(dialog).findByText('dev|contrib is not a member of this tenant')).toBeTruthy()
+    const owner = within(dialog).getByLabelText('Owner')
+    expect(owner.getAttribute('aria-invalid')).toBe('true')
+    await waitFor(() => expect(document.activeElement).toBe(owner))
+    expect(screen.getByRole('dialog', { name: 'Assign owners' })).toBe(dialog)
+  })
+
+  it('shows a refused metric under the Metrics list', async () => {
+    h.assignFails = () =>
+      HttpResponse.json(
+        {
+          error: {
+            code: 'invalid_argument',
+            message: 'invalid request',
+            details: [{ path: 'metricKeys[0]', message: 'not a metric of the version in force' }],
+          },
+        },
+        { status: 400 },
+      )
+    const { user } = await setup()
+    const dialog = await openAssign(user)
+    await user.selectOptions(within(dialog).getByLabelText('Owner'), 'dev|contrib')
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Defect rate' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Assign owners' }))
+    const message = await within(dialog).findByText('not a metric of the version in force')
+    expect(message.closest('fieldset')?.querySelector('legend')?.textContent).toBe('Metrics')
+    expect(within(dialog).queryByRole('alert')).toBeNull()
+  })
+
+  it('shows a conflict in the dialog, moves focus to it, and keeps the dialog open', async () => {
+    h.assignFails = () =>
+      HttpResponse.json(
+        { error: { code: 'conflict', message: 'The owners changed while saving. Try again.' } },
+        { status: 409 },
+      )
+    const { user } = await setup()
+    const dialog = await assignQualityTo(user, 'dev|contrib')
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert.textContent).toContain('The owners changed while saving. Try again.')
+    await waitFor(() => expect(document.activeElement).toBe(alert))
+    expect(screen.getByRole('dialog', { name: 'Assign owners' })).toBe(dialog)
+  })
 })

@@ -58,6 +58,11 @@ function metricDaysOf(config: CloseConfig): Record<string, number> {
   return Object.fromEntries(config.metrics.flatMap((m) => (m.dueRule ? [[m.metricKey, m.dueRule.days]] : [])))
 }
 
+function sameDays(a: Record<string, number>, b: Record<string, number>): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)])
+  return [...keys].every((k) => (a[k] ?? 0) === (b[k] ?? 0))
+}
+
 const DAY_CHOICES = Array.from({ length: MAX_DUE_DAYS }, (_, i) => ({ value: String(i + 1), label: daysLabel(i + 1) }))
 
 function OwnerName({ owner }: { owner: OwnerRef | undefined }) {
@@ -127,19 +132,33 @@ function DueDatesForm({
   const put = usePutCloseConfig(sc)
   const { formRef, focusErrors } = useFocusOnError()
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS)
-  const [defaultDays, setDefaultDays] = useState(config.dueRule?.days ?? 0)
-  const [metricDays, setMetricDays] = useState(() => metricDaysOf(config))
+  const [base, setBase] = useState(config)
+  const [defaultDays, setDefaultDays] = useState(base.dueRule?.days ?? 0)
+  const [metricDays, setMetricDays] = useState(() => metricDaysOf(base))
   const shown = new Set(groups.flatMap((g) => g.metrics.map((m) => m.key)))
+
+  // Edits survive a newer config, such as one an owner assignment wrote. They keep the revision they
+  // started from unless its due rules are unchanged, so a real concurrent change still gets the 409.
+  if (config.revision !== base.revision) {
+    const edited = defaultDays !== (base.dueRule?.days ?? 0) || !sameDays(metricDays, metricDaysOf(base))
+    if (!edited) {
+      setBase(config)
+      setDefaultDays(config.dueRule?.days ?? 0)
+      setMetricDays(metricDaysOf(config))
+    } else if (config.dueRule?.days === base.dueRule?.days && sameDays(metricDaysOf(config), metricDaysOf(base))) {
+      setBase(config)
+    }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    const unshownOverrides = config.metrics.filter((m) => m.dueRule && !shown.has(m.metricKey)).map((m) => m.metricKey)
+    const unshownOverrides = base.metrics.filter((m) => m.dueRule && !shown.has(m.metricKey)).map((m) => m.metricKey)
     const keys = [...shown, ...unshownOverrides]
     try {
       await put.mutateAsync({
         ...(defaultDays > 0 ? { dueRule: ruleOf(defaultDays) } : {}),
         metricDueRules: keys.flatMap((k) => (metricDays[k] ? [{ metricKey: k, dueRule: ruleOf(metricDays[k]) }] : [])),
-        expectedRevision: config.revision,
+        expectedRevision: base.revision,
       })
       onSaved()
     } catch (err) {
@@ -344,6 +363,7 @@ export function ClosePage() {
   const [params, setParams] = useSearchParams()
   const dueHeading = useRef<HTMLHeadingElement>(null)
   const [notice, setNotice] = useState({ text: '', ok: true })
+  const [resets, setResets] = useState(0)
 
   const list = scorecards.data?.scorecards ?? []
   const requested = params.get('sc') ?? ''
@@ -357,6 +377,7 @@ export function ClosePage() {
 
   async function conflict() {
     await config.refetch()
+    setResets((n) => n + 1)
     setNotice({
       text: 'Someone else changed the due dates while you were editing. The latest settings are shown; make your changes again and save.',
       ok: false,
@@ -457,7 +478,7 @@ export function ClosePage() {
                   Due dates
                 </h2>
                 <DueDatesForm
-                  key={`${sc}:${config.data.revision}`}
+                  key={`${sc}:${resets}`}
                   sc={sc}
                   config={config.data}
                   groups={groups}
