@@ -97,12 +97,17 @@ const DIRECTIONS: Record<Direction, { title: string; description: string; label:
 }
 
 /** Lock month or Unlock month, each behind a confirmation. Admins only; renders nothing for others. */
-export function PeriodLockControl({ scorecardId, period, periodLabel, lock }: PeriodLockProps) {
+export function PeriodLockControl(props: PeriodLockProps) {
+  return <PeriodLockDialog key={`${props.scorecardId}|${props.period}`} {...props} />
+}
+
+function PeriodLockDialog({ scorecardId, period, periodLabel, lock }: PeriodLockProps) {
   const me = useMe()
   const lockMonth = useLockPeriod(scorecardId)
   const unlockMonth = useUnlockPeriod(scorecardId)
   // The direction is fixed when the dialog opens: the lock can change under an open
   // dialog while its own mutation refreshes the page, and must not turn Lock into Unlock.
+  // A different month remounts this component, closing the dialog.
   const [open, setOpen] = useState<Direction | null>(null)
   const [reason, setReason] = useState('')
   if (me.data?.role !== 'admin' || lock === undefined) return null

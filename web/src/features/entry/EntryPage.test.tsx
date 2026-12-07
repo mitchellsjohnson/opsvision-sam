@@ -1,9 +1,10 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { focusManager } from '@tanstack/react-query'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useLocation } from 'react-router'
 import type { components } from '../../api/schema'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { axe } from 'vitest-axe'
 import { deferred, lockHandlers, periodLock, recordDialogTitles, trackInFlight } from '../../test/lockFixtures'
 import { API, server, state } from '../../test/server'
@@ -37,10 +38,10 @@ function entryRows(period: string, subjectName: string, canEdit = true) {
 }
 
 /** The entry response for `period`, carrying its lock from `locks`, as the server reads both at once. */
-function entryResponse(period: string, subjectName: string, locks: PeriodLock[], canEdit = true) {
+function entryResponse(period: string, subjectName: string, locks: PeriodLock[], canEdit = true, empty = false) {
   return HttpResponse.json({
     period,
-    rows: entryRows(period, subjectName, canEdit),
+    rows: empty ? [] : entryRows(period, subjectName, canEdit),
     lock: locks.find((l) => l.period === period) ?? null,
   })
 }
@@ -48,7 +49,7 @@ function entryResponse(period: string, subjectName: string, locks: PeriodLock[],
 function setup(
   route: string,
   scorecards = [{ id: 'sc-main', name: 'Main scorecard' }],
-  { canEdit = true, locks = [] }: { canEdit?: boolean; locks?: PeriodLock[] } = {},
+  { canEdit = true, locks = [], empty = false }: { canEdit?: boolean; locks?: PeriodLock[]; empty?: boolean } = {},
 ) {
   const requested: string[] = []
   server.use(
@@ -57,7 +58,7 @@ function setup(
     http.get(`${API}/v1/scorecards/:sc/entry`, ({ params, request }) => {
       const period = new URL(request.url).searchParams.get('period') ?? ''
       requested.push(`${params.sc}:${period}`)
-      return entryResponse(period, params.sc === 'sc-two' ? 'Unit Z' : 'Unit A', locks, canEdit)
+      return entryResponse(period, params.sc === 'sc-two' ? 'Unit Z' : 'Unit A', locks, canEdit, empty)
     }),
   )
   const view = renderApp(
@@ -69,6 +70,17 @@ function setup(
     { route },
   )
   return { requested, user: userEvent.setup(), ...view }
+}
+
+afterEach(() => {
+  focusManager.setFocused(undefined)
+})
+
+function refocus() {
+  act(() => {
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+  })
 }
 
 describe('EntryPage', () => {
@@ -198,6 +210,84 @@ describe('EntryPage with a locked month', () => {
     shown.stop()
     expect(shown.titles).toEqual(['Lock Oct 2026?'])
     expect(fake.requests).toEqual([{ method: 'PUT', period: '2026-M10', body: {} }])
+  })
+
+  it('a locked month with no rows still shows the lock: Unlock month to an admin, the notice to a contributor', async () => {
+    const locks = [periodLock('2026-M10')]
+    const admin = setup(ROUTE, undefined, { locks, empty: true })
+    expect(await screen.findByText(/nothing to enter/)).toBeTruthy()
+    expect((await screen.findByText(/is locked/)).textContent).toBe(
+      'Oct 2026 is locked. Changes you save are recorded as revisions.',
+    )
+    expect(screen.getByRole('button', { name: 'Unlock month' })).toBeTruthy()
+    admin.unmount()
+
+    state.role = 'contributor'
+    setup(ROUTE, undefined, { locks, empty: true })
+    expect(await screen.findByText(/nothing to enter/)).toBeTruthy()
+    expect((await screen.findByText(/is locked/)).textContent).toBe(
+      'Oct 2026 is locked. Only an admin can change its values.',
+    )
+    expect(screen.queryByRole('button', { name: /lock month/i })).toBeNull()
+  })
+
+  it('keeps the Lock confirmation when a refetch brings another admin\'s lock for the month', async () => {
+    const locks: PeriodLock[] = []
+    const { requested, user } = setup(ROUTE, undefined, { locks })
+    await user.click(await screen.findByRole('button', { name: 'Lock month' }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Lock Oct 2026?' })
+    const shown = recordDialogTitles()
+
+    locks.push(periodLock('2026-M10'))
+    const before = requested.length
+    refocus()
+    await waitFor(() => expect(requested.length).toBeGreaterThan(before))
+    await screen.findByText(/is locked/)
+    shown.stop()
+
+    expect(dialog.isConnected).toBe(true)
+    expect(screen.getByRole('alertdialog', { name: 'Lock Oct 2026?' })).toBe(dialog)
+    expect(shown.titles).toEqual(['Lock Oct 2026?'])
+  })
+
+  it('closes the confirmation when the month changes under it', async () => {
+    const { user } = setup(ROUTE, undefined, { locks: [periodLock('2026-M03')] })
+    await user.click(await screen.findByRole('button', { name: 'Lock month' }))
+    const shown = recordDialogTitles()
+    expect(screen.getByRole('alertdialog', { name: 'Lock Oct 2026?' })).toBeTruthy()
+
+    // Not a pointer event outside the dialog, which would dismiss it: Back and Forward change the month the same way.
+    fireEvent.change(screen.getByLabelText('Month'), { target: { value: '3' } })
+    await screen.findByText(/^Mar 2026 is locked\./)
+    expect(await screen.findByRole('button', { name: 'Unlock month' })).toBeTruthy()
+    shown.stop()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(shown.titles).toEqual(['Lock Oct 2026?'])
+  })
+
+  it('drops the lock reading while the grid shows its load error, and restores it on retry', async () => {
+    const { user } = setup(ROUTE, undefined, { locks: [periodLock('2026-M10')] })
+    expect((await screen.findByText(/is locked/)).textContent).toContain('Oct 2026 is locked')
+    expect(screen.getByRole('button', { name: 'Unlock month' })).toBeTruthy()
+    const lockRegion = screen.getByText(/is locked/).closest('[role="status"]') as HTMLElement
+
+    let failing = true
+    server.use(
+      http.get(`${API}/v1/scorecards/:sc/entry`, ({ request }) => {
+        if (failing) return HttpResponse.json({ error: { code: 'internal', message: 'down' } }, { status: 500 })
+        return entryResponse(new URL(request.url).searchParams.get('period') ?? '', 'Unit A', [periodLock('2026-M10')])
+      }),
+    )
+    refocus()
+    expect(await screen.findByText(/Could not load the entry grid/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /lock month/i })).toBeNull()
+    expect(lockRegion.isConnected).toBe(true)
+    expect(lockRegion.textContent).toBe('')
+
+    failing = false
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('button', { name: 'Unlock month' })).toBeTruthy()
+    expect(lockRegion.textContent).toContain('Oct 2026 is locked')
   })
 
   it('announces a lock and an unlock in the same status region', async () => {

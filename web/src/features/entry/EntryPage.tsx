@@ -82,9 +82,13 @@ export function EntryPage() {
   )
 }
 
-/** The month's lock, read from the entry month so it always matches the rows' canEdit. */
+/**
+ * The month's lock, read from the entry month so it always matches the rows' canEdit.
+ * It goes quiet while the grid shows its load error, rather than keep a stale reading.
+ */
 function EntryLock(props: Omit<PeriodLockProps, 'lock'>) {
-  const lock = useEntry(props.scorecardId, props.period).data?.lock
+  const entry = useEntry(props.scorecardId, props.period)
+  const lock = entry.isError ? undefined : entry.data?.lock
   return (
     <div className="flex flex-wrap items-start gap-2 has-[>:not(:empty)]:mt-2">
       <EntryLockStatus {...props} lock={lock} />
