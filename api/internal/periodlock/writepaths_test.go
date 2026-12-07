@@ -12,22 +12,47 @@ import (
 	"testing"
 )
 
-// A new write path must refuse non-admins on a locked month (Set.Refuse plus
-// store.RequireUnlocked) before it joins.
-var dataWriters = map[string]string{
-	"internal/httpapi.(*Server).BatchSaveData":    "checks writeDenial per write and passes lockGuards",
-	"internal/httpapi.(*Server).restoreCleared":   "recalculation after an admin's clear; frozen cells other than the cleared ones are skipped",
-	"internal/httpapi.(*Server).applyEntryImport": "refuses a non-admin's locked month and passes lockGuards",
-	"internal/httpapi.(*Server).ApplyImport":      "workbook apply is admin only and audits locked months as period.revise",
-	"internal/httpapi.(*Server).recalculate":      "recalculation after a methodology publish skips frozen cells",
-	"internal/changeset.ApplyVia":                 "saves under the guards its caller passes",
-	"internal/recordimport.ApplyVia":              "records recalculation skips frozen cells",
-	"internal/demo.seedData":                      "demo seed, before any lock exists",
-	"internal/demo.seedDerived":                   "demo seed, before any lock exists",
-	"cmd/devserver.startupImport":                 "local devserver startup import",
-	"cmd/opsvision-admin.Import":                  "operator CLI, run with store credentials outside the API",
-	"internal/store/storetest":                    "the store conformance suite, which exercises the guard itself",
+type writerKind int
+
+const (
+	// refusesNonAdmins checks Set.Refuse and passes store.RequireUnlocked.
+	refusesNonAdmins writerKind = iota + 1
+	// adminOnly is reached only by admins and audits locked months as period.revise.
+	adminOnly
+	// recalculation derives values and skips frozen cells.
+	recalculation
+	// passesGuards writes under the guards its caller passes.
+	passesGuards
+	// outsideRequests is a seed, CLI, devserver or test suite, never an API request.
+	outsideRequests
+)
+
+type dataWriter struct {
+	kind writerKind
+	why  string
 }
+
+// dataWriters lists every function allowed to call PutDataPoints or
+// changeset.Apply/ApplyVia directly; a key without a function names a whole
+// package. A function not listed here that makes such a call fails the test.
+// It checks callers per function, not per call, so a further write inside a
+// listed function, or a new caller of a listed helper, passes.
+var dataWriters = map[string]dataWriter{
+	"internal/httpapi.(*Server).BatchSaveData":    {refusesNonAdmins, "checks writeDenial per write and passes lockGuards"},
+	"internal/httpapi.(*Server).restoreCleared":   {recalculation, "after an admin's clear; frozen cells other than the cleared ones are skipped"},
+	"internal/httpapi.(*Server).applyEntryImport": {refusesNonAdmins, "refuses a non-admin's locked month and passes lockGuards"},
+	"internal/httpapi.(*Server).ApplyImport":      {adminOnly, "workbook apply"},
+	"internal/httpapi.(*Server).recalculate":      {recalculation, "after a methodology publish"},
+	"internal/changeset.ApplyVia":                 {passesGuards, "the change set apply its callers share"},
+	"internal/recordimport.ApplyVia":              {recalculation, "records recalculation"},
+	"internal/demo.seedData":                      {outsideRequests, "demo seed, before any lock exists"},
+	"internal/demo.seedDerived":                   {outsideRequests, "demo seed, before any lock exists"},
+	"cmd/devserver.startupImport":                 {outsideRequests, "local devserver startup import"},
+	"cmd/opsvision-admin.Import":                  {outsideRequests, "operator CLI, run with store credentials outside the API"},
+	"internal/store/storetest":                    {outsideRequests, "the store conformance suite, which exercises the guard itself"},
+}
+
+const changesetPath = "opsvision/internal/changeset"
 
 func TestOnlyListedFunctionsWriteDataPoints(t *testing.T) {
 	root := filepath.Join("..", "..")
@@ -51,6 +76,17 @@ func TestOnlyListedFunctionsWriteDataPoints(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		changesetNames := map[string]bool{}
+		for _, imp := range f.Imports {
+			if strings.Trim(imp.Path.Value, `"`) != changesetPath {
+				continue
+			}
+			if imp.Name != nil {
+				changesetNames[imp.Name.Name] = true
+			} else {
+				changesetNames["changeset"] = true
+			}
+		}
 		for _, decl := range f.Decls {
 			fn := pkg + ".<package level>"
 			if fd, ok := decl.(*ast.FuncDecl); ok {
@@ -58,7 +94,7 @@ func TestOnlyListedFunctionsWriteDataPoints(t *testing.T) {
 			}
 			ast.Inspect(decl, func(n ast.Node) bool {
 				sel, ok := n.(*ast.SelectorExpr)
-				if !ok || !writesData(sel) {
+				if !ok || !writesData(sel, changesetNames) {
 					return true
 				}
 				key := fn
@@ -66,7 +102,7 @@ func TestOnlyListedFunctionsWriteDataPoints(t *testing.T) {
 					key = pkg
 				}
 				if _, ok := dataWriters[key]; !ok {
-					t.Errorf("%s: %s writes data points but is not in dataWriters; refuse non-admins on a locked month there, then list it", path, fn)
+					t.Errorf("%s: %s writes data points but is not in dataWriters; give it one of the writer kinds, then list it", path, fn)
 				}
 				used[key] = true
 				return true
@@ -84,12 +120,12 @@ func TestOnlyListedFunctionsWriteDataPoints(t *testing.T) {
 	}
 }
 
-func writesData(sel *ast.SelectorExpr) bool {
+func writesData(sel *ast.SelectorExpr, changesetNames map[string]bool) bool {
 	if sel.Sel.Name == "PutDataPoints" {
 		return true
 	}
 	x, ok := sel.X.(*ast.Ident)
-	return ok && x.Name == "changeset" && (sel.Sel.Name == "Apply" || sel.Sel.Name == "ApplyVia")
+	return ok && changesetNames[x.Name] && (sel.Sel.Name == "Apply" || sel.Sel.Name == "ApplyVia")
 }
 
 func funcName(fd *ast.FuncDecl) string {
