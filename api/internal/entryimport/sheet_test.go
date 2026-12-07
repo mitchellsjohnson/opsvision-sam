@@ -43,6 +43,19 @@ func roundTrip(t *testing.T, sheets []xlsx.OutSheet) *xlsx.Workbook {
 	return wb
 }
 
+func TestSheetRoundTripKeepsAMultiLineNAReason(t *testing.T) {
+	l := layout()
+	k := key("on_time", "prod-2", month(2))
+	l.Values = map[Key]Reading{k: NA("Outage\nback in March")}
+	o, err := ParseSheet(roundTrip(t, BuildSheet(l)), "ops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.Problems.Total != 0 || len(o.Cells) != 1 || o.Cells[0].Key != k || o.Cells[0].Reading != l.Values[k] {
+		t.Errorf("offer = %+v, want the two-line reason back", o)
+	}
+}
+
 func TestSheetRoundTripOffersThePrefilledValues(t *testing.T) {
 	wb := roundTrip(t, BuildSheet(layout()))
 	if !IsMetricSheet(wb) {

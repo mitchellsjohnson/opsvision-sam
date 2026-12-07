@@ -303,7 +303,7 @@ func ParseSheet(wb *xlsx.Workbook, scorecardID string) (Offer, error) {
 var (
 	colRe    = regexp.MustCompile(`^[A-Z]{1,3}$`)
 	numberRe = regexp.MustCompile(`^-?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)$`)
-	naRe     = regexp.MustCompile(`(?i)^(?:n/?a)(?:\s*[:\-]\s*(.*))?$`)
+	naRe     = regexp.MustCompile(`(?is)^(?:n/?a)(?:\s*[:\-]\s*(.*))?$`)
 )
 
 func validColumn(s string) bool { return colRe.MatchString(s) }
