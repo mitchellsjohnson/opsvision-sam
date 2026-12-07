@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"opsvision/internal/xlsx/xlsxtest"
 )
 
 // ---- helpers ---------------------------------------------------------------
@@ -36,12 +34,7 @@ func zipParts(t *testing.T, parts ...part) []byte {
 	return buf.Bytes()
 }
 
-const (
-	xmlHdr = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
-	nsMain = `http://schemas.openxmlformats.org/spreadsheetml/2006/main`
-	nsRel  = `http://schemas.openxmlformats.org/officeDocument/2006/relationships`
-	nsPkg  = `http://schemas.openxmlformats.org/package/2006/relationships`
-)
+const xmlHdr = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
 
 // workbookParts returns workbook.xml and its rels for one sheet named "S"
 // whose relationship Target is target.
@@ -104,7 +97,7 @@ func cell(t *testing.T, s Sheet, ref string) Cell {
 // ---- required tests --------------------------------------------------------
 
 func TestReadsStringsAndNumbers(t *testing.T) {
-	b := xlsxtest.Build(t, []xlsxtest.Sheet{{
+	b := build(t, []OutSheet{{
 		Name: "Metrics",
 		Rows: [][]any{
 			{"Metric", 0.9989, 46023, true, nil, 5},
@@ -143,7 +136,7 @@ func TestReadsStringsAndNumbers(t *testing.T) {
 }
 
 func TestHiddenSheets(t *testing.T) {
-	b := xlsxtest.Build(t, []xlsxtest.Sheet{
+	b := build(t, []OutSheet{
 		{Name: "Visible"}, {Name: "Secret", Hidden: true}, {Name: "Also Visible"},
 	})
 	wb := mustOpen(t, b)
@@ -172,11 +165,11 @@ func TestVeryHiddenSheet(t *testing.T) {
 func TestThreadedCommentsWithAuthors(t *testing.T) {
 	at := time.Date(2026, 1, 5, 14, 30, 0, 0, time.UTC)
 	reply1 := time.Date(2026, 1, 6, 9, 0, 0, 0, time.UTC)
-	b := xlsxtest.Build(t, []xlsxtest.Sheet{{
+	b := build(t, []OutSheet{{
 		Name: "S",
 		Rows: [][]any{{"x", 1}},
-		Comments: []xlsxtest.Comment{
-			{Ref: "A1", Author: "Alice Example", Text: "Why is this low?", At: at, Replies: []xlsxtest.Comment{
+		Comments: []OutComment{
+			{Ref: "A1", Author: "Alice Example", Text: "Why is this low?", At: at, Replies: []OutComment{
 				{Author: "Bob Example", Text: "Outage in March.", At: reply1},
 				{Author: "Alice Example", Text: "Thanks."},
 			}},
@@ -473,14 +466,14 @@ func TestMissingRefAttributesInferred(t *testing.T) {
 }
 
 func TestRejectsTooManySheets(t *testing.T) {
-	var sheets []xlsxtest.Sheet
+	var sheets []OutSheet
 	for i := 0; i < MaxSheets+1; i++ {
-		sheets = append(sheets, xlsxtest.Sheet{Name: "s" + strings.Repeat("x", i%5) + string(rune('a'+i%26)) + string(rune('a'+i/26%26))})
+		sheets = append(sheets, OutSheet{Name: "s" + strings.Repeat("x", i%5) + string(rune('a'+i%26)) + string(rune('a'+i/26%26))})
 	}
-	err := openErr(t, xlsxtest.Build(t, sheets))
+	err := openErr(t, build(t, sheets))
 	mustContain(t, err, "MaxSheets")
 
-	ok := xlsxtest.Build(t, sheets[:MaxSheets])
+	ok := build(t, sheets[:MaxSheets])
 	if got := len(mustOpen(t, ok).Sheets); got != MaxSheets {
 		t.Errorf("sheets = %d", got)
 	}
@@ -559,7 +552,7 @@ func TestRejectsDeeplyNestedXML(t *testing.T) {
 }
 
 func TestRejectsTooManyCellsPerWorkbook(t *testing.T) {
-	b := xlsxtest.Build(t, []xlsxtest.Sheet{
+	b := build(t, []OutSheet{
 		{Name: "A", Rows: [][]any{{1, 2}}},
 		{Name: "B", Rows: [][]any{{3, 4}}},
 	})
