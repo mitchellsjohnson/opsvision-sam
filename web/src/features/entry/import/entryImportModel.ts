@@ -140,6 +140,7 @@ export interface PreviewSection {
 const SKIP_REASON: Record<EntryImportSkip['reason'], string> = {
   outside_scope: 'Outside the org units and metrics you can enter data for',
   derived: 'Calculated from other measures; only an admin can enter it',
+  locked: 'Locked month',
 }
 
 function changeLine(c: EntryImportChange, i: number, labelOf: (period: string) => string): PreviewLine {

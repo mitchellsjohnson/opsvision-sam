@@ -46,7 +46,7 @@ type apiError struct {
 // Error implements error.
 func (e *apiError) Error() string { return e.code + ": " + e.message }
 
-// errNotImplemented is returned by the stubs in unimplemented.go.
+// errNotImplemented is returned by handler stubs.
 var errNotImplemented = &apiError{
 	status:  http.StatusNotImplemented,
 	code:    codeNotImplemented,

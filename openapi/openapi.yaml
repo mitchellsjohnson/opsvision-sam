@@ -995,6 +995,70 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /scorecards/{sc}/locks:
+    parameters:
+      - $ref: '#/components/parameters/ScorecardId'
+    get:
+      operationId: listPeriodLocks
+      tags: [Scorecards]
+      summary: List the scorecard's locked months
+      description: |
+        Any member. Only admins can change a locked month's data, and
+        automatic recalculation leaves it unchanged. A quarter, half, or
+        fiscal year counts as locked when its last month is locked.
+      responses:
+        '200':
+          description: The locks, earliest month first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PeriodLockList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /scorecards/{sc}/locks/{period}:
+    parameters:
+      - $ref: '#/components/parameters/ScorecardId'
+      - $ref: '#/components/parameters/Period'
+    put:
+      operationId: lockPeriod
+      tags: [Scorecards]
+      summary: Lock a month (admin only)
+      description: |
+        `period` must be a month; another period is 400. Idempotent: locking
+        a locked month returns the existing lock unchanged, keeping its
+        first reason, and appends no audit entry. A new lock appends a
+        `period.lock` audit entry.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PeriodLockRequest' }
+      responses:
+        '200':
+          description: The lock
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PeriodLock' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      operationId: unlockPeriod
+      tags: [Scorecards]
+      summary: Unlock a month (admin only)
+      description: |
+        `period` must be a month; another period is 400. Idempotent:
+        unlocking a month that is not locked is 204 and appends no audit
+        entry. Removing a lock appends a `period.unlock` audit entry.
+      responses:
+        '204': { description: The month is not locked }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /scorecards/{sc}/attribution:
     parameters:
       - $ref: '#/components/parameters/ScorecardId'
@@ -1667,6 +1731,11 @@ paths:
         `preview_out_of_date` when a value, the caller's access, or the
         methodology changed since the preview, or when `planId` is not the
         latest preview, and `already_applied` when the import was applied.
+        A non-admin's apply into a locked month is refused with 409 and the
+        Error envelope with code `period_locked` naming `lockedPeriods`,
+        writing nothing; the import stays unapplied, so it applies once the
+        month is unlocked. An admin's apply into a locked month is recorded
+        as a `period.revise` audit entry.
       requestBody:
         required: true
         content:
@@ -1699,6 +1768,13 @@ paths:
         Each write carries the revision the client last saw. If any write is
         stale, nothing is saved and the response is 409 with the conflicting
         writes and the current stored data points.
+
+        A non-admin write into a locked month is refused with 409 and the
+        Error envelope instead, with code `period_locked` naming
+        `lockedPeriods` and one `details` entry per refused write (path
+        `writes[3]`), writing nothing. A batch with any such write saves
+        nothing. An admin's write into a locked month is saved and recorded
+        as a `period.revise` audit entry.
       requestBody:
         required: true
         content:
@@ -1721,7 +1797,10 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
-          description: One or more writes were based on a stale revision
+          description: |
+            One or more writes were based on a stale revision. A non-admin
+            write into a locked month gets the Error envelope with code
+            `period_locked` and `lockedPeriods` instead of this body.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/DataBatchConflicts' }
@@ -1970,6 +2049,11 @@ paths:
         was applied. An import can be applied once. Derived values are
         recalculated for every scorecard of the tenant, since records belong
         to the tenant; `answers.useRecords` names cells of the previewed one.
+
+        Only admins apply, so a locked month never refuses this apply (a
+        non-admin gets 403, not `period_locked`). A workbook written into a
+        locked month is recorded as a `period.revise` audit entry.
+        Recalculation leaves derived values in locked months unchanged.
 
         A records 409 carries one of these codes: `already_applied` (this
         preview was applied already), `preview_out_of_date` (the plan or the
@@ -2368,11 +2452,15 @@ components:
           properties:
             code:
               type: string
-              enum: [not_found, forbidden, conflict, invalid, unauthorized, not_implemented, too_large, already_applied, preview_out_of_date, assistant_unavailable, summaries_missing]
+              enum: [not_found, forbidden, conflict, invalid, unauthorized, not_implemented, too_large, already_applied, preview_out_of_date, assistant_unavailable, summaries_missing, period_locked]
             message: { type: string }
             details:
               type: array
               items: { $ref: '#/components/schemas/ErrorDetail' }
+            lockedPeriods:
+              type: array
+              description: The locked months a refused write touched, sorted and distinct. Present only with code `period_locked`.
+              items: { $ref: '#/components/schemas/MonthPeriod' }
     ErrorDetail:
       type: object
       description: One validation problem. `path` looks like `metrics[0].formula`.
@@ -3541,7 +3629,11 @@ components:
         to: { $ref: '#/components/schemas/EntryImportValue' }
         reason:
           type: string
-          enum: [outside_scope, derived]
+          description: |
+            `outside_scope`: the subject is outside the caller's scope.
+            `derived`: the value is calculated, not entered. `locked`: the
+            month is locked and only an admin can change its data.
+          enum: [outside_scope, derived, locked]
     EntryImportProblem:
       type: object
       description: A cell, or the file, that could not be read. It blocks only itself.
@@ -3957,8 +4049,9 @@ components:
       type: object
       description: |
         What an import changes on the scorecard, worst status changes first;
-        `more` counts lines beyond the first 50. `lockedWaiting` is empty
-        until months can be locked.
+        `more` counts lines beyond the first 50. `lockedWaiting` lists the
+        changes applying would skip because their month is locked; they stay
+        waiting until an admin unlocks the month.
       required: [nothingChanged, sameRecords, lines, more, typed, lockedWaiting, warnings]
       properties:
         nothingChanged:
@@ -4245,7 +4338,33 @@ components:
       required: [revision, unlocked]
       properties:
         revision: { type: integer, minimum: 1 }
-        unlocked: { type: boolean }
+        unlocked:
+          type: boolean
+          description: False when the published month is locked, true otherwise.
+    PeriodLock:
+      type: object
+      description: A locked month. Only admins can change its data.
+      required: [scorecardId, period, lockedBy, lockedAt, reason]
+      properties:
+        scorecardId: { $ref: '#/components/schemas/Id' }
+        period: { $ref: '#/components/schemas/MonthPeriod' }
+        lockedBy:
+          description: User ID of the admin who locked the month.
+          allOf: [{ $ref: '#/components/schemas/UserId' }]
+        lockedAt: { type: string, format: date-time }
+        reason: { type: string, maxLength: 280, description: Empty when none was given. }
+    PeriodLockList:
+      type: object
+      required: [locks]
+      properties:
+        locks:
+          type: array
+          description: Earliest month first.
+          items: { $ref: '#/components/schemas/PeriodLock' }
+    PeriodLockRequest:
+      type: object
+      properties:
+        reason: { type: string, maxLength: 280 }
     ReportChange:
       type: object
       required: [metricKey, subjectId, period, was, now]
