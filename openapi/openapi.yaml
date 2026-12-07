@@ -1548,6 +1548,8 @@ paths:
         grouped by measure, filled in with the saved values. A hidden sheet
         named `_opsvision_meta` lets an upload recognize the file. Derived
         measures are left out for non-admins. Contributors and admins only.
+        A metric with more columns than a sheet can carry (16 measures by the
+        periods of a fiscal year) is refused with 400.
       parameters:
         - name: metric
           in: query
@@ -1563,6 +1565,9 @@ paths:
           headers:
             Content-Disposition:
               description: attachment; filename="<scorecard>-<metric>-FY<year>.xlsx"
+              schema: { type: string }
+            Cache-Control:
+              description: Always `private, no-store`, because the sheet holds the caller's saved values.
               schema: { type: string }
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:

@@ -990,6 +990,8 @@ export interface paths {
          *     grouped by measure, filled in with the saved values. A hidden sheet
          *     named `_opsvision_meta` lets an upload recognize the file. Derived
          *     measures are left out for non-admins. Contributors and admins only.
+         *     A metric with more columns than a sheet can carry (16 measures by the
+         *     periods of a fiscal year) is refused with 400.
          */
         get: operations["getEntryTemplate"];
         put?: never;
@@ -5043,6 +5045,8 @@ export interface operations {
                 headers: {
                     /** @description attachment; filename="<scorecard>-<metric>-FY<year>.xlsx" */
                     "Content-Disposition"?: string;
+                    /** @description Always `private, no-store`, because the sheet holds the caller's saved values. */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {

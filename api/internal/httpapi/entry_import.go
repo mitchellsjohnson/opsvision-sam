@@ -104,15 +104,19 @@ func (s *Server) GetEntryTemplate(ctx context.Context, req GetEntryTemplateReque
 	if len(l.Rows) == 0 {
 		return nil, forbidden(fmt.Sprintf("you may not enter data for %s in FY%d", l.MetricName, fy))
 	}
+	if len(l.Columns) > entryimport.MaxColumns {
+		return nil, badRequest("request validation failed", detail{Path: "metric", Message: fmt.Sprintf("metric %q has %d columns in FY%d; a sheet takes at most %d", l.MetricKey, len(l.Columns), fy, entryimport.MaxColumns)})
+	}
 	var buf bytes.Buffer
 	if err := xlsx.Write(&buf, entryimport.BuildSheet(l)); err != nil {
 		return nil, err
 	}
 	disposition := fmt.Sprintf("attachment; filename=%q", fmt.Sprintf("%s-%s-FY%d.xlsx", sc.ID, l.MetricKey, fy))
+	noStore := "private, no-store"
 	return GetEntryTemplate200ApplicationvndOpenxmlformatsOfficedocumentSpreadsheetmlSheetResponse{
 		Body:          &buf,
 		ContentLength: int64(buf.Len()),
-		Headers:       GetEntryTemplate200ResponseHeaders{ContentDisposition: &disposition},
+		Headers:       GetEntryTemplate200ResponseHeaders{CacheControl: &noStore, ContentDisposition: &disposition},
 	}, nil
 }
 
