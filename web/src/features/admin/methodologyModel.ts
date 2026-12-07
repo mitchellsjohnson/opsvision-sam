@@ -359,7 +359,7 @@ export function prettyValue(v: unknown): { text: string; structured: boolean } {
 // ---- Versions ---------------------------------------------------------------
 
 /** The first month of a period string, e.g. `2026-M01` for `2026-FY`; '' if it is not a period. */
-function firstMonth(period: string): string {
+export function firstMonth(period: string): string {
   const p = parsePeriod(period)
   const first = p ? monthsOf(p)[0] : undefined
   return first ? formatPeriod(first) : ''

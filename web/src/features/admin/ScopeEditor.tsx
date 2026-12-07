@@ -16,10 +16,11 @@ interface Choice {
 }
 
 /** A searchable list of checkboxes. Selected items stay selected while the search hides them. */
-function CheckList({
+export function CheckList({
   legend,
   searchLabel,
   hint,
+  noneSelected = 'Nothing selected: everything.',
   choices,
   selected,
   onChange,
@@ -28,6 +29,7 @@ function CheckList({
   legend: string
   searchLabel: string
   hint: string
+  noneSelected?: string
   choices: readonly Choice[]
   selected: readonly string[]
   onChange: (next: string[]) => void
@@ -58,7 +60,7 @@ function CheckList({
     >
       <legend className="px-1 text-sm font-medium">{legend}</legend>
       <p id={hintId} className="text-sm text-ink/80">
-        {hint} {selected.length === 0 ? 'Nothing selected: everything.' : `${selected.length} selected.`}
+        {hint} {selected.length === 0 ? noneSelected : `${selected.length} selected.`}
       </p>
       <TextField
         className="mt-2"

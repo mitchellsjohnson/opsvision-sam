@@ -21,6 +21,7 @@ import { SetupWizard } from './features/import/setup/SetupWizard'
 import { AccessTokensPage } from './features/settings/AccessTokensPage'
 import { AskSamSettingsPage } from './features/settings/AskSamSettingsPage'
 import { AssistantAdminPage } from './features/admin/AssistantAdminPage'
+import { ClosePage } from './features/admin/ClosePage'
 
 export function App() {
   return (
@@ -46,6 +47,7 @@ export function App() {
           <Route path="org" element={<OrgPage />} />
           <Route path="items" element={<ItemsPage />} />
           <Route path="members" element={<MembersPage />} />
+          <Route path="close" element={<ClosePage />} />
           <Route path="methodology" element={<MethodologyPage />} />
           <Route path="import" element={<ImportPage />} />
           <Route path="import/setup" element={<SetupWizard />} />
