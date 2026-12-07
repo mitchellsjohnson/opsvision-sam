@@ -221,12 +221,16 @@ function GridBody({
 
   // A row that comes back read-only (its month was locked mid-edit) cannot take the
   // edit, so the edit is dropped rather than left as an unsaved change no Save can send.
+  // A refused save shows the same banner, so whichever lands second changes no text and
+  // is not announced twice.
+  const lockedDiscarded = `${periodLabel} was locked while you were editing. Nothing was saved and your edits were discarded.`
   const [prevRows, setPrevRows] = useState(rows)
   if (prevRows !== rows) {
     setPrevRows(rows)
     const readOnly = new Set(rows.filter((r) => !r.canEdit).map(rowKey))
     if (Object.keys(drafts).some((k) => readOnly.has(k))) {
       setDrafts(Object.fromEntries(Object.entries(drafts).filter(([k]) => !readOnly.has(k))))
+      setBanner((prev) => (prev?.message === lockedDiscarded ? prev : { message: lockedDiscarded, retry: false }))
     }
   }
 
@@ -575,11 +579,7 @@ function GridBody({
         onError: (error) => {
           const conflicting = error instanceof ApiError ? conflictsOf(error) : null
           if (isPeriodLocked(error)) {
-            setBanner({
-              message: `${periodLabel} was locked while you were editing. Nothing was saved and your edits were discarded.`,
-              retry: false,
-              focus: true,
-            })
+            setBanner({ message: lockedDiscarded, retry: false, focus: true })
           } else if (conflicting) {
             setConflicts(conflicting)
             const n = Object.keys(conflicting).length

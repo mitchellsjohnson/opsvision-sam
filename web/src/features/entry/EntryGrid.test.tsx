@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { focusManager } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { Link, useLocation } from 'react-router'
@@ -196,6 +197,7 @@ async function typeInto(user: ReturnType<typeof userEvent.setup>, input: HTMLInp
 }
 
 afterEach(() => {
+  focusManager.setFocused(undefined)
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -859,6 +861,39 @@ describe('a month locked while editing', () => {
     await user.click(screen.getByRole('link', { name: 'Go elsewhere' }))
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/elsewhere'))
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('says the edits were discarded when the rows come back read-only without a save', async () => {
+    state.role = 'contributor'
+    const fake = lockHandlers()
+    server.use(...fake.handlers)
+    const { h, user, container } = setup()
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    const focused = document.activeElement
+    fake.locks.push(periodLock(PERIOD))
+    for (const r of h.rows) r.canEdit = false
+    const entryFetches = h.counts.entry
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    await waitFor(() => expect(h.counts.entry).toBeGreaterThan(entryFetches))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe(
+      'Oct 2026 was locked while you were editing. Nothing was saved and your edits were discarded.',
+    )
+    expect(document.activeElement).toBe(focused)
+    expect(value('Closed items', 'Unit A').value).toBe('40')
+    expect(value('Closed items', 'Unit A').getAttribute('aria-readonly')).toBe('true')
+    expect(saveButton().textContent).toBe('Save changes (0)')
+    const reload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(reload)
+    expect(reload.defaultPrevented).toBe(false)
+    expect(h.saves).toHaveLength(0)
+    expect((await axe(container)).violations).toEqual([])
   })
 })
 
