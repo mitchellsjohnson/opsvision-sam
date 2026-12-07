@@ -718,10 +718,12 @@ func joinNonEmpty(parts ...string) string {
 	return strings.Join(out, " · ")
 }
 
-// httpsOnly keeps an https URL and drops any other.
+// httpsOnly keeps, with its scheme lowercased, a URL a summary link may
+// have (domain.ValidHTTPS, at most domain.MaxRCAURLBytes), as the web's
+// safeHref does, and drops any other.
 func httpsOnly(u string) string {
-	if len(u) >= 8 && strings.EqualFold(u[:8], "https://") {
-		return u
+	if l := domain.LowerScheme(u); len(u) <= domain.MaxRCAURLBytes && domain.ValidHTTPS(l) {
+		return l
 	}
 	return ""
 }

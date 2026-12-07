@@ -764,3 +764,30 @@ func TestAttributionChildError(t *testing.T) {
 	fail = true
 	e.expectError(t, 500, "internal", admin, "GET", attributionPath("epics_on_time", "acme", "2026-M10"), nil)
 }
+
+// TestHTTPSOnly: a link the API sends is one the web would link (safeHref):
+// https in any case, with a host, no user info and no whitespace, at most
+// 2,048 bytes, with its scheme lowercased.
+func TestHTTPSOnly(t *testing.T) {
+	long := "https://docs.example/" + strings.Repeat("a", 2048-len("https://docs.example/"))
+	cases := []struct{ in, want string }{
+		{"https://tracker.example/browse/INC-2041", "https://tracker.example/browse/INC-2041"},
+		{"HTTPS://docs.example/a", "https://docs.example/a"},
+		{long, long},
+		{long + "a", ""},
+		{"http://tracker.example/browse/INC-2041", ""},
+		{"https://user:pw@host.example/x", ""},
+		{"https://user@host.example/x", ""},
+		{"https://:443/x", ""},
+		{"https://", ""},
+		{"https://docs.example/a b", ""},
+		{"javascript:alert(1)", ""},
+		{"not a url", ""},
+		{"", ""},
+	}
+	for _, c := range cases {
+		if got := httpsOnly(c.in); got != c.want {
+			t.Errorf("httpsOnly(%.60q) = %.60q, want %.60q", c.in, got, c.want)
+		}
+	}
+}

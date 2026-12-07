@@ -93,15 +93,15 @@ func (r CellRCA) Normalize() CellRCA {
 	if r.Links != nil {
 		links := make([]RCALink, len(r.Links))
 		for i, l := range r.Links {
-			links[i] = RCALink{Title: strings.TrimSpace(l.Title), URL: lowerScheme(l.URL)}
+			links[i] = RCALink{Title: strings.TrimSpace(l.Title), URL: LowerScheme(l.URL)}
 		}
 		r.Links = links
 	}
 	return r
 }
 
-// lowerScheme lowercases an https scheme written in any case.
-func lowerScheme(u string) string {
+// LowerScheme lowercases an https scheme written in any case.
+func LowerScheme(u string) string {
 	if len(u) >= rcaHTTPSPrefixLen && strings.EqualFold(u[:rcaHTTPSPrefixLen], rcaHTTPSScheme+"://") {
 		return rcaHTTPSScheme + "://" + u[rcaHTTPSPrefixLen:]
 	}
@@ -141,10 +141,10 @@ func (r CellRCA) Validate() []ValidationError {
 		case strings.ContainsFunc(title, isControl):
 			v.add(path+".title", "Use plain text without control characters")
 		}
-		switch u := lowerScheme(l.URL); {
+		switch u := LowerScheme(l.URL); {
 		case len(l.URL) > MaxRCAURLBytes:
 			v.add(path+".url", "This link is too long; use one up to 2,048 characters")
-		case !validHTTPS(u):
+		case !ValidHTTPS(u):
 			v.add(path+".url", "Use a link that starts with https://")
 		case seen[u]:
 			v.add(path+".url", "This link is already listed")
@@ -176,10 +176,10 @@ func isControl(r rune) bool {
 	return false
 }
 
-// validHTTPS reports whether u (scheme already lowercased) is an absolute
-// https URL with a host, no user info, and no whitespace or control
-// characters.
-func validHTTPS(u string) bool {
+// ValidHTTPS reports whether u (scheme already lowercased, see LowerScheme)
+// is an absolute https URL with a host, no user info, and no whitespace or
+// control characters.
+func ValidHTTPS(u string) bool {
 	if !strings.HasPrefix(u, rcaHTTPSScheme+"://") {
 		return false
 	}
