@@ -6,7 +6,7 @@ import { axe } from 'vitest-axe'
 import { lockHandlers, periodLock } from '../../test/lockFixtures'
 import { API, server, state } from '../../test/server'
 import { renderApp } from '../../test/utils'
-import { PeriodLockControl, PeriodLockNotice } from './PeriodLock'
+import { EntryLockStatus, PeriodLockControl, ReportLockStatus } from './PeriodLock'
 
 const MONTH = { scorecardId: 'sc-main', period: '2026-M10', periodLabel: 'Oct 2026' }
 
@@ -15,7 +15,7 @@ function setup(locks = [periodLock('2026-M10')]) {
   server.use(...fake.handlers)
   const view = renderApp(
     <main>
-      <PeriodLockNotice {...MONTH} where="entry" />
+      <EntryLockStatus {...MONTH} />
       <PeriodLockControl {...MONTH} />
     </main>,
   )
@@ -41,10 +41,11 @@ describe('PeriodLock', () => {
     /** September is locked, so its notice shows once the locks have loaded, whatever the role. */
     async function setupOpen(where: 'entry' | 'report') {
       server.use(...lockHandlers([periodLock('2026-M09')]).handlers)
+      const Status = where === 'entry' ? EntryLockStatus : ReportLockStatus
       renderApp(
         <main>
-          <PeriodLockNotice {...MONTH} where={where} />
-          <PeriodLockNotice scorecardId="sc-main" period="2026-M09" periodLabel="Sep 2026" where={where} />
+          <Status {...MONTH} />
+          <Status scorecardId="sc-main" period="2026-M09" periodLabel="Sep 2026" />
           <PeriodLockControl {...MONTH} />
         </main>,
       )

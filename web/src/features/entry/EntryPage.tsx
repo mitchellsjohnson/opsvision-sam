@@ -2,7 +2,7 @@ import { useSearchParams } from 'react-router'
 import { useScorecards } from '../../api/queries'
 import { endMonth, parsePeriod, periodLabel } from '../../lib/period'
 import { usePeriodState } from '../../shell/usePeriodState'
-import { PeriodLockControl, PeriodLockNotice } from '../locks/PeriodLock'
+import { EntryLockStatus, PeriodLockControl } from '../locks/PeriodLock'
 import { EntryGrid } from './EntryGrid'
 
 /** The URL parameter that remembers which scorecard is being entered. */
@@ -60,7 +60,7 @@ export function EntryPage() {
             spreadsheet, or use the arrow keys and Enter to move between rows.
           </p>
           <div className="mt-2 flex flex-wrap items-start gap-2 empty:hidden">
-            <PeriodLockNotice scorecardId={chosen.id} period={month} periodLabel={label} where="entry" />
+            <EntryLockStatus scorecardId={chosen.id} period={month} periodLabel={label} />
             <PeriodLockControl scorecardId={chosen.id} period={month} periodLabel={label} />
           </div>
           <div className="mt-2">

@@ -27,7 +27,7 @@ import {
   type MetricSummary,
   type MetricSummaryListQuery,
 } from '../../api/queries'
-import { PeriodLockControl, PeriodLockNotice } from '../locks/PeriodLock'
+import { PeriodLockControl, ReportLockStatus } from '../locks/PeriodLock'
 import { LinkList } from '../rca/LinkList'
 import { RCA_LINKS_SHOWN, safeHref } from '../rca/rcaText'
 import { ApiError } from '../../api/errors'
@@ -978,7 +978,7 @@ export function ReportPage() {
         )}
         {isAdmin && !phone && publishButton}
         {isAdmin && !phone && gateLine}
-        {isMonth && <PeriodLockNotice {...lockProps} where="report" id={warningId} />}
+        {isMonth && <ReportLockStatus {...lockProps} id={warningId} />}
         {isAdmin && isMonth && <PeriodLockControl {...lockProps} />}
         {isAdmin && isMonth && summaryDirty && (
           <span id={unsavedId} className="rounded-md border border-amber bg-cream px-2 py-1 text-sm">

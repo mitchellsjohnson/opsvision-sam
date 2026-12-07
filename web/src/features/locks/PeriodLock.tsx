@@ -2,7 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import clsx from 'clsx'
 import { Lock } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { useLockPeriod, useMe, usePeriodLock, useUnlockPeriod } from '../../api/queries'
+import { useLockPeriod, useMe, usePeriodLock, useUnlockPeriod, type PeriodLock } from '../../api/queries'
 import { FormError, TextAreaField, primaryButton, secondaryButton } from '../admin/formUi'
 
 const MAX_REASON_LENGTH = 280
@@ -18,60 +18,62 @@ export interface PeriodLockProps {
   periodLabel: string
 }
 
-export interface PeriodLockNoticeProps extends PeriodLockProps {
-  where: 'entry' | 'report'
-  id?: string
+/** What a locked month means for the reader, with its reason when one was given. */
+function lockSentence(lock: PeriodLock, isAdmin: boolean, periodLabel: string, forAdmin: string) {
+  const text = `${periodLabel} is locked. ${isAdmin ? forAdmin : 'Only an admin can change its values.'}`
+  const reason = lock.reason.trim()
+  return reason === '' ? text : `${text} Reason: ${reason}`
 }
 
 /**
- * What the month's lock means for the person reading it. On the report it renders
- * nothing while the locks load. On Enter data its status node stays mounted, so a
- * lock or unlock made while the page is open is announced.
+ * The month's lock on Enter data. Its status node stays mounted, even while the locks
+ * load, so a lock or unlock made while the page is open is announced.
  */
-export function PeriodLockNotice({ scorecardId, period, periodLabel, where, id }: PeriodLockNoticeProps) {
+export function EntryLockStatus({ scorecardId, period, periodLabel }: PeriodLockProps) {
   const me = useMe()
   const lock = usePeriodLock(scorecardId, period)
   const month = `${scorecardId}|${period}`
   const [lockedMonth, setLockedMonth] = useState('')
   if (lock && lockedMonth !== month) setLockedMonth(month)
-  const isAdmin = me.data?.role === 'admin'
-  const loaded = lock !== undefined && me.data !== undefined
-  const inline = where === 'report'
 
   let text = ''
-  if (loaded && lock) {
-    const reason = lock.reason.trim()
-    text = isAdmin
-      ? inline
-        ? `${periodLabel} is locked. Data changes are recorded as revisions.`
-        : `${periodLabel} is locked. Changes you save are recorded as revisions.`
-      : `${periodLabel} is locked. Only an admin can change its values.`
-    if (reason !== '') text += ` Reason: ${reason}`
-  } else if (loaded && inline && isAdmin) {
-    text = 'This month is not locked.'
-  } else if (loaded && !inline && lockedMonth === month) {
-    text = `${periodLabel} is unlocked.`
+  if (lock !== undefined && me.data !== undefined) {
+    if (lock) {
+      text = lockSentence(lock, me.data.role === 'admin', periodLabel, 'Changes you save are recorded as revisions.')
+    } else if (lockedMonth === month) {
+      text = `${periodLabel} is unlocked.`
+    }
   }
 
-  if (inline) {
-    if (text === '') return null
-    return (
-      <span id={id} role="status" className="rounded-md border border-amber bg-cream px-2 py-1 text-sm">
-        {text}
-      </span>
-    )
-  }
   return (
     <p
-      id={id}
       role="status"
       className={clsx(
         text !== '' && 'flex items-start gap-1.5 rounded-md border border-status-y bg-status-y-bg p-3 text-sm',
       )}
     >
-      {loaded && lock && <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />}
+      {text !== '' && lock && <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />}
       {text !== '' && <span>{text}</span>}
     </p>
+  )
+}
+
+/**
+ * The month's lock on the report, for every viewer. Admins are also told when the month
+ * is open. Renders nothing while the locks load.
+ */
+export function ReportLockStatus({ scorecardId, period, periodLabel, id }: PeriodLockProps & { id?: string }) {
+  const me = useMe()
+  const lock = usePeriodLock(scorecardId, period)
+  if (lock === undefined || me.data === undefined) return null
+  const isAdmin = me.data.role === 'admin'
+  if (!lock && !isAdmin) return null
+  return (
+    <span id={id} role="status" className="rounded-md border border-amber bg-cream px-2 py-1 text-sm">
+      {lock
+        ? lockSentence(lock, isAdmin, periodLabel, 'Data changes are recorded as revisions.')
+        : 'This month is not locked.'}
+    </span>
   )
 }
 
