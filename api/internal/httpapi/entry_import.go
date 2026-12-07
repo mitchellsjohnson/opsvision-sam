@@ -47,24 +47,23 @@ var entryImportLimits = xlsx.Limits{
 	MaxCellBytes: 16 << 10,
 }
 
-const entryWorkbookTooLarge = "This file is larger than an import from Enter data takes. Import fewer sheets or rows at a time."
+const entryWorkbookTooLarge = "This file is larger than an import from Enter data takes. Remove sheets and rows the import does not read, or download the Excel sheet from Enter data and fill it in."
 
-// readEntryWorkbook loads and opens an Enter data upload with
-// entryImportLimits. A file over a limit gets a message a contributor can act
-// on rather than the reader's.
-func readEntryWorkbook(ctx context.Context, objs objects.Store, key string) (*xlsx.Workbook, error) {
-	data, err := readUpload(ctx, objs, key)
-	if err != nil {
-		return nil, err
-	}
-	wb, err := xlsx.OpenWithLimits(bytes.NewReader(data), int64(len(data)), entryImportLimits)
+// entryReaderErrorRunes bounds a reader error, which can quote any amount of
+// the file's own text.
+const entryReaderErrorRunes = 200
+
+// entryReadRefusal is what an Enter data upload the reader refuses gets: a
+// message a contributor can act on for a limit, and the reader's otherwise.
+func entryReadRefusal(err error) string {
+	var ce *xlsx.CellTextError
 	switch {
+	case errors.As(err, &ce):
+		return fmt.Sprintf("Cell %s!%s holds more text than an import from Enter data takes. Shorten it and choose the file again.", xlsx.Echo(ce.Sheet), ce.Cell)
 	case errors.Is(err, xlsx.ErrLimit):
-		return nil, badRequest(entryWorkbookTooLarge)
-	case err != nil:
-		return nil, badRequest(err.Error())
+		return entryWorkbookTooLarge
 	}
-	return wb, nil
+	return xlsx.Cut(err.Error(), entryReaderErrorRunes)
 }
 
 func entryPlanKey(tenantID, importID string) string {
@@ -268,7 +267,7 @@ func (s *Server) PreviewEntryImport(ctx context.Context, req PreviewEntryImportR
 	if im.Status == importApplied {
 		return nil, alreadyApplied("this import was already applied")
 	}
-	wb, err := readEntryWorkbook(ctx, objs, im.ObjectKey)
+	wb, err := readWorkbook(ctx, objs, im.ObjectKey, entryImportLimits, entryReadRefusal)
 	if err != nil {
 		return nil, err
 	}

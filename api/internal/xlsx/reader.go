@@ -107,6 +107,23 @@ func limitErr(format string, a ...any) error {
 	return limitError{fmt.Sprintf(format, a...)}
 }
 
+// CellTextError is the ErrLimit error of a cell holding more than
+// MaxCellBytes of text.
+type CellTextError struct {
+	// Sheet is the sheet's name, Part its path in the archive.
+	Sheet, Part string
+	// Cell is the cell's canonical reference, such as "C7".
+	Cell string
+	Max  int
+}
+
+func (e *CellTextError) Error() string {
+	return fmt.Sprintf("xlsx: %s: cell %s holds more than %d bytes of text", e.Part, e.Cell, e.Max)
+}
+
+// Is reports whether target is ErrLimit.
+func (e *CellTextError) Is(target error) bool { return target == ErrLimit }
+
 // DefaultLimits are the limits of Open. MaxCellBytes is MaxPartBytes, the
 // most any cell could hold anyway.
 func DefaultLimits() Limits {
@@ -189,6 +206,9 @@ func OpenWithLimits(r io.ReaderAt, size int64, lim Limits) (*Workbook, error) {
 				return nil, err
 			}
 			sh.Cells, err = parseSheet(sheetPath, data, sst, lim.MaxCells, lim.MaxCellBytes, &wbCells, lim.MaxWbCells)
+			if ce := (*CellTextError)(nil); errors.As(err, &ce) {
+				ce.Sheet = sr.name
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -742,7 +762,7 @@ func parseSheet(name string, data []byte, sst []string, maxCells, maxText int, w
 			}
 			if has {
 				if len(cell.Text) > maxText || len(cell.Formula) > maxText {
-					return nil, limitErr("xlsx: %s: cell %s holds more than %d bytes of text", name, ref, maxText)
+					return nil, &CellTextError{Part: name, Cell: ref, Max: maxText}
 				}
 				cells[ref] = cell
 			}

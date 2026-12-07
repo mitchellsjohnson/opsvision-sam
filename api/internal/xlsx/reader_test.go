@@ -713,3 +713,18 @@ func TestOpenWithLimitsIsTighterThanOpen(t *testing.T) {
 		t.Errorf("a cell at the limit: %v", err)
 	}
 }
+
+func TestACellOverTheTextLimitNamesItsSheetAndCell(t *testing.T) {
+	b := minimal(t, `<row r="3"><c r="b3" t="inlineStr"><is><t>0123456789</t></is></c></row>`)
+	lim := DefaultLimits()
+	lim.MaxCellBytes = 9
+	_, err := OpenWithLimits(bytes.NewReader(b), int64(len(b)), lim)
+	var ce *CellTextError
+	if !errors.As(err, &ce) || !errors.Is(err, ErrLimit) {
+		t.Fatalf("err = %v, want a CellTextError that is ErrLimit", err)
+	}
+	if ce.Sheet != "S" || ce.Cell != "B3" || ce.Max != 9 {
+		t.Errorf("error = %+v, want sheet S, cell B3, limit 9", *ce)
+	}
+	mustContain(t, err, "xl/worksheets/sheet1.xml", "cell B3 holds more than 9 bytes of text")
+}
