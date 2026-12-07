@@ -1,3 +1,4 @@
+import clsx from 'clsx'
 import { AlertTriangle } from 'lucide-react'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
@@ -53,6 +54,10 @@ function ruleOf(days: number): DueRule {
   return { kind: 'business_days_after_month_end', days }
 }
 
+function metricDaysOf(config: CloseConfig): Record<string, number> {
+  return Object.fromEntries(config.metrics.flatMap((m) => (m.dueRule ? [[m.metricKey, m.dueRule.days]] : [])))
+}
+
 const DAY_CHOICES = Array.from({ length: MAX_DUE_DAYS }, (_, i) => ({ value: String(i + 1), label: daysLabel(i + 1) }))
 
 function OwnerName({ owner }: { owner: OwnerRef | undefined }) {
@@ -66,17 +71,19 @@ function GroupedTable({
   columns,
   groups,
   row,
+  stacked = false,
 }: {
   caption: string
   columns: readonly string[]
   groups: readonly CategoryGroup[]
   row: (m: Metric) => ReactNode
+  stacked?: boolean
 }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
+      <table className={clsx('w-full text-left text-sm', stacked && 'block sm:table')}>
         <caption className="sr-only">{caption}</caption>
-        <thead>
+        <thead className={clsx(stacked && 'hidden sm:table-header-group')}>
           <tr className="border-b border-ink/20">
             {columns.map((c) => (
               <th key={c} scope="col" className="py-2 pr-4 font-semibold">
@@ -86,9 +93,13 @@ function GroupedTable({
           </tr>
         </thead>
         {groups.map((g) => (
-          <tbody key={g.id}>
-            <tr>
-              <th scope="colgroup" colSpan={columns.length} className="bg-cream px-2 py-1 font-semibold">
+          <tbody key={g.id} className={clsx(stacked && 'block sm:table-row-group')}>
+            <tr className={clsx(stacked && 'block sm:table-row')}>
+              <th
+                scope="colgroup"
+                colSpan={columns.length}
+                className={clsx('bg-cream px-2 py-1 font-semibold', stacked && 'block sm:table-cell')}
+              >
                 {g.name}
               </th>
             </tr>
@@ -117,15 +128,13 @@ function DueDatesForm({
   const { formRef, focusErrors } = useFocusOnError()
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS)
   const [defaultDays, setDefaultDays] = useState(config.dueRule?.days ?? 0)
-  const [metricDays, setMetricDays] = useState<Record<string, number>>(() =>
-    Object.fromEntries(config.metrics.flatMap((m) => (m.dueRule ? [[m.metricKey, m.dueRule.days]] : []))),
-  )
+  const [metricDays, setMetricDays] = useState(() => metricDaysOf(config))
   const shown = new Set(groups.flatMap((g) => g.metrics.map((m) => m.key)))
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     const unshownOverrides = config.metrics.filter((m) => m.dueRule && !shown.has(m.metricKey)).map((m) => m.metricKey)
-    const keys = [...groups.flatMap((g) => g.metrics.map((m) => m.key)), ...unshownOverrides]
+    const keys = [...shown, ...unshownOverrides]
     try {
       await put.mutateAsync({
         ...(defaultDays > 0 ? { dueRule: ruleOf(defaultDays) } : {}),
@@ -159,15 +168,16 @@ function DueDatesForm({
         caption="Due date per metric"
         columns={['Metric', 'Due date']}
         groups={groups}
+        stacked
         row={(m) => (
-          <tr key={m.key} className="border-b border-ink/10">
-            <th scope="row" className="py-2 pr-4 font-medium">
+          <tr key={m.key} className="block border-b border-ink/10 py-2 sm:table-row sm:py-0">
+            <th scope="row" className="block pb-1 font-medium sm:table-cell sm:py-2 sm:pr-4">
               {m.name}
             </th>
-            <td className="py-2">
+            <td className="block sm:table-cell sm:py-2">
               <select
                 aria-label={`Due date for ${m.name}`}
-                className="block w-full min-w-48 rounded-md border border-ink/40 bg-white px-2 py-1.5 text-sm"
+                className="block w-full rounded-md border border-ink/40 bg-white px-2 py-1.5 text-sm sm:min-w-72"
                 value={String(metricDays[m.key] ?? 0)}
                 onChange={(e) => setMetricDays((d) => ({ ...d, [m.key]: Number(e.target.value) }))}
               >
@@ -193,6 +203,13 @@ function memberName(m: Membership): string {
   return m.name.trim() || m.email || m.userId
 }
 
+function assignedNotice(changed: number, owner: Membership | undefined): string {
+  if (changed > 0) return `Updated ${changed} ${changed === 1 ? 'assignment' : 'assignments'}.`
+  return owner
+    ? `Nothing changed. ${memberName(owner)} already owns those assignments.`
+    : 'Nothing changed. Those assignments already had no owner.'
+}
+
 function AssignOwnersForm({
   sc,
   groups,
@@ -204,7 +221,7 @@ function AssignOwnersForm({
   groups: readonly CategoryGroup[]
   month: string
   close: () => void
-  onAssigned: (changed: number) => void
+  onAssigned: (notice: string) => void
 }) {
   const assign = useAssignCloseOwners(sc)
   const members = useMembers()
@@ -243,7 +260,7 @@ function AssignOwnersForm({
     }
     try {
       const result = await assign.mutateAsync(body)
-      onAssigned(result.changed)
+      onAssigned(assignedNotice(result.changed, people.find((m) => m.userId === owner)))
       close()
     } catch (err) {
       setErrors(errorsFrom(err))
@@ -292,7 +309,7 @@ function AssignOwnersForm({
         value={orgUnitId}
         errors={forField(errors, 'orgUnitId')}
         options={[
-          { value: '', label: 'All subjects (metric default)' },
+          { value: '', label: 'All org units (metric default)' },
           ...units.map((n) => ({ value: n.id, label: `${n.name} (${levelName.get(n.levelId) ?? n.levelId})` })),
         ]}
         onChange={(e) => setOrgUnitId(e.target.value)}
@@ -388,19 +405,6 @@ export function ClosePage() {
           )}
           {inForce && config.data && (
             <>
-              <section aria-labelledby="due-h" className="space-y-3">
-                <h2 id="due-h" ref={dueHeading} tabIndex={-1} className="text-lg font-semibold">
-                  Due dates
-                </h2>
-                <DueDatesForm
-                  key={`${sc}:${config.data.revision}`}
-                  sc={sc}
-                  config={config.data}
-                  groups={groups}
-                  onSaved={() => setNotice({ text: 'Saved the due dates.', ok: true })}
-                  onConflict={() => void conflict()}
-                />
-              </section>
               <section aria-labelledby="owners-h" className="space-y-3">
                 <div className="flex flex-wrap items-end justify-between gap-3">
                   <h2 id="owners-h" className="text-lg font-semibold">
@@ -418,7 +422,7 @@ export function ClosePage() {
                         groups={groups}
                         month={month}
                         close={close}
-                        onAssigned={(n) => setNotice({ text: `Updated ${n} ${n === 1 ? 'assignment' : 'assignments'}.`, ok: true })}
+                        onAssigned={(text) => setNotice({ text, ok: true })}
                       />
                     )}
                   </FormDialog>
@@ -446,6 +450,19 @@ export function ClosePage() {
                       </tr>
                     )
                   }}
+                />
+              </section>
+              <section aria-labelledby="due-h" className="space-y-3">
+                <h2 id="due-h" ref={dueHeading} tabIndex={-1} className="text-lg font-semibold">
+                  Due dates
+                </h2>
+                <DueDatesForm
+                  key={`${sc}:${config.data.revision}`}
+                  sc={sc}
+                  config={config.data}
+                  groups={groups}
+                  onSaved={() => setNotice({ text: 'Saved the due dates.', ok: true })}
+                  onConflict={() => void conflict()}
                 />
               </section>
             </>

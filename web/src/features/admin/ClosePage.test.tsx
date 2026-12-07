@@ -43,6 +43,7 @@ interface Harness {
   puts: unknown[]
   assigns: unknown[]
   raceWith?: CloseConfig
+  changed: number
 }
 
 let h: Harness
@@ -50,12 +51,16 @@ let h: Harness
 beforeEach(() => {
   const fake = newAdminFake()
   fake.members.push(member('dev|contrib', 'Casey Contributor', 'casey@example.test', 'contributor'))
-  h = { config: storedConfig(), puts: [], assigns: [] }
+  h = { config: storedConfig(), puts: [], assigns: [], changed: 3 }
   server.use(
     ...adminHandlers(fake),
     http.get(`${API}/v1/scorecards/sc-main/close-config`, () => HttpResponse.json(h.config)),
     http.put(`${API}/v1/scorecards/sc-main/close-config`, async ({ request }) => {
-      h.puts.push(await request.json())
+      const body = (await request.json()) as { expectedRevision: number }
+      h.puts.push(body)
+      if (body.expectedRevision !== h.config.revision) {
+        return HttpResponse.json({ error: { code: 'conflict', message: 'revision mismatch' } }, { status: 409 })
+      }
       if (h.raceWith) {
         h.config = h.raceWith
         h.raceWith = undefined
@@ -66,7 +71,7 @@ beforeEach(() => {
     }),
     http.post(`${API}/v1/scorecards/sc-main/close-config/owners:assign`, async ({ request }) => {
       h.assigns.push(await request.json())
-      return HttpResponse.json({ config: h.config, changed: 3 })
+      return HttpResponse.json({ config: h.config, changed: h.changed })
     }),
   )
 })
@@ -83,6 +88,14 @@ async function openAssign(user: ReturnType<typeof userEvent.setup>) {
   const dialog = await screen.findByRole('dialog', { name: 'Assign owners' })
   await within(dialog).findByRole('option', { name: 'Casey Contributor' })
   await within(dialog).findByRole('option', { name: 'Product One (Product)' })
+  return dialog
+}
+
+async function assignQualityTo(user: ReturnType<typeof userEvent.setup>, owner: string) {
+  const dialog = await openAssign(user)
+  await user.selectOptions(within(dialog).getByLabelText('Owner'), owner)
+  await user.click(within(dialog).getByRole('checkbox', { name: 'Quality' }))
+  await user.click(within(dialog).getByRole('button', { name: /^(Assign|Unassign) owners$/ }))
   return dialog
 }
 
@@ -220,4 +233,35 @@ describe('ClosePage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(document.activeElement).toBe(trigger)
   })
+  it('puts Owners before Due dates, so Assign owners comes before the due date selects', async () => {
+    await setup()
+    expect(screen.getAllByRole('heading', { level: 2 }).map((x) => x.textContent)).toEqual(['Owners', 'Due dates'])
+    const assign = screen.getByRole('button', { name: 'Assign owners' })
+    const firstDue = screen.getByLabelText('Due date for Defect rate')
+    expect(assign.compareDocumentPosition(firstDue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('says the owner already owns them when an assignment changes nothing', async () => {
+    h.changed = 0
+    const { user } = await setup()
+    await assignQualityTo(user, 'dev|contrib')
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toBe('Nothing changed. Casey Contributor already owns those assignments.'),
+    )
+  })
+
+  it('says they already had no owner when an unassign changes nothing', async () => {
+    h.changed = 0
+    const { user } = await setup()
+    await assignQualityTo(user, 'Unassign')
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Nothing changed. Those assignments already had no owner.'))
+  })
+
+  it('names the metric default as all org units, not subjects', async () => {
+    const { user } = await setup()
+    const dialog = await openAssign(user)
+    expect(within(dialog).getByRole('option', { name: 'All org units (metric default)' })).toBeTruthy()
+    expect(within(dialog).queryByText(/subject/i)).toBeNull()
+  })
+
 })
