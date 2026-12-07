@@ -34,6 +34,12 @@ var (
 // signed in. The full UserID is PendingUserPrefix + lowercase(email).
 const PendingUserPrefix = "pending:"
 
+// ValidUserID reports whether s can be a user ID: non-empty and free of '#',
+// which the table store uses to separate the parts of a key. A user ID with a
+// '#' would put that user's keys inside another user's key range, so every
+// path that admits a user ID (a token's sub, an admin's request) checks this.
+func ValidUserID(s string) bool { return s != "" && !strings.Contains(s, "#") }
+
 // ExpectedRevision values for DataWrite.
 const (
 	// MustNotExist requires that no data point exists yet.

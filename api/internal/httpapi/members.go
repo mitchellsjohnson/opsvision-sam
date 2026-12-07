@@ -125,7 +125,7 @@ func (s *Server) UpdateMember(ctx context.Context, req UpdateMemberRequestObject
 	tenantID := p.Tenant.ID
 
 	var pr problems
-	if !validUserID(req.UserId) {
+	if !store.ValidUserID(req.UserId) {
 		pr.add("userId", "must be non-empty and must not contain '#'")
 	}
 	if body.Role == nil && body.Scope == nil {

@@ -270,6 +270,9 @@ type verified struct {
 
 var errInvalidToken = errors.New("invalid token")
 
+// errUnusableSubject marks a token whose sub fails store.ValidUserID.
+var errUnusableSubject = fmt.Errorf("%w: sub is not a usable user ID", errInvalidToken)
+
 // verify validates tokenString and returns its identity. Beyond the
 // validator's checks (signature, algorithm, issuer, audience, exp/nbf with
 // leeway) it requires an expiry and a subject, which the validator treats as
@@ -303,6 +306,9 @@ func verify(ctx context.Context, v tokenValidator, tokenString string) (verified
 	// token must never be able to name one as its own identity.
 	if strings.HasPrefix(vc.RegisteredClaims.Subject, store.PendingUserPrefix) {
 		return verified{}, fmt.Errorf("%w: reserved sub prefix", errInvalidToken)
+	}
+	if !store.ValidUserID(vc.RegisteredClaims.Subject) {
+		return verified{}, fmt.Errorf("%w: %q", errUnusableSubject, vc.RegisteredClaims.Subject)
 	}
 	return verified{
 		subject: vc.RegisteredClaims.Subject,
