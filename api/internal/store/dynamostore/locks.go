@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"opsvision/internal/domain"
 	"opsvision/internal/period"
@@ -78,28 +79,24 @@ func (s *Store) PutPeriodLock(ctx context.Context, tenantID string, l domain.Per
 }
 
 func (s *Store) DeletePeriodLock(ctx context.Context, tenantID, scorecardID string, month period.Period) (domain.PeriodLock, bool, error) {
-	pk, sk := tenantPK(tenantID), periodLockSK(scorecardID, month)
-	cur, err := get[periodLockItem](ctx, s, pk, sk)
-	if errors.Is(err, store.ErrNotFound) {
-		return domain.PeriodLock{}, false, nil
-	}
-	if err != nil {
-		return domain.PeriodLock{}, false, err
-	}
-	existed, err := cur.domain()
-	if err != nil {
-		return domain.PeriodLock{}, false, err
-	}
-	_, err = s.client.DeleteItem(ctx, &dynamodb.DeleteItemInput{
-		TableName:           &s.table,
-		Key:                 s.keyOf(pk, sk),
-		ConditionExpression: ptrTo("attribute_exists(PK)"),
+	res, err := s.client.DeleteItem(ctx, &dynamodb.DeleteItemInput{
+		TableName:    &s.table,
+		Key:          s.keyOf(tenantPK(tenantID), periodLockSK(scorecardID, month)),
+		ReturnValues: types.ReturnValueAllOld,
 	})
-	if isConditionFailed(err) {
-		return domain.PeriodLock{}, false, nil
-	}
 	if err != nil {
 		return domain.PeriodLock{}, false, fmt.Errorf("dynamostore: delete period lock: %w", err)
 	}
-	return existed, true, nil
+	if len(res.Attributes) == 0 {
+		return domain.PeriodLock{}, false, nil
+	}
+	removed, err := unmarshal[periodLockItem](res.Attributes)
+	if err != nil {
+		return domain.PeriodLock{}, false, err
+	}
+	l, err := removed.domain()
+	if err != nil {
+		return domain.PeriodLock{}, false, err
+	}
+	return l, true, nil
 }

@@ -112,7 +112,11 @@ func (d *memDynamo) DeleteItem(_ context.Context, in *dynamodb.DeleteItemInput, 
 	if !ok {
 		return nil, &types.ConditionalCheckFailedException{}
 	}
+	old := d.items[idOf(in.Key)]
 	delete(d.items, idOf(in.Key))
+	if in.ReturnValues == types.ReturnValueAllOld {
+		return &dynamodb.DeleteItemOutput{Attributes: old}, nil
+	}
 	return &dynamodb.DeleteItemOutput{}, nil
 }
 
