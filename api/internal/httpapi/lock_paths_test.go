@@ -716,7 +716,7 @@ type opCall struct {
 	op              string
 	status          int
 	code            string
-	locked          bool
+	locked          bool // a month of the tenant was locked before the request was sent
 	revised         bool
 	lockedUntouched bool
 }

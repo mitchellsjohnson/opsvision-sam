@@ -206,6 +206,8 @@ func TestReportRevisedAfterAdminEditOfLockedMonth(t *testing.T) {
 	}
 }
 
+// lockBeforeWrite stores the lock after the handler has checked the locks and
+// before its PutDataPoints commits.
 type lockBeforeWrite struct {
 	store.Store
 	month period.Period
