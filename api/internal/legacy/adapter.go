@@ -388,20 +388,6 @@ func (p *parser) metricOf(sheet, cref, key string, per period.Period) (domain.Me
 	return v, domain.Metric{}, false
 }
 
-func frequencyGrain(f domain.Frequency) (period.Grain, bool) {
-	switch f {
-	case domain.FrequencyMonthly:
-		return period.Month, true
-	case domain.FrequencyQuarterly:
-		return period.Quarter, true
-	case domain.FrequencyBiannual:
-		return period.Half, true
-	case domain.FrequencyAnnual:
-		return period.Year, true
-	}
-	return 0, false
-}
-
 func grainName(g period.Grain) string {
 	return [...]string{"monthly", "quarterly", "biannual", "annual"}[g]
 }
@@ -429,7 +415,7 @@ func (p *parser) importCell(sheet string, rm RowMap, cp colPeriod, cref string, 
 	if !ok {
 		return importedCell{}, false
 	}
-	grain, ok := frequencyGrain(m.Frequency)
+	grain, ok := m.Frequency.Grain()
 	if !ok || grain != cp.p.Grain {
 		p.find(changeset.SeverityError, sheet, cref, "metric %q is %s but this column is for %s (%s): not imported",
 			m.Key, m.Frequency, cp.p, grainName(cp.p.Grain))

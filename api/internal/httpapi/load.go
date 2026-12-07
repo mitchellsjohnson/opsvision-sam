@@ -101,7 +101,7 @@ func (s *Server) restateDerived(ctx context.Context, tenant domain.Tenant, score
 func reportGrains(m domain.Methodology) map[string][]period.Grain {
 	out := map[string][]period.Grain{}
 	for _, mt := range m.Metrics {
-		g, ok := frequencyGrain(mt.Frequency)
+		g, ok := mt.Frequency.Grain()
 		if !ok || g == period.Month {
 			continue
 		}

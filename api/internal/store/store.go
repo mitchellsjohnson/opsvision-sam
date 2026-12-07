@@ -502,6 +502,18 @@ type Store interface {
 	AssistantThreadStore
 	AssistantDraftStore
 	RCAStore
+	CloseStore
+}
+
+// CloseStore holds each scorecard's close config: metric owners and due rules.
+type CloseStore interface {
+	// GetCloseConfig returns ErrNotFound when none was ever stored.
+	GetCloseConfig(ctx context.Context, tenantID, scorecardID string) (domain.CloseConfig, error)
+	// PutCloseConfig saves cfg under cfg.ScorecardID with the revision rules
+	// of PutLayout: expectedRevision 0 creates revision 1 (ErrConflict if one
+	// exists), otherwise it must equal the stored revision, which becomes
+	// expectedRevision+1. cfg.Revision is ignored. It returns the stored config.
+	PutCloseConfig(ctx context.Context, tenantID string, cfg domain.CloseConfig, expectedRevision int) (domain.CloseConfig, error)
 }
 
 // SortDrafts sorts drafts in list order: newest CreatedAt first, then ID

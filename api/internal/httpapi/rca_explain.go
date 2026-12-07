@@ -178,7 +178,7 @@ func (e *explainer) needed(periods []period.Period) []period.Period {
 			continue
 		}
 		for _, m := range v.Content.Metrics {
-			if g, ok := frequencyGrain(m.Frequency); ok && g != period.Month {
+			if g, ok := m.Frequency.Grain(); ok && g != period.Month {
 				last := closedBy(e.in.Cal, q, g)
 				add(last)
 				if inGrace(e.in.Cal, last, q) {
@@ -233,7 +233,7 @@ func (e *explainer) ctxFor(root string) *summaryContext {
 // Only a period month closes can be required in month, so the publish gate
 // judges the same slots.
 func (e *explainer) periodOf(m domain.Metric, month period.Period) (period.Period, error) {
-	g, ok := frequencyGrain(m.Frequency)
+	g, ok := m.Frequency.Grain()
 	if !ok || g == period.Month {
 		return month, nil
 	}
@@ -421,7 +421,7 @@ func (e *explainer) summary(metric string, per period.Period, full bool) (Metric
 		return MetricSummary{}, notFound("metric not found")
 	}
 	m := v.Content.Metrics[mi]
-	if g, ok := frequencyGrain(m.Frequency); ok && g != per.Grain {
+	if g, ok := m.Frequency.Grain(); ok && g != per.Grain {
 		return MetricSummary{}, badRequest("request validation failed",
 			detail{Path: "period", Message: fmt.Sprintf("%s is reported for whole %s periods", metric, grainName(g))})
 	}

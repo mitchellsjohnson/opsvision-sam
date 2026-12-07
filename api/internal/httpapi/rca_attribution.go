@@ -129,7 +129,7 @@ func pageOf[T any](items []T, from, size, budget int) ([]T, *string, int, error)
 // period has no summary of the metric's grain.
 func (e *explainer) cardSummary(v domain.MethodologyVersion, m domain.Metric, per, month period.Period) (*MetricSummary, error) {
 	sp := per
-	if g, ok := frequencyGrain(m.Frequency); ok && g != per.Grain {
+	if g, ok := m.Frequency.Grain(); ok && g != per.Grain {
 		if per.Grain != period.Month {
 			return nil, nil
 		}

@@ -667,21 +667,6 @@ func (s *Server) GetDataHistory(ctx context.Context, req GetDataHistoryRequestOb
 
 // ---- entry grid ----------------------------------------------------------------------
 
-// frequencyGrain is the grain a metric's data is entered at.
-func frequencyGrain(f domain.Frequency) (period.Grain, bool) {
-	switch f {
-	case domain.FrequencyMonthly:
-		return period.Month, true
-	case domain.FrequencyQuarterly:
-		return period.Quarter, true
-	case domain.FrequencyBiannual:
-		return period.Half, true
-	case domain.FrequencyAnnual:
-		return period.Year, true
-	}
-	return 0, false
-}
-
 // entrySubject is a candidate subject of the entry grid.
 type entrySubject struct {
 	id, name, level, kind string
@@ -779,7 +764,7 @@ func (s *Server) GetDataEntry(ctx context.Context, req GetDataEntryRequestObject
 	byKey := map[rowKey]*rowAcc{}
 	var rows []*rowAcc
 	for mi, m := range vi.v.Content.Metrics {
-		g, ok := frequencyGrain(m.Frequency)
+		g, ok := m.Frequency.Grain()
 		if !ok {
 			continue
 		}
@@ -839,6 +824,7 @@ func (s *Server) GetDataEntry(ctx context.Context, req GetDataEntryRequestObject
 			SubjectName: r.subject.name,
 			Period:      periodString(r.key.p),
 			CanEdit:     acc.canWrite(r.subject.id, vi.uses[r.key.measure], month) && (!derived || admin),
+			Owners:      []OwnerRef{},
 		}
 		if derived {
 			row.Derived = &derived

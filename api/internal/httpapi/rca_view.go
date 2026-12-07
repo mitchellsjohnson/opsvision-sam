@@ -59,7 +59,7 @@ func annotateSummaries(v *ScorecardView, e *explainer) error {
 			}
 			m := ver.Content.Metrics[mi]
 			itemPer := per
-			g, ok := frequencyGrain(m.Frequency)
+			g, ok := m.Frequency.Grain()
 			switch {
 			case per.Grain != period.Month:
 				if !ok || g != per.Grain {

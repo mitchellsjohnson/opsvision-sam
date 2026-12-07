@@ -671,7 +671,7 @@ func cellGrain(c Cell) period.Grain {
 func pruneCoarseCells(v ScorecardView) ScorecardView {
 	for i := range v.Rows {
 		r := &v.Rows[i]
-		g, ok := frequencyGrain(domain.Frequency(r.Frequency))
+		g, ok := domain.Frequency(r.Frequency).Grain()
 		r.Cells = slices.DeleteFunc(r.Cells, func(c Cell) bool {
 			cg := cellGrain(c)
 			return !c.Ytd && cg != period.Month && (!ok || cg != g)

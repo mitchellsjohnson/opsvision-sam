@@ -60,6 +60,7 @@ const (
 	prefixThreadMsg     = "AMSG#"
 	prefixDraft         = "ADRAFT#"
 	prefixRCA           = "RCA#"
+	prefixCloseConfig   = "CLOSECFG#"
 
 	versionMarker = "#VER#"
 )
@@ -78,6 +79,7 @@ func layoutSK(userID, scorecardID string) string {
 	return prefixLayout + userID + "#" + scorecardID
 }
 func layoutDefaultSK(scorecardID string) string { return prefixLayoutDef + scorecardID }
+func closeConfigSK(scorecardID string) string   { return prefixCloseConfig + scorecardID }
 func preferencesSK(userID string) string        { return prefixPreferences + userID }
 func tokenPrefix(userID string) string          { return prefixToken + userID + "#" }
 func tokenSK(userID, id string) string          { return tokenPrefix(userID) + id }
