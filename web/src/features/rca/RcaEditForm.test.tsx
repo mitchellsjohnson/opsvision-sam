@@ -158,13 +158,14 @@ describe('RcaEditForm: links', () => {
   const linksOf = (n: number) => Array.from({ length: n }, (_, i) => ({ title: `Doc ${i + 1}`, url: `https://docs.example/${i + 1}` }))
 
   it('keeps Add link until 25 links are filled, reusing a blank row instead of piling them up', async () => {
-    const { user } = renderForm({ ...uptimeSummary, links: linksOf(20), linksTotal: 20 })
-    for (let i = 0; i < 6; i++) await user.click(await screen.findByRole('button', { name: 'Add link' }))
+    renderForm({ ...uptimeSummary, links: linksOf(20), linksTotal: 20 })
+    const addLink = await screen.findByRole('button', { name: 'Add link' })
+    for (let i = 0; i < 6; i++) fireEvent.click(addLink)
     expect(titles()).toHaveLength(21)
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Link 21 title' }))
     expect(screen.getByText('20 / 25 links')).toBeTruthy()
     for (let n = 21; n <= 25; n++) {
-      if (n > 21) await user.click(screen.getByRole('button', { name: 'Add link' }))
+      if (n > 21) fireEvent.click(screen.getByRole('button', { name: 'Add link' }))
       expect(document.activeElement).toBe(screen.getByRole('textbox', { name: `Link ${n} title` }))
       fillLink(n)
     }
