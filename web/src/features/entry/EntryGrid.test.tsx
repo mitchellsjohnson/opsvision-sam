@@ -940,6 +940,64 @@ describe('a month locked while editing', () => {
   })
 })
 
+describe('a row the lock makes read-only', () => {
+  const refetchLocked = async (h: ReturnType<typeof setup>['h']) => {
+    h.lockMonth()
+    const entryFetches = h.counts.entry
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    await waitFor(() => expect(h.counts.entry).toBeGreaterThan(entryFetches))
+    await waitFor(() => expect(value('Closed items', 'Unit A').getAttribute('aria-readonly')).toBe('true'))
+  }
+
+  it('drops its conflict, so nothing asks to resolve it', async () => {
+    state.role = 'contributor'
+    const { h, user, container } = setup()
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    h.externalChange('closed', 'unit-a', 77)
+    await user.click(saveButton())
+    await screen.findByText(/Changed by someone else: now 77/)
+    await refetchLocked(h)
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Oct 2026 was locked while you were editing. Nothing was saved and your edits were discarded.',
+    )
+    expect(screen.queryByText(/Changed by someone else/)).toBeNull()
+    expect(screen.queryByText(/Resolve the conflicts/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Keep mine/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Discard changes' })).toHaveProperty('disabled', true)
+    expect((await axe(container)).violations).toEqual([])
+  })
+
+  it('drops the message a refused save left on it', async () => {
+    state.role = 'contributor'
+    const { h, user } = setup()
+    await ready()
+    h.failNextSave = () =>
+      HttpResponse.json(
+        {
+          error: {
+            code: 'forbidden',
+            message: 'you may not write one or more of these data points',
+            details: [{ path: 'writes[0]', message: 'not permitted to write closed for unit-a' }],
+          },
+        },
+        { status: 403 },
+      )
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    await user.click(saveButton())
+    await screen.findByText('not permitted to write closed for unit-a')
+    await refetchLocked(h)
+
+    expect(screen.queryByText('not permitted to write closed for unit-a')).toBeNull()
+  })
+})
+
 describe('rows that turn read-only on an open month', () => {
   const refetchReadOnly = async (h: ReturnType<typeof setup>['h']) => {
     for (const r of h.rows) r.canEdit = false

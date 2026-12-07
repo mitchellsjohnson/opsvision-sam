@@ -229,15 +229,19 @@ function GridBody({
     [rows, bases, drafts],
   )
 
-  // A row that comes back read-only cannot take the edit, so the edit is dropped rather
-  // than left as an unsaved change no Save can send. A refused save has already shown the
-  // lock banner, so it is kept and not announced twice.
+  // A row that comes back read-only cannot take the edit, so the edit and what was said
+  // about it are dropped rather than left as an unsaved change no Save can send. A
+  // refused save has already shown the lock banner, so it is kept and not announced twice.
   const [prevRows, setPrevRows] = useState(rows)
   if (prevRows !== rows) {
     setPrevRows(rows)
     const readOnly = new Set(rows.filter((r) => !r.canEdit).map(rowKey))
-    if (Object.keys(drafts).some((k) => readOnly.has(k))) {
-      setDrafts(Object.fromEntries(Object.entries(drafts).filter(([k]) => !readOnly.has(k))))
+    const hasReadOnly = (m: object) => Object.keys(m).some((k) => readOnly.has(k))
+    const editable = <T,>(m: Record<string, T>) => Object.fromEntries(Object.entries(m).filter(([k]) => !readOnly.has(k)))
+    if (hasReadOnly(conflicts)) setConflicts(editable(conflicts))
+    if (hasReadOnly(serverMessages)) setServerMessages(editable(serverMessages))
+    if (hasReadOnly(drafts)) {
+      setDrafts(editable(drafts))
       const discardedEdits = items.some((i) => readOnly.has(i.key) && (i.analysis.dirty || i.analysis.issue))
       if (discardedEdits) {
         setBanner((prev) => (prev?.kind === 'locked' ? prev : { kind: lock ? 'locked' : 'rowsReadOnly', retry: false }))
