@@ -8,6 +8,7 @@ import { UPLOAD_ORIGIN } from '../../../test/methodologyFixtures'
 import { API, server } from '../../../test/server'
 import { renderApp } from '../../../test/utils'
 import { viewHandlers } from '../../../test/viewFixtures'
+import { MAX_UPLOAD_BYTES } from '../../import/recordsModel'
 import { EntryGrid } from '../EntryGrid'
 
 type EntryRow = components['schemas']['EntryRow']
@@ -96,6 +97,8 @@ interface Harness {
   applies: { id: string; planId: string }[]
   previewAnswers: EntryImportPreview[]
   failNextApply?: () => Response
+  failNextPreview?: () => Response
+  failTemplate?: () => Response
 }
 
 function setup({ rows }: { rows?: EntryRow[] } = {}) {
@@ -118,6 +121,7 @@ function setup({ rows }: { rows?: EntryRow[] } = {}) {
     http.post(`${API}/v1/scorecards/sc-main/preview`, () => HttpResponse.json({ cells: [] })),
     http.get(`${API}/v1/scorecards/sc-main/entry/template`, ({ request }) => {
       h.templates.push(new URL(request.url).searchParams)
+      if (h.failTemplate) return h.failTemplate()
       return new HttpResponse(new Uint8Array([80, 75, 3, 4]), {
         headers: {
           'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -141,6 +145,11 @@ function setup({ rows }: { rows?: EntryRow[] } = {}) {
     http.post(`${API}/v1/scorecards/sc-main/entry/imports/:id/preview`, async ({ params, request }) => {
       const body = (await request.json()) as { period: string }
       h.previews.push({ id: String(params.id), period: body.period })
+      if (h.failNextPreview) {
+        const fail = h.failNextPreview
+        h.failNextPreview = undefined
+        return fail()
+      }
       const answer = h.previewAnswers.length > 1 ? h.previewAnswers.shift() : h.previewAnswers[0]
       return HttpResponse.json(answer)
     }),
@@ -165,8 +174,9 @@ function setup({ rows }: { rows?: EntryRow[] } = {}) {
   return { h, user: userEvent.setup(), ...view }
 }
 
-const conflict = (code: string, message: string) => () =>
-  HttpResponse.json({ error: { code, message } }, { status: 409 })
+const failure = (status: number, code: string, message: string) => () =>
+  HttpResponse.json({ error: { code, message } }, { status })
+const conflict = (code: string, message: string) => failure(409, code, message)
 
 async function openDialog(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('button', { name: 'Import from Excel' }))
@@ -351,6 +361,69 @@ describe('EntryImportButton', () => {
     expect(alert.textContent).toMatch(/This file was already applied/)
     expect(document.activeElement).toBe(alert)
     expect(within(dialog).getByLabelText('Excel file (.xlsx)')).toBeTruthy()
+  })
+
+  it('names the file and the reason when the server cannot read it, and offers the file input again', async () => {
+    const { h, user } = setup()
+    h.failNextPreview = failure(
+      400,
+      'invalid',
+      'This file is not an import sheet for this scorecard. Download the Excel sheet from Enter data and fill it in.',
+    )
+    const dialog = await openDialog(user)
+    await user.upload(within(dialog).getByLabelText('Excel file (.xlsx)'), workbook('notes.xlsx'))
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert.textContent).toBe(
+      'Error: notes.xlsx could not be imported. This file is not an import sheet for this scorecard. Download the Excel sheet from Enter data and fill it in.',
+    )
+    await waitFor(() => expect(document.activeElement).toBe(alert))
+    expect(within(dialog).getByLabelText('Excel file (.xlsx)')).toBeTruthy()
+    expect(within(dialog).queryByRole('heading', { name: /^Preview of/ })).toBeNull()
+    expect((await axe(document.body)).violations).toEqual([])
+  })
+
+  it('keeps the preview when apply fails without an answer, says it may have been applied, and can apply again', async () => {
+    const { h, user } = setup()
+    h.failNextApply = () => new HttpResponse(null, { status: 500 })
+    const dialog = await openDialog(user)
+    await uploadFile(user, dialog)
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes to Oct 2026' }))
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert.textContent).toBe('Error: The import may not have been applied. Preview the file again to check.')
+    expect(within(dialog).getByRole('heading', { name: 'Preview of filled.xlsx' })).toBeTruthy()
+    expect(within(section(dialog, 'Changes to Oct 2026')).getByText('40 to 45')).toBeTruthy()
+    expect((await axe(document.body)).violations).toEqual([])
+
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes to Oct 2026' }))
+    await within(dialog).findByRole('heading', { name: 'Applied: 2 values written to Oct 2026' })
+    expect(h.applies.map((a) => a.planId)).toEqual(['plan-1', 'plan-1'])
+  })
+
+  it('says why the sheet could not be downloaded and saves no file', async () => {
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL')
+    const { h, user } = setup()
+    h.failTemplate = failure(403, 'forbidden', 'You cannot enter data for this metric.')
+    const dialog = await openDialog(user)
+    await user.click(within(dialog).getByRole('button', { name: 'Download template' }))
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert.textContent).toBe('Error: The sheet could not be downloaded. You cannot enter data for this metric.')
+    expect(within(dialog).getByRole('button', { name: 'Download template' })).toBeTruthy()
+    expect(createObjectURL).not.toHaveBeenCalled()
+    expect((await axe(document.body)).violations).toEqual([])
+  })
+
+  it('refuses a file over the size limit without uploading it', async () => {
+    const { h, user } = setup()
+    const dialog = await openDialog(user)
+    const big = workbook('huge.xlsx')
+    Object.defineProperty(big, 'size', { value: MAX_UPLOAD_BYTES + 1 })
+    const input = within(dialog).getByLabelText('Excel file (.xlsx)')
+    await user.upload(input, big)
+    expect(within(dialog).getByText('The file is larger than 20 MB.')).toBeTruthy()
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(h.creates).toEqual([])
+    expect(h.uploads).toEqual([])
+    expect((await axe(document.body)).violations).toEqual([])
   })
 
   it('has no accessibility violations when choosing a file', async () => {
