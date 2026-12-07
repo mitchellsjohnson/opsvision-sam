@@ -247,6 +247,9 @@ func Seed(ctx context.Context, st store.Store, cal period.Calendar) (string, err
 	if err := seedMethodology(ctx, st); err != nil {
 		return "", err
 	}
+	if err := seedClose(ctx, st); err != nil {
+		return "", err
+	}
 	if err := seedRecords(ctx, st); err != nil {
 		return "", err
 	}
@@ -454,6 +457,50 @@ func seedMethodology(ctx context.Context, st store.Store) error {
 		if err := st.PutVersion(ctx, TenantID, v, store.MustNotExist); err != nil {
 			return fmt.Errorf("demo: version %s: %w", v.ID, err)
 		}
+	}
+	return nil
+}
+
+var closeOwners = map[string]string{
+	"delivery":    "dev|contributor",
+	"quality":     "dev|contributor",
+	"engineering": "dev|admin",
+	"security":    "dev|admin",
+	"design":      "dev|viewer",
+	"product":     "dev|admin",
+}
+
+func closeConfig() domain.CloseConfig {
+	cfg := domain.CloseConfig{
+		ScorecardID: ScorecardID,
+		Due:         domain.DueRule{Kind: domain.DueBusinessDaysAfterMonthEnd, Days: 8},
+		Metrics:     map[string]domain.MetricClose{},
+		UpdatedBy:   Users[0].UserID,
+		UpdatedAt:   published2026,
+	}
+	for _, m := range methodology(2026, 90).Metrics {
+		if m.Key == "roadmap_evidence" {
+			continue
+		}
+		cfg.Metrics[m.Key] = domain.MetricClose{Owner: closeOwners[m.CategoryID]}
+	}
+	ev := cfg.Metrics["concepts_expected_value"]
+	ev.Due = domain.DueRule{Kind: domain.DueBusinessDaysAfterMonthEnd, Days: 10}
+	cfg.Metrics["concepts_expected_value"] = ev
+	uptime := cfg.Metrics["uptime"]
+	uptime.BySubject = map[string]string{}
+	for _, s := range services {
+		if s.segment == "payments" {
+			uptime.BySubject[s.id] = "dev|contributor"
+		}
+	}
+	cfg.Metrics["uptime"] = uptime
+	return cfg.Normalize()
+}
+
+func seedClose(ctx context.Context, st store.Store) error {
+	if _, err := st.PutCloseConfig(ctx, TenantID, closeConfig(), store.MustNotExist); err != nil && !errors.Is(err, store.ErrConflict) {
+		return fmt.Errorf("demo: close config: %w", err)
 	}
 	return nil
 }
