@@ -1,6 +1,8 @@
 package rca
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"math"
 	"strconv"
@@ -119,4 +121,15 @@ func Clip(s string, n int) string {
 		runes++
 	}
 	return s
+}
+
+// ClipID cuts an identifier to n runes like Clip, but ends a cut one with
+// 8 hex digits of its hash, so two long IDs that share a prefix still
+// differ. n must be more than 9.
+func ClipID(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	sum := sha256.Sum256([]byte(s))
+	return strings.TrimSuffix(Clip(s, n-8), "…") + "…" + hex.EncodeToString(sum[:4])
 }

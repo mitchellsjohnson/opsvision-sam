@@ -97,7 +97,7 @@ func TestAttributionImportedTextClipped(t *testing.T) {
 	for name, c := range map[string]struct {
 		s string
 		n int
-	}{"key": {in.Key, importedKeyRunes}, "external ID": {in.ExternalId, importedKeyRunes}, "title": {in.Title, importedTitleRunes}} {
+	}{"key": {in.Key, importedKeyRunes}, "title": {in.Title, importedTitleRunes}} {
 		if utf8.RuneCountInString(c.s) != c.n || !strings.HasSuffix(c.s, "…") {
 			t.Errorf("%s is %d runes (%.20q…), want %d ending in an ellipsis", name, utf8.RuneCountInString(c.s), c.s, c.n)
 		}
@@ -241,5 +241,38 @@ func TestBudgetAttributionManyOverlaps(t *testing.T) {
 	}
 	if seen != 300 {
 		t.Errorf("listed %d incidents, want 300", seen)
+	}
+}
+
+// TestAttributionLongIDsStayDistinct: external IDs past the key limit that
+// share their first runes still differ on the card, since the web keys rows
+// by source and external ID, and each is cut to importedKeyRunes.
+func TestAttributionLongIDsStayDistinct(t *testing.T) {
+	long := "LONG-" + strings.Repeat("x", 300)
+	e := newDemoEnv(t)
+	setDowntime(t, e, "checkout-api", 600)
+	addIncidentRecords(t, e, "incident-tracker",
+		incidentFixture{key: long + "a", service: "Checkout API", start: oct(7, 9, 0, 0), length: 5 * time.Minute},
+		incidentFixture{key: long + "b", service: "Checkout API", start: oct(8, 9, 0, 0), length: 5 * time.Minute})
+	a := getAttribution(t, e, e.tokens["admin"], "uptime", "checkout-api", "2026-M10")
+	ids := []string{}
+	for _, in := range a.Incidents {
+		ids = append(ids, in.ExternalId)
+	}
+	addMissedEpics(t, e, "Billing", 2, func(i int) string { return long + string(rune('a'+i)) },
+		func(int) string { return "Missed" }, func(int) string { return "" })
+	r := getAttribution(t, e, e.tokens["admin"], "epics_on_time", "billing", "2026-M10")
+	for _, rec := range r.Records {
+		if strings.HasPrefix(rec.Contribution.ExternalId, "LONG-") {
+			ids = append(ids, rec.Contribution.ExternalId)
+		}
+	}
+	if len(ids) != 4 || ids[0] == ids[1] || ids[2] == ids[3] {
+		t.Fatalf("external IDs = %q, want two distinct incidents and two distinct records", ids)
+	}
+	for _, id := range ids {
+		if n := utf8.RuneCountInString(id); n != importedKeyRunes {
+			t.Errorf("external ID %.20q… is %d runes, want %d", id, n, importedKeyRunes)
+		}
 	}
 }

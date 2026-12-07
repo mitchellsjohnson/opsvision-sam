@@ -664,7 +664,7 @@ func apiIncident(in rca.Incident, minutes float64, counted, points string, notes
 	if !state.Valid() {
 		state = RcaIncidentStateDone
 	}
-	return RcaIncident{Source: in.Source, ExternalId: rca.Clip(in.ExternalID, importedKeyRunes), Key: rca.Clip(in.Key, importedKeyRunes),
+	return RcaIncident{Source: in.Source, ExternalId: rca.ClipID(in.ExternalID, importedKeyRunes), Key: rca.Clip(in.Key, importedKeyRunes),
 		Title: rca.Clip(in.Title, importedTitleRunes), Url: httpsOnly(in.URL),
 		Severity: rca.Clip(in.Severity, importedTagRunes), State: state, StartedAt: in.Start, EndedAt: in.End, CountedMinutes: float32(minutes),
 		CountedDisplay: counted, PointsDisplay: points, Notes: nonNil(notes), SubjectIds: subjects}

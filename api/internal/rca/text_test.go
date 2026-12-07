@@ -1,7 +1,9 @@
 package rca_test
 
 import (
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"opsvision/internal/rca"
 )
@@ -33,5 +35,16 @@ func TestClip(t *testing.T) {
 		if got := rca.Clip(c.in, c.n); got != c.want {
 			t.Errorf("Clip(%q, %d) = %q, want %q", c.in, c.n, got, c.want)
 		}
+	}
+}
+
+func TestClipID(t *testing.T) {
+	long := strings.Repeat("x", 20)
+	a, b := rca.ClipID(long+"a", 12), rca.ClipID(long+"b", 12)
+	if a == b || utf8.RuneCountInString(a) != 12 || !strings.HasPrefix(a, "xxx…") {
+		t.Errorf("ClipID = %q and %q, want two different 12-rune IDs", a, b)
+	}
+	if got := rca.ClipID(long, 20); got != long {
+		t.Errorf("ClipID(%q, 20) = %q, want it unchanged", long, got)
 	}
 }
