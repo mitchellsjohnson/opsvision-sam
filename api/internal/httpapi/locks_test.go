@@ -207,22 +207,35 @@ func TestReportRevisedAfterAdminEditOfLockedMonth(t *testing.T) {
 }
 
 // lockBeforeWrite stores the lock after the handler has checked the locks and
-// before its PutDataPoints commits.
+// before its PutDataPoints commits, or right after the commit when afterCommit
+// is set.
 type lockBeforeWrite struct {
 	store.Store
-	month period.Period
-	armed *bool
+	month       period.Period
+	armed       *bool
+	afterCommit bool
 }
 
 func (l lockBeforeWrite) PutDataPoints(ctx context.Context, tenantID, scorecardID string, pts []store.DataWrite, guards ...store.WriteGuard) ([]domain.DataPoint, error) {
-	if *l.armed {
-		*l.armed = false
-		lock := domain.PeriodLock{ScorecardID: scorecardID, Period: l.month, LockedBy: "u-t1-admin", LockedAt: testNow}
-		if _, _, err := l.Store.PutPeriodLock(ctx, tenantID, lock); err != nil {
+	if !*l.armed {
+		return l.Store.PutDataPoints(ctx, tenantID, scorecardID, pts, guards...)
+	}
+	*l.armed = false
+	lock := func() error {
+		_, _, err := l.Store.PutPeriodLock(ctx, tenantID, domain.PeriodLock{ScorecardID: scorecardID, Period: l.month, LockedBy: "u-t1-admin", LockedAt: testNow})
+		return err
+	}
+	if !l.afterCommit {
+		if err := lock(); err != nil {
 			return nil, err
 		}
+		return l.Store.PutDataPoints(ctx, tenantID, scorecardID, pts, guards...)
 	}
-	return l.Store.PutDataPoints(ctx, tenantID, scorecardID, pts, guards...)
+	saved, err := l.Store.PutDataPoints(ctx, tenantID, scorecardID, pts, guards...)
+	if err != nil {
+		return nil, err
+	}
+	return saved, lock()
 }
 
 func TestPeriodLockedBetweenCheckAndWrite(t *testing.T) {
@@ -271,6 +284,23 @@ func TestPeriodLockedBetweenCheckAndWrite(t *testing.T) {
 		r := wantOneRevision(t, e, "ops", revisionDataBatch, "2026-M10")
 		if !slices.Equal(r.Keys, []string{"on_time/prod-1/2026-M10"}) {
 			t.Errorf("revision keys = %v, want only the month locked mid-request", r.Keys)
+		}
+	})
+
+	t.Run("contributor write locked after commit is not a revision", func(t *testing.T) {
+		armed := new(bool)
+		e := newTestEnvWith(t, func(st store.Store) store.Store {
+			return lockBeforeWrite{Store: st, month: oct, armed: armed, afterCommit: true}
+		})
+		seedEntry(t, e)
+		*armed = true
+		e.expect(t, 200, e.tokens["t1-contributor"], "POST", batchPath, batchBody(wr("on_time", "prod-1", "2026-M10", 5, 0)), nil)
+		e.wantStored(t, "on_time", "prod-1", "2026-M10", 5, domain.SourceGrid)
+		if *armed {
+			t.Fatal("the lock was never stored after the write")
+		}
+		if n := len(auditPayloads(t, e, "period.revise")); n != 0 {
+			t.Errorf("period.revise entries = %d, want 0 for a contributor's write into an open month", n)
 		}
 	})
 

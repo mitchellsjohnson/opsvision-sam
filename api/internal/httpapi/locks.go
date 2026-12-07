@@ -139,11 +139,15 @@ const maxRevisionKeys = 500
 // auditLockedWrites records an admin's writes into locked months as one
 // period.revise entry and records nothing for writes into open months. pts and
 // ovs are what was committed; requested points serve where the write is all or
-// nothing. It does not check the role: the caller must already have refused a
-// non-admin's writes into locked months. before is the lock set the caller
-// checked; the locks are read again here because a month locked after that
-// check still took the write.
+// nothing. A non-admin's write records nothing: RequireUnlocked already proved
+// every month it touched was open at commit, and a lock that lands after the
+// commit does not make it a revision. before is the lock set the caller
+// checked; for an admin the locks are read again here because a month locked
+// after that check still took the write.
 func (s *Server) auditLockedWrites(ctx context.Context, p auth.Principal, scorecardID, via, importID string, before periodlock.Set, pts []domain.DataPoint, ovs []domain.Override) error {
+	if p.Membership.Role != domain.RoleAdmin {
+		return nil
+	}
 	current, err := periodlock.Load(ctx, s.store, p.Tenant.ID, scorecardID)
 	if err != nil {
 		return err
