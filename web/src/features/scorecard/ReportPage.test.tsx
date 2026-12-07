@@ -836,11 +836,16 @@ describe('ReportPage: month lock', () => {
     expect(historyLine('Oct 2026')).not.toContain('Locked')
   })
 
-  it('a contributor sees Locked in the status line and the history, with no lock control', async () => {
+  it('a contributor sees the lock and its reason, and Locked in the history, with no lock control', async () => {
     state.role = 'contributor'
-    server.use(...lockHandlers([periodLock('2026-M10'), periodLock('2026-M08')]).handlers)
+    server.use(
+      ...lockHandlers([periodLock('2026-M10', { reason: 'Board pack sent' }), periodLock('2026-M08')]).handlers,
+    )
     const { container } = renderReport()
     expect(await screen.findByText(/^(Live data|Month to date).* · Locked$/)).toBeTruthy()
+    expect(within(controls()).getByRole('status').textContent).toBe(
+      'Oct 2026 is locked. Only an admin can change its values. Reason: Board pack sent',
+    )
     await screen.findByRole('heading', { name: 'Needs attention', level: 2 })
     expect(historyLine('Oct 2026')).toContain('Locked')
     expect(historyLine('Aug 2026')).toContain('Locked')

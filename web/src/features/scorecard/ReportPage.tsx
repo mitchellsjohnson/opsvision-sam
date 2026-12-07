@@ -976,22 +976,14 @@ export function ReportPage() {
             </button>
           </>
         )}
-        {isAdmin && (
-          <>
-            {!phone && publishButton}
-            {!phone && gateLine}
-            {isMonth && (
-              <>
-                <PeriodLockNotice {...lockProps} where="report" id={warningId} />
-                <PeriodLockControl {...lockProps} />
-              </>
-            )}
-            {isMonth && summaryDirty && (
-              <span id={unsavedId} className="rounded-md border border-amber bg-cream px-2 py-1 text-sm">
-                You have unsaved summary changes. Save before publishing.
-              </span>
-            )}
-          </>
+        {isAdmin && !phone && publishButton}
+        {isAdmin && !phone && gateLine}
+        {isMonth && <PeriodLockNotice {...lockProps} where="report" id={warningId} />}
+        {isAdmin && isMonth && <PeriodLockControl {...lockProps} />}
+        {isAdmin && isMonth && summaryDirty && (
+          <span id={unsavedId} className="rounded-md border border-amber bg-cream px-2 py-1 text-sm">
+            You have unsaved summary changes. Save before publishing.
+          </span>
         )}
       </div>
 
