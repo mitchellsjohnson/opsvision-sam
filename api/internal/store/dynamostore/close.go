@@ -11,10 +11,6 @@ import (
 	"opsvision/internal/store"
 )
 
-// maxCloseBody keeps a close config item under DynamoDB's 400 KB item limit
-// with room for its keys and attribute names.
-const maxCloseBody = 380_000
-
 // closeConfigItem stores one scorecard's close config in the tenant partition.
 type closeConfigItem struct {
 	keys
@@ -35,8 +31,8 @@ func newCloseConfigItem(tid string, c domain.CloseConfig, revision int) (closeCo
 	if err != nil {
 		return closeConfigItem{}, err
 	}
-	if len(body) > maxCloseBody {
-		return closeConfigItem{}, fmt.Errorf("close config for scorecard %s is %d bytes, over the %d-byte limit", c.ScorecardID, len(body), maxCloseBody)
+	if len(body) > domain.MaxCloseConfigSize {
+		return closeConfigItem{}, fmt.Errorf("%w: scorecard %s is %d bytes, over the %d-byte limit", domain.ErrCloseConfigTooLarge, c.ScorecardID, len(body), domain.MaxCloseConfigSize)
 	}
 	return closeConfigItem{
 		keys:        keys{PK: tenantPK(tid), SK: closeConfigSK(c.ScorecardID)},
@@ -74,6 +70,9 @@ func (s *Store) GetCloseConfig(ctx context.Context, tenantID, scorecardID string
 
 // PutCloseConfig implements store.CloseStore.
 func (s *Store) PutCloseConfig(ctx context.Context, tenantID string, cfg domain.CloseConfig, expectedRevision int) (domain.CloseConfig, error) {
+	if err := cfg.Validate(); err != nil {
+		return domain.CloseConfig{}, err
+	}
 	if expectedRevision < 0 {
 		return domain.CloseConfig{}, store.ErrConflict
 	}

@@ -20,6 +20,9 @@ func (s *Store) GetCloseConfig(_ context.Context, tenantID, scorecardID string) 
 
 // PutCloseConfig implements store.CloseStore.
 func (s *Store) PutCloseConfig(_ context.Context, tenantID string, cfg domain.CloseConfig, expectedRevision int) (domain.CloseConfig, error) {
+	if err := cfg.Validate(); err != nil {
+		return domain.CloseConfig{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	td := s.tenant(tenantID)

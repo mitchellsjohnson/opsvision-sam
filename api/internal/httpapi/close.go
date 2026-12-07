@@ -155,13 +155,22 @@ func (s *Server) GetCloseConfig(ctx context.Context, req GetCloseConfigRequestOb
 
 func checkDueRule(pr *problems, path string, r DueRule) domain.DueRule {
 	d := domain.DueRule{Kind: domain.DueRuleKind(r.Kind), Days: r.Days}
-	if d.Kind != domain.DueBusinessDaysAfterMonthEnd {
-		pr.add(path+".kind", "must be %q", domain.DueBusinessDaysAfterMonthEnd)
-	}
-	if d.Days < domain.MinDueDays || d.Days > domain.MaxDueDays {
-		pr.add(path+".days", "must be between %d and %d", domain.MinDueDays, domain.MaxDueDays)
+	for _, fp := range d.Problems() {
+		pr.add(path+"."+fp.Field, "%s", fp.Message)
 	}
 	return d
+}
+
+// validClose refuses, with a 400 at path, a config the store would refuse.
+func validClose(cfg domain.CloseConfig, path, tooLarge string) error {
+	err := cfg.Validate()
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, domain.ErrCloseConfigTooLarge):
+		return badRequest("request validation failed", detail{Path: path, Message: tooLarge})
+	}
+	return badRequest("request validation failed", detail{Path: path, Message: err.Error()})
 }
 
 type closeDueAudit struct {
@@ -262,6 +271,9 @@ func (s *Server) PutCloseConfig(ctx context.Context, req PutCloseConfigRequestOb
 		next.Metrics[k] = mc
 	}
 	next = next.Normalize()
+	if err := validClose(next, "metricDueRules", "this would make the close config larger than its size limit"); err != nil {
+		return nil, err
+	}
 	next.UpdatedBy, next.UpdatedAt = p.UserID, s.now()
 	stored, err := s.store.PutCloseConfig(ctx, p.Tenant.ID, next, body.ExpectedRevision)
 	if err != nil {
@@ -388,9 +400,8 @@ func (s *Server) AssignCloseOwners(ctx context.Context, req AssignCloseOwnersReq
 			stored = cur
 			break
 		}
-		if n := next.OverrideCount(); n > domain.MaxOwnerOverrides {
-			return nil, badRequest("request validation failed", detail{Path: "orgUnitId",
-				Message: "this would store more than the limit of subject owners; set a metric default owner instead"})
+		if err := validClose(next, "orgUnitId", "this would store more than the limit of subject owners; set a metric default owner instead"); err != nil {
+			return nil, err
 		}
 		next.UpdatedBy, next.UpdatedAt = p.UserID, s.now()
 		stored, err = s.store.PutCloseConfig(ctx, p.Tenant.ID, next, cur.Revision)

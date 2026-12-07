@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -579,5 +580,55 @@ func TestCloseStrictBodies(t *testing.T) {
 	res := assign(t, e, map[string]any{"ownerUserId": nil, "metricKeys": []string{"on_time_pct"}})
 	if _, ok := metricClose(res.Config, "on_time_pct"); res.Changed != 1 || ok {
 		t.Errorf("null owner: changed %d, config %+v, want the default owner cleared", res.Changed, res.Config.Metrics)
+	}
+}
+
+func TestCloseSizeLimits(t *testing.T) {
+	ctx := context.Background()
+	nearFull := func() domain.CloseConfig {
+		cfg := domain.CloseConfig{ScorecardID: "delivery", Metrics: map[string]domain.MetricClose{"on_time_pct": {}}}
+		mc := domain.MetricClose{Owner: strings.Repeat("u", domain.MaxCloseConfigSize-10-len(`{"metrics":{"on_time_pct":{"owner":""}}}`))}
+		cfg.Metrics["on_time_pct"] = mc
+		if n := cfg.Size(); n != domain.MaxCloseConfigSize-10 {
+			t.Fatalf("fixture size = %d, want %d", n, domain.MaxCloseConfigSize-10)
+		}
+		return cfg
+	}
+	manyOverrides := func() domain.CloseConfig {
+		by := map[string]string{}
+		for i := range domain.MaxOwnerOverrides {
+			by[fmt.Sprintf("gone-%04d", i)] = "u-t1-viewer"
+		}
+		return domain.CloseConfig{ScorecardID: "delivery", Metrics: map[string]domain.MetricClose{"on_time_pct": {BySubject: by}}}
+	}
+	for _, c := range []struct {
+		name, method, url, path string
+		seed                    domain.CloseConfig
+		body                    map[string]any
+	}{
+		{"PUT over the byte limit", "PUT", closePath, "metricDueRules", nearFull(),
+			map[string]any{"metricDueRules": []any{map[string]any{"metricKey": "reviews_score", "dueRule": rule(10)}}, "expectedRevision": 1}},
+		{"assign over the byte limit", "POST", assignPath, "orgUnitId", nearFull(),
+			map[string]any{"ownerUserId": "u-t1-viewer", "metricKeys": []string{"on_time_pct"}, "orgUnitId": "prod-1"}},
+		{"assign over the override limit", "POST", assignPath, "orgUnitId", manyOverrides(),
+			map[string]any{"ownerUserId": "u-t1-viewer", "metricKeys": []string{"on_time_pct"}, "orgUnitId": "prod-1"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newTestEnv(t)
+			seedDelivery(t, e)
+			if _, err := e.store.PutCloseConfig(ctx, "t1", c.seed, 0); err != nil {
+				t.Fatal(err)
+			}
+			got := e.expectError(t, 400, "invalid", e.tokens["t1-admin"], c.method, c.url, c.body)
+			if len(got.Error.Details) != 1 || got.Error.Details[0].Path != c.path {
+				t.Errorf("details = %+v, want one at %s", got.Error.Details, c.path)
+			}
+			if cfg, err := e.store.GetCloseConfig(ctx, "t1", "delivery"); err != nil || cfg.Revision != 1 {
+				t.Errorf("stored revision = %d (%v), want 1", cfg.Revision, err)
+			}
+			if n := len(closeAudits(t, e)); n != 0 {
+				t.Errorf("audit entries = %d, want none", n)
+			}
+		})
 	}
 }

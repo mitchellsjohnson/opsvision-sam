@@ -2,6 +2,8 @@ package storetest
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 
 	"opsvision/internal/domain"
@@ -70,6 +72,20 @@ func closeConfig(t *testing.T, s store.Store) {
 	_, err = s.GetCloseConfig(ctx, tn, "other")
 	wantErr(t, err, store.ErrNotFound)
 	_, err = s.GetCloseConfig(ctx, newTenant(t, s), "delivery")
+	wantErr(t, err, store.ErrNotFound)
+
+	big := domain.CloseConfig{ScorecardID: "big", Metrics: map[string]domain.MetricClose{
+		"uptime": {Owner: "auth0|" + strings.Repeat("a", domain.MaxCloseConfigSize)},
+	}}
+	_, err = s.PutCloseConfig(ctx, tn, big, 0)
+	wantErr(t, err, domain.ErrCloseConfigTooLarge)
+	many := domain.CloseConfig{ScorecardID: "big", Metrics: map[string]domain.MetricClose{"uptime": {BySubject: map[string]string{}}}}
+	for i := range domain.MaxOwnerOverrides + 1 {
+		many.Metrics["uptime"].BySubject[fmt.Sprintf("s%d", i)] = "auth0|ann"
+	}
+	_, err = s.PutCloseConfig(ctx, tn, many, 0)
+	wantErr(t, err, domain.ErrCloseConfigTooLarge)
+	_, err = s.GetCloseConfig(ctx, tn, "big")
 	wantErr(t, err, store.ErrNotFound)
 
 	scs, err := s.ListScorecards(ctx, tn)

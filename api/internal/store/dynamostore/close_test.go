@@ -1,6 +1,7 @@
 package dynamostore
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -73,7 +74,7 @@ func TestCloseConfigSizeLimit(t *testing.T) {
 		t.Fatalf("%d overrides: %v", domain.MaxOwnerOverrides, err)
 	}
 	_, err := newCloseConfigItem("t1", overrides(4*domain.MaxOwnerOverrides, 16), 1)
-	if err == nil || !strings.Contains(err.Error(), "limit") {
+	if !errors.Is(err, domain.ErrCloseConfigTooLarge) {
 		t.Fatalf("oversized config: err = %v, want a size limit error", err)
 	}
 }

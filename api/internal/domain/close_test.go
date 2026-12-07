@@ -1,7 +1,10 @@
 package domain
 
 import (
+	"errors"
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -51,6 +54,50 @@ func TestCloseConfigValidate(t *testing.T) {
 	for _, c := range cases {
 		if err := c.cfg.Validate(); (err == nil) != c.valid {
 			t.Errorf("%s: Validate() = %v, want valid %v", c.name, err, c.valid)
+		}
+	}
+
+	owner := func(n int) CloseConfig {
+		return CloseConfig{Metrics: map[string]MetricClose{"m": {Owner: strings.Repeat("u", n)}}}
+	}
+	const wrap = len(`{"metrics":{"m":{"owner":""}}}`)
+	if c := owner(MaxCloseConfigSize - wrap); c.Size() != MaxCloseConfigSize || c.Validate() != nil {
+		t.Errorf("config of exactly %d bytes: size %d, Validate() = %v", MaxCloseConfigSize, c.Size(), c.Validate())
+	}
+	if err := owner(MaxCloseConfigSize - wrap + 1).Validate(); !errors.Is(err, ErrCloseConfigTooLarge) {
+		t.Errorf("one byte over: Validate() = %v, want ErrCloseConfigTooLarge", err)
+	}
+	many := CloseConfig{Metrics: map[string]MetricClose{"m": {BySubject: map[string]string{}}}}
+	for i := range MaxOwnerOverrides {
+		many.Metrics["m"].BySubject[fmt.Sprint(i)] = "u"
+	}
+	if err := many.Validate(); err != nil {
+		t.Errorf("%d overrides: %v", MaxOwnerOverrides, err)
+	}
+	many.Metrics["m"].BySubject["one-more"] = "u"
+	if err := many.Validate(); !errors.Is(err, ErrCloseConfigTooLarge) {
+		t.Errorf("%d overrides: Validate() = %v, want ErrCloseConfigTooLarge", MaxOwnerOverrides+1, err)
+	}
+}
+
+func TestDueRuleProblems(t *testing.T) {
+	cases := []struct {
+		rule DueRule
+		want []FieldProblem
+	}{
+		{DueRule{Kind: DueBusinessDaysAfterMonthEnd, Days: 1}, nil},
+		{DueRule{Kind: DueBusinessDaysAfterMonthEnd, Days: 25}, nil},
+		{DueRule{Kind: DueBusinessDaysAfterMonthEnd, Days: 26}, []FieldProblem{{"days", "must be between 1 and 25"}}},
+		{DueRule{Kind: "calendar_days", Days: 0}, []FieldProblem{
+			{"kind", `must be "business_days_after_month_end"`}, {"days", "must be between 1 and 25"},
+		}},
+	}
+	for _, c := range cases {
+		if got := c.rule.Problems(); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%+v: Problems() = %+v, want %+v", c.rule, got, c.want)
+		}
+		if err := c.rule.Validate(); (err == nil) != (c.want == nil) {
+			t.Errorf("%+v: Validate() = %v", c.rule, err)
 		}
 	}
 }

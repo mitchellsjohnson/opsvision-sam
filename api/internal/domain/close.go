@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"time"
@@ -25,6 +27,19 @@ const (
 // config may hold, so the stored config stays inside one store item.
 const MaxOwnerOverrides = 3000
 
+// MaxCloseConfigSize caps the JSON encoding of a close config's due rules
+// and metrics in bytes, so it fits one store item with its keys.
+const MaxCloseConfigSize = 380_000
+
+// ErrCloseConfigTooLarge is a close config over MaxOwnerOverrides or
+// MaxCloseConfigSize.
+var ErrCloseConfigTooLarge = errors.New("close config is too large")
+
+// FieldProblem is one invalid field of a value.
+type FieldProblem struct {
+	Field, Message string
+}
+
 // DueRule says when a period's data is due. The zero value means no rule.
 type DueRule struct {
 	Kind DueRuleKind `json:"kind"`
@@ -34,15 +49,26 @@ type DueRule struct {
 // IsZero reports whether r is the absent rule.
 func (r DueRule) IsZero() bool { return r == DueRule{} }
 
-// Validate checks a non-zero rule: a known kind and Days in MinDueDays..MaxDueDays.
-func (r DueRule) Validate() error {
+// Problems lists what makes a non-zero rule invalid: an unknown kind, or
+// Days outside MinDueDays..MaxDueDays. Field is the rule's JSON key.
+func (r DueRule) Problems() []FieldProblem {
+	var out []FieldProblem
 	if r.Kind != DueBusinessDaysAfterMonthEnd {
-		return fmt.Errorf("unknown due rule kind %q", r.Kind)
+		out = append(out, FieldProblem{"kind", fmt.Sprintf("must be %q", DueBusinessDaysAfterMonthEnd)})
 	}
 	if r.Days < MinDueDays || r.Days > MaxDueDays {
-		return fmt.Errorf("days must be between %d and %d", MinDueDays, MaxDueDays)
+		out = append(out, FieldProblem{"days", fmt.Sprintf("must be between %d and %d", MinDueDays, MaxDueDays)})
 	}
-	return nil
+	return out
+}
+
+// Validate checks a non-zero rule; see Problems.
+func (r DueRule) Validate() error {
+	var errs []error
+	for _, p := range r.Problems() {
+		errs = append(errs, fmt.Errorf("%s: %s", p.Field, p.Message))
+	}
+	return errors.Join(errs...)
 }
 
 // MetricClose is one metric's close settings. Precedence is the nesting:
@@ -67,7 +93,9 @@ type CloseConfig struct {
 	UpdatedAt   time.Time              `json:"updatedAt,omitzero"`
 }
 
-// Validate checks every due rule and that no subject override is empty.
+// Validate checks every due rule, that no subject override is empty, and
+// that c is within MaxOwnerOverrides and MaxCloseConfigSize
+// (ErrCloseConfigTooLarge).
 func (c CloseConfig) Validate() error {
 	if !c.Due.IsZero() {
 		if err := c.Due.Validate(); err != nil {
@@ -86,7 +114,26 @@ func (c CloseConfig) Validate() error {
 			}
 		}
 	}
+	if n := c.OverrideCount(); n > MaxOwnerOverrides {
+		return fmt.Errorf("%w: %d subject owners, over the limit of %d", ErrCloseConfigTooLarge, n, MaxOwnerOverrides)
+	}
+	if n := c.Size(); n > MaxCloseConfigSize {
+		return fmt.Errorf("%w: %d bytes, over the limit of %d", ErrCloseConfigTooLarge, n, MaxCloseConfigSize)
+	}
 	return nil
+}
+
+// Size is the length of the JSON encoding of c's due rules and metrics,
+// the part of c that MaxCloseConfigSize bounds.
+func (c CloseConfig) Size() int {
+	b, err := json.Marshal(struct {
+		Due     DueRule                `json:"due,omitzero"`
+		Metrics map[string]MetricClose `json:"metrics,omitempty"`
+	}{c.Due, c.Metrics})
+	if err != nil {
+		panic("domain: encode a close config: " + err.Error())
+	}
+	return len(b)
 }
 
 // Normalize returns a deep copy of c without empty entries: subject

@@ -513,6 +513,8 @@ type CloseStore interface {
 	// of PutLayout: expectedRevision 0 creates revision 1 (ErrConflict if one
 	// exists), otherwise it must equal the stored revision, which becomes
 	// expectedRevision+1. cfg.Revision is ignored. It returns the stored config.
+	// A cfg that fails cfg.Validate is refused with that error, so one over
+	// the size limits wraps domain.ErrCloseConfigTooLarge.
 	PutCloseConfig(ctx context.Context, tenantID string, cfg domain.CloseConfig, expectedRevision int) (domain.CloseConfig, error)
 }
 
