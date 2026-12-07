@@ -510,19 +510,24 @@ func (e *explainer) downtimeRows(out *CellAttribution, dt rca.Downtime, g rca.Ga
 	}
 	excess := dt.Excess >= 0.5
 	withPoints := g.Units != nil
+	remainder := false
 	var ptsR, minsR []float64
 	if excess {
 		ptsR = rca.RoundParts(pts, sum(pts), d)
 		minsR = rca.RoundParts(mins, math.Round(sum(mins)), 0)
 	} else {
-		pts = append(pts, dt.Unexplained/dt.PeriodMinutes*100)
-		mins = append(mins, dt.Unexplained)
+		minsR = rca.RoundParts(append(mins, dt.Unexplained), math.Round(dt.ReportedMinutes), 0)
+		// A remainder that rounds to 0m is not shown, so it takes no points
+		// either: the incidents' points alone add up to the headline.
+		remainder = minsR[n] != 0
+		if remainder {
+			pts = append(pts, dt.Unexplained/dt.PeriodMinutes*100)
+		}
 		total := sum(pts)
 		if withPoints {
 			total = float64(*g.Units) / math.Pow10(d)
 		}
 		ptsR = rca.RoundParts(pts, total, d)
-		minsR = rca.RoundParts(mins, math.Round(dt.ReportedMinutes), 0)
 	}
 	sources := map[string]string{}
 	for _, it := range dt.Items {
@@ -545,7 +550,7 @@ func (e *explainer) downtimeRows(out *CellAttribution, dt rca.Downtime, g rca.Ga
 	case excess:
 		out.Excess = &RcaRemainder{Minutes: float32(dt.Excess), WithinTolerance: dt.WithinTolerance,
 			Display: fmt.Sprintf("%s pts · %s more than the %s reported", fixedDec(sum(ptsR), d), rca.Duration(dt.Excess), reported)}
-	case dt.Unexplained >= 0.5:
+	case remainder:
 		out.Unexplained = &RcaRemainder{Minutes: float32(dt.Unexplained), WithinTolerance: dt.WithinTolerance,
 			Display: fmt.Sprintf("%s pts · %s of the %s reported", fixedDec(ptsR[n], d), rca.Duration(minsR[n]), reported)}
 	}

@@ -99,6 +99,55 @@ func addIncidents(t *testing.T, e *testEnv, service, prefix string, n int, title
 	}
 }
 
+// incidentFixture is one incident on a service, at full impact; group, when
+// set, is the group key of a record a multi-service row fanned out to.
+type incidentFixture struct {
+	key, group, service string
+	start               time.Time
+	length              time.Duration
+}
+
+// addIncidentRecords imports incs from source in one snapshot.
+func addIncidentRecords(t *testing.T, e *testEnv, source string, incs ...incidentFixture) {
+	t.Helper()
+	asOf := domain.Date{Time: time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)}
+	sn := domain.Snapshot{ID: "snap-" + source + "-" + incs[0].key, RecordType: records.IncidentTypeID, Source: source, AsOf: asOf,
+		FileName: source + ".csv", CreatedBy: "dev|admin", CreatedAt: demoNow, Counts: map[string]int{}}
+	revs := make([]store.RecordRevisionWrite, 0, len(incs))
+	for _, in := range incs {
+		day := domain.Date{Time: in.start.Truncate(24 * time.Hour)}
+		id := in.key
+		if in.group != "" {
+			id = in.group + "@" + in.service
+		}
+		f := domain.RecordFields{SubjectKey: in.service, Title: in.key + " on " + in.service, Category: "incident", Priority: "SEV3",
+			Status: "Resolved", URL: "https://tracker.example/browse/" + in.key, State: domain.StateDone, CreatedAt: day, CompletedAt: &day,
+			GroupKey: in.group, Attributes: map[string]any{
+				records.AttrStartedAt: in.start.Format(time.RFC3339), records.AttrEndedAt: in.start.Add(in.length).Format(time.RFC3339),
+				records.AttrImpactPct: 100.0,
+			}}
+		revs = append(revs, store.RecordRevisionWrite{Source: source, ExternalID: id, Type: records.IncidentTypeID,
+			Rev: domain.RecordRevision{AsOf: asOf, SnapshotID: sn.ID, Fields: f}})
+	}
+	if err := e.store.ApplySnapshot(context.Background(), demo.TenantID, sn, revs); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// setDowntime sets a demo service's reported downtime for October 2026.
+func setDowntime(t *testing.T, e *testEnv, service string, seconds float64) {
+	t.Helper()
+	if _, err := e.store.PutDataPoints(context.Background(), demo.TenantID, demo.ScorecardID, []store.DataWrite{{Point: domain.DataPoint{
+		MeasureKey: "seconds_down", SubjectID: service, Period: oct2026, Value: &seconds, Source: domain.SourceGrid,
+		EnteredBy: "dev|admin", EnteredAt: demoNow}, ExpectedRevision: store.Unconditional}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func oct(day, hour, minute, second int) time.Time {
+	return time.Date(2026, time.October, day, hour, minute, second, 0, time.UTC)
+}
+
 // TestAttributionWebhooks: three incidents, two overlapping, and 40 minutes
 // no incident explains, in the cell's own units, under the company Uptime
 // summary's excerpt.
@@ -506,4 +555,87 @@ func TestAttributionErrors(t *testing.T) {
 	e.expectError(t, 404, "not_found", admin, "GET", attributionPath("uptime", "no-such-subject", "2026-M10"), nil)
 	e.expectError(t, 400, "invalid", admin, "GET", attributionPath("uptime", "webhooks", "2026-M13"), nil)
 	e.expectError(t, 404, "not_found", admin, "GET", "/scorecards/nope/attribution?metric=uptime&subject=webhooks&period=2026-M10", nil)
+}
+
+// TestAttributionRemainderRounding: the remainder row is shown when its
+// minutes, rounded with the incidents' to the reported total (spec §5.2,
+// §5.7), are not 0; the shown parts add up to the headline either way. In a
+// 31-day month one hundredth of a point is 4.464 minutes.
+func TestAttributionRemainderRounding(t *testing.T) {
+	cases := []struct {
+		name      string
+		reported  float64 // seconds
+		incidents []incidentFixture
+		headline  string
+		rows      []incidentRow
+		remainder string
+	}{
+		{
+			// 10.7 + 10.7 + 0.6 = 22: the incidents' .7s take the two spare
+			// minutes, so the 0.6 left over rounds to 0m.
+			name: "rounds to 0m", reported: 22 * 60,
+			incidents: []incidentFixture{
+				{key: "RND-1", service: "Billing Worker", start: oct(5, 10, 0, 0), length: 10*time.Minute + 42*time.Second},
+				{key: "RND-2", service: "Billing Worker", start: oct(9, 10, 0, 0), length: 10*time.Minute + 42*time.Second},
+			},
+			headline: "0.05 pts short of 100% · 22m down",
+			rows:     []incidentRow{{"RND-1", "0.03 pts", "11m"}, {"RND-2", "0.02 pts", "11m"}},
+		},
+		{
+			// 10.3 + 9.3 + 0.4 = 20: the 0.4 has the largest remainder and
+			// takes the spare minute.
+			name: "rounds to 1m", reported: 20 * 60,
+			incidents: []incidentFixture{
+				{key: "RND-1", service: "Billing Worker", start: oct(5, 10, 0, 0), length: 10*time.Minute + 18*time.Second},
+				{key: "RND-2", service: "Billing Worker", start: oct(9, 10, 0, 0), length: 9*time.Minute + 18*time.Second},
+			},
+			headline:  "0.04 pts short of 100% · 20m down",
+			rows:      []incidentRow{{"RND-1", "0.02 pts", "10m"}, {"RND-2", "0.02 pts", "9m"}},
+			remainder: "0.00 pts · 1m of the 20m reported",
+		},
+		{
+			// Ten incidents of 35m 56s (8.05 hundredths each) and 0.9m (0.20
+			// hundredths) left of 360.23m, displayed 0.81 pts short. The
+			// incidents' .93 minute remainders take every spare minute, so
+			// the remainder rounds to 0m and its hundredth goes to the
+			// first incident instead.
+			name: "rounds to 0m with points", reported: 21614,
+			incidents: func() []incidentFixture {
+				var out []incidentFixture
+				for i := range 10 {
+					out = append(out, incidentFixture{key: fmt.Sprintf("RND-%02d", i+1), service: "Billing Worker",
+						start: oct(2+i, 10, 0, 0), length: 35*time.Minute + 56*time.Second})
+				}
+				return out
+			}(),
+			headline: "0.81 pts short of 100% · 6h 00m down",
+			rows: []incidentRow{{"RND-01", "0.09 pts", "36m"}, {"RND-02", "0.08 pts", "36m"}, {"RND-03", "0.08 pts", "36m"},
+				{"RND-04", "0.08 pts", "36m"}, {"RND-05", "0.08 pts", "36m"}, {"RND-06", "0.08 pts", "36m"}, {"RND-07", "0.08 pts", "36m"},
+				{"RND-08", "0.08 pts", "36m"}, {"RND-09", "0.08 pts", "36m"}, {"RND-10", "0.08 pts", "36m"}},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newDemoEnv(t)
+			setDowntime(t, e, "billing-worker", c.reported)
+			addIncidentRecords(t, e, "incident-tracker", c.incidents...)
+			a := getAttribution(t, e, e.tokens["admin"], "uptime", "billing-worker", "2026-M10", "incidentsCursor", "0")
+			if a.Gap.Headline != c.headline {
+				t.Errorf("headline = %q, want %q", a.Gap.Headline, c.headline)
+			}
+			if got := incidentRows(a); !slices.Equal(got, c.rows) {
+				t.Errorf("incidents = %+v, want %+v", got, c.rows)
+			}
+			switch {
+			case c.remainder == "" && a.Unexplained != nil:
+				t.Errorf("unexplained = %+v, want no remainder row", a.Unexplained)
+			case c.remainder != "" && (a.Unexplained == nil || a.Unexplained.Display != c.remainder):
+				t.Errorf("unexplained = %+v, want %q", a.Unexplained, c.remainder)
+			}
+			if a.Excess != nil {
+				t.Errorf("excess = %+v", a.Excess)
+			}
+			assertPartsAddUp(t, a)
+		})
+	}
 }
