@@ -2,18 +2,17 @@
 
 ## Summary
 
-This review covers the code that runs in the dev deployment, ahead of the first monthly close. It found no P0 and no P1 issues. Tenant isolation, token handling, credential sealing and link validation held under code reading, the test suites, and live probes against a local server.
+This review covers the code that runs in the dev deployment, ahead of the first monthly close. It found no P0. It found one P1, F-05, and this change fixes it: a sign-in subject containing `#` let one member read, delete and write another member's assistant threads. Cross-tenant isolation, access-token verification and revocation, credential sealing and RCA link validation held under code reading, the test suites, and live probes against a local server. The findings below qualify parts of that.
 
-It found 12 P2 and 14 P3 issues. Each one is either filed for creation as a follow-up bug by the lead, or accepted with a reason. Five P2s deserve attention before the close:
+It also found 11 P2 and 14 P3 issues. One P3, F-26, is fixed by the F-05 change. Each of the others is either filed as a follow-up bug or accepted with a reason. Two P2s become P1 under a condition this review could not check: F-02 (see its open question) and F-12 (the advisory text). Four P2s deserve attention before the close:
 
-- F-02. An admin cannot remove a member, so a departed person's access token keeps working until it expires.
+- F-02. An admin cannot remove a member, so a departed person's access token keeps working until it expires. This is P1 if departed people keep a route into the internal network.
 - F-03 and F-04. A leaked access token can make changes that outlive it.
-- F-05. If any trusted sign-in can issue a subject that contains `#`, one member can read another member's assistant threads. Check the subject format of the identity connections.
 - F-12. Shipped client libraries carry high-score advisories, and patch upgrades exist.
 
 ## Scope
 
-- **Code.** The API and web client at commit `e4ecb2d`. That commit is the dev deployment's pinned commit `11de0b8`, plus a dependency upgrade (`kin-openapi` v0.142.0 to v0.153.0) and changes to the README and a design document.
+- **Code.** The API and web client at commit `e4ecb2d`. That commit is the dev deployment's pinned commit `11de0b8`, plus a dependency upgrade (`kin-openapi` v0.142.0 to v0.153.0) and changes to the README and a design document. The F-05 fix in this change comes on top.
 - **Date.** 2026-12-07.
 - **Method.**
   - Code reading in four slices: authentication and tenant isolation; access tokens and the MCP endpoint; the in-app assistant and its credentials; data handling, uploads and the web client.
@@ -35,7 +34,7 @@ It found 12 P2 and 14 P3 issues. Each one is either filed for creation as a foll
 A P0 or P1 needs a concrete trigger: the input, the code path, and what the attacker gains. Dispositions are:
 
 - **Fixed.** Fixed in this change.
-- **Filed.** A follow-up bug with the `v1.1-fast-follow` label, pending creation by the lead.
+- **Filed.** To be filed as a follow-up bug with the `v1.1-fast-follow` label.
 - **Accepted.** Kept as is, with the reason.
 
 ## Findings
@@ -46,7 +45,7 @@ A P0 or P1 needs a concrete trigger: the input, the code path, and what the atta
 | F-02 | P2 | Members, tokens | No way to remove a member or revoke another member's access tokens | Filed |
 | F-03 | P2 | MCP | Access tokens reach role-granting tools through MCP | Filed |
 | F-04 | P2 | Assistant, tokens | An access token can replace or delete the user's model API key | Filed |
-| F-05 | P2 | Store keys | User ids containing `#` collide in assistant thread, message and draft keys (P1 if a trusted sign-in can issue such ids) | Filed |
+| F-05 | P1 | Sign-in, store keys | A sign-in subject containing `#` reaches another member's assistant threads | Fixed |
 | F-06 | P2 | Web, imports | Imported record URLs are rendered as links without the https-only check | Filed |
 | F-07 | P2 | Imports | Import expansion is not bounded by file size (memory exhaustion) | Filed |
 | F-08 | P2 | Uploads | The 20 MB upload limit is not part of the signed upload URL | Filed |
@@ -67,7 +66,7 @@ A P0 or P1 needs a concrete trigger: the input, the code path, and what the atta
 | F-23 | P3 | Supply chain | The build and dev server tool (`vite` 8.3.4) has an advisory (CVSS 9.1); it is not shipped in the bundle | Filed |
 | F-24 | P3 | Supply chain | `golang.org/x/crypto` v0.58.0 carries a module-level advisory for `openpgp`, which nothing imports | Accepted |
 | F-25 | P3 | Supply chain | `react` 19.3.0 carries a low advisory (CVSS 2.1) with no fixed version | Accepted |
-| F-26 | P3 | Store keys | Token and layout keys use the same unescaped user-id pattern as F-05 | Filed with F-05 |
+| F-26 | P3 | Store keys | Token and layout keys use the same user-id pattern as F-05 | Fixed with F-05 |
 
 ## Findings in detail
 
@@ -85,6 +84,7 @@ Paths are relative to the repository root.
 - **Trigger.** A person leaves and loses access to the identity provider, but holds an access token valid for up to 365 days. Single-organization mode re-checks the trusted sign-in source on every web session token (`api/internal/auth/singleorg.go:137`), but never on an access token (`api/internal/auth/pat.go:46`). An admin can only demote the person to viewer.
 - **Docs.** `docs/mcp.md` promises "If ... you are removed from the organization, the token follows", and no API does that.
 - **Why P2, not P1.** The infrastructure code makes the load balancer internal-only, so the person also needs internal network access. This review did not check that offboarding removes network access. If departed people can keep it, rate this P1.
+- **Open question.** When a person leaves, is every route they had into the internal network removed no later than the day their identity provider account is disabled? That covers their VPN account and any other internal network or workload in the load balancer's allowed range (F-13). If the answer is no for any route, F-02 is P1 and needs the fix before the close.
 - **Fix.** Add an admin action that removes a member and their tokens, and an admin list-and-revoke for other members' tokens. Stop removed users from being provisioned again on their next sign-in.
 
 ### F-03 (P2). Access tokens reach role-granting tools through MCP
@@ -95,21 +95,26 @@ Paths are relative to the repository root.
   - `put_assistant_settings`
 - **Operator tools.** `create_operator_tenant` and `list_operator_tenants` are also listed, but they need an operator (`api/internal/httpapi/server.go:239`), and an access token never is one.
 - **Trigger.** Confirmed live. An admin's access token called `invite_member` with `role: admin` for a new email and got a pending admin invite. A leaked admin token, or an agent steered by injected record text, can grant an admin seat that outlives the token's revocation.
+- **Why P2, not P1.** The admin invite takes effect only when someone signs in through a trusted connection with a verified email that matches it. The grant therefore needs the token holder to also have, or be able to make, an account in that connection.
 - **Fix.** Exclude these tools from MCP, and require an interactive web session for role grants.
 
 ### F-04 (P2). An access token can replace or delete the model API key
 
 - **Where.** `PutMyAssistantCredential` and `DeleteMyAssistantCredential` (`api/internal/httpapi/assistant_settings.go:65`, `:166`) accept any member channel. The token-create guard in `api/internal/httpapi/tokens.go:59` exists because "a leaked token cannot outlive its own expiry", and these two handlers lack it.
 - **Trigger.** A leaked token sets the attacker's own provider key. The key stays after the token is revoked, so the user's later prompts and tool results go to the attacker's provider account.
-- **Fix.** Require an interactive web session for both handlers, as token creation does.
+- **Why P2, not P1.** The precondition is a leaked access token, which already gives its holder the user's data until it is revoked. The key swap adds disclosure after revocation, limited to what the user later sends to the assistant and the tool results the model receives. The user's settings show the last four characters of the configured key, so the swap is visible there.
+- **Fix.** Require an interactive web session for both handlers, as token creation does. The guard is the same one-line check.
 
-### F-05 (P2, P1 if the precondition holds). User ids containing `#` collide in store keys
+### F-05 (P1, fixed). A sign-in subject containing `#` reaches another member's threads
 
-- **Where.** The table store's key builders (`assistantThreadPrefix`, `assistantThreadSK` and `assistantMessagePrefix` under `api/internal/store`). They build thread, message and draft sort keys as `prefix + userID + "#" + id`. The store's `ListThreads` and `ListDrafts` query by that prefix with no user-id filter. The sign-in path does not reject `#` in the subject, and the thread handlers pass the thread id from the path unchecked.
-- **Trigger.** Confirmed by a throwaway test of the table store. With two members `u` and `u#x` in one tenant, listing `u`'s threads returned the other member's thread, and reading `x#<id>` as `u` returned its messages. The same id reaches `DeleteThread` and the post-message handler (`api/internal/httpapi/assistant_threads.go:252`, `:296`), so `u` could also delete or write into the other member's thread.
-- **Why P2.** Whether the identity connections the deployment trusts can issue a subject with `#` was not verified. If they can, this is a P1 cross-user read and write inside one tenant. The memory store keys records differently, so the local live probes cannot show this.
-- **Same pattern elsewhere.** The token and layout keys (F-26) use the same unescaped pattern. The token list already filters by user id.
-- **Fix.** Reject `#` in subjects, or escape each key component. Add the user-id filter to thread and draft listing, and validate thread and draft ids from the path.
+- **Where.** The table store builds per-user sort keys as `prefix + userID + "#" + id` (under `api/internal/store`) for threads, messages, drafts, access tokens and layouts. It lists a user's threads and drafts by the `prefix + userID + "#"` prefix. The token's subject became the user id unchecked (`api/internal/auth/jwt.go`). Admin requests and invitations already refused `#` in user ids.
+- **Trigger.** Two members `u` and `u#x` in one tenant. `u` listed the other member's thread, read it as thread `x#<id>`, and deleted it. The path id reaches the read and the write in the post-message handler too (`api/internal/httpapi/assistant_threads.go:283`, `:329`). A member whose subject is `<member>#<thread id>` planted a thread in that member's list. The memory store keys records differently, so the local server cannot show the collision itself.
+- **Why P1.** It is a cross-member read, delete and write inside one tenant. The verdict does not depend on whether today's identity connections can issue such a subject.
+- **Fix.** The middleware now refuses a token whose subject contains `#`, in every sign-in mode, with 401 and a warning log line that names the subject. One rule, `store.ValidUserID`, serves both ways a user id enters: the token subject and the admin's member requests. With no user id containing `#`, the last `#` in each of these keys splits the user id from the item id unambiguously, so the thread, message, draft, token (F-26) and layout keys are all covered.
+- **Not done.** Escaping each key component was considered and not taken. It would change the stored keys of any existing user id that contains the escape character. That user's access tokens would then drop out of listing and revocation, while their hash lookup still let them sign in.
+- **Tests.** `TestCraftedSubCannotReachAnotherMembersThreads` and `TestNoMemberReachesAThreadThroughAHashInItsID` drive the real middleware and handlers over the table layout, and both failed before the fix. `TestRejectsSubjectWithKeySeparator` covers both sign-in modes and the log line.
+- **Live probe.** Before the fix, the local server answered 200 and 201 to two subjects containing `#`. After it, both got 401, and the server logged one warning per request. A plain subject was unaffected.
+- **Residual.** Data written before the fix under a subject containing `#` would stay in the table. This review touched no cloud account, so it did not check the dev table for such items.
 
 ### F-06 (P2). Imported record URLs are linked without the https-only check
 
@@ -154,8 +159,8 @@ Paths are relative to the repository root.
 
 ### F-11 (P3, accepted and tracked). `kin-openapi` CVE-2026-142245
 
-- **Advisory.** The upgrade to v0.153.0 cleared the advisories in v0.142.0, which scored up to CVSS 9.1. The dependency service still reports CVE-2026-142245 (CVSS 7.4) for v0.153.0. It gives only the id and score. The advisory as briefed to this review places the flaw in the `openapi3filter` and router packages, and this review did not read the advisory text.
-- **Reachability.** The build graph (`go list -deps ./...`) holds only `kin-openapi/openapi3` and its internal `nodeindex`. Nothing imports the filter or router packages. `openapi3` runs at startup to parse the embedded API spec for the MCP tool catalog (`GetSpec`, called from `api/internal/httpapi/mcp.go`).
+- **Advisory.** The upgrade to v0.153.0 cleared the advisories in v0.142.0, which scored up to CVSS 9.1. The dependency service still reports CVE-2026-142245 (CVSS 7.4) for v0.153.0. It gives only the id and score, and this review did not read the advisory text. The flaw is reported to sit in the `openapi3filter` and router packages.
+- **Reachability.** The build graph (`go list -deps ./...`) holds only `kin-openapi/openapi3` and its internal `nodeindex`. Nothing imports the filter or router packages. The only input `openapi3` ever sees is the API spec embedded in the binary. `GetSpec` (`api/internal/httpapi/gen.go:15827`) parses it at startup for the MCP tool catalog, and its loader resolves references only inside that embedded spec. No request data reaches the library, whichever package the flaw is in.
 - **Scanner.** The Go vulnerability database has no entry for this CVE, so `govulncheck` says nothing about it either way.
 - **Why P3.** No path reaches the affected packages, the same reasoning as F-24.
 - **Disposition.** Accepted, with a tracking bug so the next release that fixes it gets picked up.
@@ -173,7 +178,7 @@ Paths are relative to the repository root.
 
 ### F-13 (P2). Load balancer ingress allows the whole internal private range
 
-- **What.** The infrastructure code lets the internal load balancer accept traffic from the whole internal private address range. The ticket asks for VPN-only ingress. The range also covers other internal workloads, such as the network the load balancer itself sits in. Authentication still applies.
+- **What.** The infrastructure code lets the internal load balancer accept traffic from the whole internal private address range. The deployment's design calls for VPN-only ingress. The range also covers other internal workloads, such as the network the load balancer itself sits in. Authentication still applies.
 - **Not checked.** The VPN's own client range and routing were not reviewed.
 - **Fix.** Restrict ingress to the VPN client range, with a narrow separate rule for any health check source.
 
@@ -208,6 +213,7 @@ Paths are relative to the repository root.
 
 - **Scorecard ids.** A scorecard id containing `#` can match a version item of the same tenant (`api/internal/httpapi/methodology.go:113`). This causes key confusion inside one tenant. There is no cross-tenant path.
 - **Unit and item ids.** Org unit ids and tracked item ids are not disjoint, and the unit wins on lookup.
+- **Thread and draft ids.** Ids from the path are not validated. Since the F-05 fix, such an id reaches only the caller's own keys.
 
 ### F-18 (P3). URL and export hygiene
 
@@ -226,8 +232,8 @@ The dev server allows dev sign-in against a real table on a non-loopback address
 
 ### F-21 (P3). Tenant-isolation test gaps
 
-- **Store suite.** It lacks second-tenant checks for report revisions and report summaries. Thread and draft tests cover user ids that are plain prefixes of each other (`user-a`, `user-ab`), but no test covers ids joined by `#` (`u`, `u#x`), which is the F-05 case.
-- **HTTP tests.** Cross-tenant tests are missing for layouts, reports, metric summaries, attribution, view, entry, history, record types, contributions and import templates. The live probe below covered most of these by hand.
+- **Store suite.** It lacks a second-tenant check for report revisions. Report summaries have one.
+- **HTTP tests.** Cross-tenant tests exist for scorecard view, entry and history (`TestCrossTenantScorecard`), record contributions and record-type values, org units and imports. They are missing for layouts, reports, metric summaries, attribution and import templates. The live probe below covered these by hand.
 
 ### F-22 (P3). Infrastructure least privilege
 
@@ -243,7 +249,7 @@ The dev server allows dev sign-in against a real table on a non-loopback address
 - **F-23 (P3, filed).** `vite` 8.3.4 has an advisory (CVSS 9.1, CWE-116). It runs as the local dev server and builds the bundle, but none of its code ships in the bundle. 8.3.7 is recommended.
 - **F-24 (P3, accepted).** The module-level `openpgp` advisory in `golang.org/x/crypto` v0.58.0 does not apply, because the build imports only `pbkdf2` from that module.
 - **F-25 (P3, accepted).** The `react` 19.3.0 advisory scores 2.1, covers every version up to 19.3.1, and has no fixed version yet.
-- **F-26 (P3, filed with F-05).** The token and layout sort keys use the unescaped user-id pattern.
+- **F-26 (P3, fixed with F-05).** The token and layout sort keys use the same user-id pattern as F-05. The F-05 fix keeps `#` out of every user id, which closes these too. The token list also filters by user id.
 
 ## What was checked and held
 
@@ -259,7 +265,7 @@ The dev server allows dev sign-in against a real table on a non-loopback address
   - A trusted connection's email counts as verified. That rests on the identity provider not letting people set their own email, which this review did not check.
 - **Cross-tenant isolation.**
   - Every store key starts with the tenant id, and every handler passes the tenant from the principal.
-  - Live probe: an operator token created a second tenant (201). That tenant's admin then requested 20 of the demo tenant's objects by id and got 404 on every one. The objects covered views, entry, history, reports, attribution, summaries, record contributions, record values, layouts, org units, items, members, tokens, imports and data writes. The admin's scorecard list was empty, and a standard record type that both tenants have answered from the second tenant's data only. The demo tenant was unchanged afterwards (26 of 26 checks passed).
+  - Live probe: an operator token created a second tenant (201). That tenant's admin then requested 20 of the demo tenant's objects by id and got 404 on every one. The objects covered views, entry, history, reports, attribution, summaries, record contributions, record values, layouts, org units, items, members, tokens, imports and data writes. The admin's scorecard list was empty. The demo tenant was unchanged afterwards (26 of 26 checks passed).
 - **Roles.** All 80 routes were tabulated, and every write handler checks a role (admin, method admin, summary admin or override admin) or checks per-row access.
 - **Operators.** An operator needs an explicit membership for tenant access, and an access token is never an operator.
 - **Access tokens.**
@@ -282,6 +288,7 @@ The dev server allows dev sign-in against a real table on a non-loopback address
   - Live probe: the server rejected 11 hostile URLs with 400. They were `javascript:` in three spellings, `data:`, `vbscript:`, plain `http:`, userinfo, a bidi override, an empty host, a space in the host, and a protocol-relative URL.
   - Markup in titles is stored as text, and every RCA surface renders links through `safeHref`.
 - **Web sinks.** The client has no `dangerouslySetInnerHTML`, `innerHTML` or `document.write`. SVG and PDF exports escape their text.
+- **Slide export.** Links in the slide export pass through `safeHref`, so only https URLs become hyperlinks (`web/src/features/scorecard/report/pptx.ts:199`). Other URLs are written as plain text.
 - **Uploads.**
   - Object keys are built on the server under the caller's tenant, and the content type is signed.
   - Signed URLs expire after 15 minutes.
@@ -319,6 +326,7 @@ The probes ran against `go run ./cmd/devserver -seed demo -auth dev` on a loopba
 
 - the access token lifecycle (create, use, the token-creates-token guard, listing, MCP `invite_member`, revoke, reuse);
 - cross-tenant requests from a second tenant that an operator token creates on a fresh server;
-- hostile RCA link URLs.
+- hostile RCA link URLs;
+- sign-in subjects containing `#`, before and after the F-05 fix.
 
-Each probe prints a pass or fail line per request. The transcripts are kept with the review record, outside this repository.
+The cross-tenant and RCA link probes print a pass or fail line per request. The token lifecycle and subject probes print each request with its status. The F-06 render check ran the cell drawer under the test runner and in a headless browser. The transcripts are kept with the review record, outside this repository.
