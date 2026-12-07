@@ -289,7 +289,7 @@ All of it reads the existing contributions (`records.Derive` with contributions,
 
 ### 6.6 Limits: everything imported is available
 
-Imported incidents and records are **unlimited**. The card shows the first **5 incidents** or **10 records** in evidence order, then `Show all 37 incidents` / `Show all 34 epics`, which expands the list in the card, loading pages of up to 50, fewer when the page would pass 32 KB as JSON (`attributionCursor`, §9.1), as the reader scrolls to the end of what is loaded; `Show fewer` collapses it. Arithmetic (headline, bar, remainder) always covers every incident, not only the loaded ones. The card cuts imported text where it shows it, so one row stays small however long or hostile its fields: titles to 200 runes and 600 bytes as JSON, keys to 128 and 384, severities, priorities and sources to 64 and 192, each ending in `…` when cut (`<`, `>` and `&` count 6 bytes, as the encoder escapes them); external IDs to 128 and 384 ending in `…` and 8 hex digits of their SHA-256, so cut IDs stay distinct; a row names at most five overlapping and five same-window incidents, then `Overlaps 12 more incidents`; record links pass the same https check as incident links (§8.2), and a link over 2,048 bytes as JSON is dropped, on rows and among an excerpt's first 3 links. A page's incidents or records get what the rest of the page, measured, leaves of 32 KB. Stale reasons name at most five incidents each way (`NEW-1, …, NEW-5 and 7 more`).
+Imported incidents and records are **unlimited**. The card shows the first **5 incidents** or **10 records** in evidence order, then `Show all 37 incidents` / `Show all 34 epics`, which expands the list in the card, loading pages of up to 50, fewer when the page would pass 24 KB as JSON (`attributionCursor`, §9.1), as the reader scrolls to the end of what is loaded; `Show fewer` collapses it. Arithmetic (headline, bar, remainder) always covers every incident, not only the loaded ones. The card cuts imported text where it shows it, so one row stays small however long or hostile its fields: titles to 200 runes and 600 bytes as JSON, keys to 128 and 384, severities, priorities and sources to 64 and 192, each ending in `…` when cut (`<`, `>` and `&` count 6 bytes, as the encoder escapes them); external IDs to 128 and 384 ending in `…` and 8 hex digits of their SHA-256, so cut IDs stay distinct; a row names at most five overlapping and five same-window incidents, then `Overlaps 12 more incidents`; record links pass the same https check as incident links (§8.2), and a link over 2,048 bytes as JSON is dropped, on rows and among an excerpt's first 3 links. A page's incidents or records get what the rest of the page, measured, leaves of 24 KB, a margin under the 32 KB cap (§9.6); a worst-case page is at most 28 KB. Stale reasons name at most five incidents each way (`NEW-1, …, NEW-5 and 7 more`).
 
 ## 7. Incident record type and templates
 
@@ -514,12 +514,12 @@ CellAttribution:          # was CellRca; the per-cell note fields are gone
     status: { type: string }
     attribution: { type: string, enum: [available, none] }
     gap: { $ref: '#/components/schemas/RcaGap' }
-    incidents: { type: array, items: { $ref: '#/components/schemas/RcaIncident' }, description: '5 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 32 KB as JSON (measured with the rest of the page), and has at least one.' }
+    incidents: { type: array, items: { $ref: '#/components/schemas/RcaIncident' }, description: '5 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 24 KB as JSON (measured with the rest of the page), and has at least one.' }
     incidentsTotal: { type: integer, minimum: 0 }
     incidentsCursor: { type: string }
     unexplained: { allOf: [{ $ref: '#/components/schemas/RcaRemainder' }], nullable: true }
     excess: { allOf: [{ $ref: '#/components/schemas/RcaRemainder' }], nullable: true }
-    records: { type: array, items: { $ref: '#/components/schemas/RcaRecord' }, description: '10 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 32 KB as JSON (measured with the rest of the page), and has at least one.' }
+    records: { type: array, items: { $ref: '#/components/schemas/RcaRecord' }, description: '10 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 24 KB as JSON (measured with the rest of the page), and has at least one.' }
     recordsTotal: { type: integer, minimum: 0 }
     recordsCursor: { type: string }
     recordsSummary: { type: string, example: '3 of 11 epics missed' }
@@ -612,7 +612,7 @@ The explainer loads once per request: the engine input and the computed view for
 |---|---|---|
 | Overview view, on a fixed fixture sized like the demo (so demo updates do not move it) | 1 MB as sent, MCP 512 KB raw, SAM 64 KB cut | gzipped size grows ≤ 2% with `Cell.summary`; raw under 512 KB |
 | `getMetricSummary` at the maximum (280 characters, 25 links at the 16 KB cap, 5 evidence keys) | SAM 64 KB cut | raw under 24 KB |
-| `getCellAttribution` first page (5 incidents, 10 records, 3 children, summary excerpt) and each further page (up to 50, fewer when the page would pass 32 KB) | SAM 64 KB cut | raw under 32 KB per page |
+| `getCellAttribution` first page (5 incidents, 10 records, 3 children, summary excerpt) and each further page (up to 50, fewer when the page would pass 24 KB) | SAM 64 KB cut | raw under 32 KB per page |
 | `listMetricSummaries`, 200 metrics, default (excerpts, first 3 links) | MCP 512 KB raw | raw under 384 KB (worst case 3 × 2 KB URLs per row) |
 | `listMetricSummaries?full=true`, one page of 16 at the maximum | MCP 512 KB raw; 1 MB as sent | raw under 480 KB |
 | `getReportDocument` (no summaries in it any more) | 1 MB as sent | unchanged from today |

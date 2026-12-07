@@ -1403,7 +1403,7 @@ type CellAttribution struct {
 	Excess        *RcaRemainder              `json:"excess,omitempty"`
 	Gap           RcaGap                     `json:"gap"`
 
-	// Incidents 5 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 32 KB as JSON (measured with the rest of the page), and has at least one.
+	// Incidents 5 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 24 KB as JSON (measured with the rest of the page), and has at least one.
 	Incidents       []RcaIncident `json:"incidents"`
 	IncidentsCursor *string       `json:"incidentsCursor,omitempty"`
 	IncidentsTotal  int           `json:"incidentsTotal"`
@@ -1422,7 +1422,7 @@ type CellAttribution struct {
 	// Example: 2026-M10
 	Period Period `json:"period"`
 
-	// Records 10 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 32 KB as JSON (measured with the rest of the page), and has at least one.
+	// Records 10 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 24 KB as JSON (measured with the rest of the page), and has at least one.
 	Records       []RcaRecord `json:"records"`
 	RecordsCursor *string     `json:"recordsCursor,omitempty"`
 
@@ -15401,7 +15401,7 @@ var swaggerSpec = []string{
 	"XFTDxnqcspy2fR6kYSOIS8t0LY2XiCkLcdeaEMRevCGyJtoZBuhXq5GpkU08CMKWfhKdxF6FGrV0qcA+",
 	"Mf37VEJvSHD3zs59tP2jvzI3saZ9oS5J30inu/ifUYP9b/2AXaHeWFaFpkivQcbUl1P+GL5paxv3EwqG",
 	"a/m1srxy0RvlEmZ9nCU0l+gcTESQTYUxw2Xayyl/KZa8BEZHadbeXO+z0ZyvBkz0O76C7ks5xRjqhKj/",
-	"Ioomi+zD4KbPiO3rFWgAXxwzjk9P3X9RRzGxkkLBBfjbFbokV9wYdv8e++vXYLDBa/6BUz6KJh5HR0oL",
+	"Ioomi+zD4KbPiO3rFWgAXxwzjk9P3X9RRzGxkkLBBfjbFbokV9wYdu8B++vXYLDBa/6BUz6KJh5HR0oL",
 	"fHyYkb0ObDyWVYLj2MRgY/nLKX/q5puykwdaPK61UTq5XOGdgUu/r1ITKyFdsdnedOdpftJBJ9q0LWzs",
 	"7L3VF1JCN3nl5PhzZBaKnUuxiiPEFkZxb0TuiEYFvg/jPDlhYlVODcazocerr42BrLbFvLG3ooWv/9Bn",
 	"cfgwRWwvHczfllzC0AGIS70iYwOx2H2KHTnMMJRBMlQH0J8HrCguhV7jsX0HXLq6OMW7MbarBS+ENsBw",
@@ -15709,7 +15709,7 @@ var swaggerSpec = []string{
 	"xFEfQxgzmuqnU5NNTO++bLUtV+5XUcbQbag5Tfsf+abd6bjfPGmaFz97d3qYa5/I2EgWC19Qnupdf+iV",
 	"SkZyYJO60XugVICsAlx9drAUVpfTzKPJZ2yF/qNDwrOc8xXe5icS1JCiNKuKr309AFCZ4HFZCF7B4Xou",
 	"jHWZxwR0X8op4m8YwqVuagAsSowgYAdftN+BpAD/lru+kXqz4nO6GwmJ/0bVqEat7YtjZhda1fOF96sZ",
-	"BUrPTFwJHQI08auJvFJ1VbAVN4bdv8f++jVoCP/66vkPh77qA151ufXZ6xPIUKh4Kd2MrpRGRYwXkIjM",
+	"BUrPTFwJHQI08auJvFJ1VbAVN4bde8D++jVoCP/66vkPh77qA151ufXZ6xPIUKh4Kd2MrpRGRYwXkIjM",
 	"pouyKjRoT3Bl06qqjupV5ktKTiRR9w5AB4opcxwQUl2J1DAE3GLv8LqJy0K3ODcGmKQbBehS946P8ffm",
 	"OlYq+QgT7aC+Md4TMaLwaqEIJBSGS7QRVXVK9Rqo5VqGqZSGVWJmsUYGjF8q6xBT8VI2kSS2sXJeVcoL",
 	"ZktbwR9+Ad0D/Ngrhu5JpGaer9lKqJWLKSO8RVGQyYjqGlilKnPKLGwSGPUSCFRLq2vMigI6IbgAK6Wx",

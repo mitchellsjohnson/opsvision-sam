@@ -17,19 +17,21 @@ import (
 	"opsvision/internal/records"
 )
 
-// Attribution pages and excerpts (spec §6.6, §9.2). A page stays under
-// attributionResponseBytes: its incidents or records get what the rest of
-// the page, measured, leaves, less cursorBytes for its cursor.
+// Attribution pages and excerpts (spec §6.6, §9.2). A page targets
+// attributionPageBytes, a margin under the 32 KB the spec allows: its
+// incidents or records get what the rest of the page, measured, leaves, less
+// cursorBytes for its cursor. Only an item that alone passes what is left,
+// kept so paging moves on, can take a page past it.
 const (
-	firstIncidents           = 5
-	firstRecords             = 10
-	attributionPage          = 50
-	attributionResponseBytes = 32 << 10
-	cursorBytes              = 64
-	maxChildren              = 3
-	maxEvidence              = 5
-	linksShown               = 3
-	excerptRunes             = 60
+	firstIncidents       = 5
+	firstRecords         = 10
+	attributionPage      = 50
+	attributionPageBytes = 24 << 10
+	cursorBytes          = 64
+	maxChildren          = 3
+	maxEvidence          = 5
+	linksShown           = 3
+	excerptRunes         = 60
 )
 
 // explainOpts reuse what the request already loaded and say whether stale

@@ -298,8 +298,8 @@ func TestAttributionLongIDsStayDistinct(t *testing.T) {
 // 2,048-byte links, half from a source named with "&" with 2,048-byte links
 // of "&", which are dropped. Over them is a stale company summary of "<"
 // with 3 links at the title and URL limits, 2 plain and 1 of "&". Every page
-// of the service's and the company's cards, first and by cursor, stays under
-// 32 KB.
+// of the service's and the company's cards, first and by cursor, is at most
+// 28 KB, a 4 KB margin under the 32 KB the spec allows.
 func TestBudgetAttributionHostile(t *testing.T) {
 	e := newDemoEnv(t)
 	setDowntime(t, e, "checkout-api", 1200)
@@ -324,7 +324,7 @@ func TestBudgetAttributionHostile(t *testing.T) {
 	putSummary(t, e, "uptime", oct2026, strings.Repeat("<", domain.MaxRCATextRunes), links)
 	admin := e.tokens["admin"]
 	for _, subject := range []string{"checkout-api", "acme"} {
-		seen, largest := 0, 0
+		seen, largest, item := 0, 0, 0
 		var cursor *string
 		for pages := 0; ; pages++ {
 			var extra []string
@@ -340,11 +340,15 @@ func TestBudgetAttributionHostile(t *testing.T) {
 			if pages == 0 {
 				t.Logf("%s first page: %d incidents, %d children, summary %t, %d bytes", subject, len(page.Incidents), len(page.Children), page.Summary != nil, len(raw))
 			}
-			if len(raw) >= 32*kb {
-				t.Errorf("%s page %d is %d bytes, want under 32 KB", subject, pages, len(raw))
+			if len(raw) > 28*kb {
+				t.Errorf("%s page %d is %d bytes, want at most 28 KB", subject, pages, len(raw))
 			}
 			if len(page.Incidents) == 0 {
 				t.Fatalf("%s page %d lists no incidents", subject, pages)
+			}
+			for _, in := range page.Incidents {
+				b, _ := json.Marshal(in)
+				item = max(item, len(b))
 			}
 			for _, in := range page.Incidents {
 				if strings.Contains(in.Key, "<>&") {
@@ -362,7 +366,7 @@ func TestBudgetAttributionHostile(t *testing.T) {
 			}
 			cursor = page.IncidentsCursor
 		}
-		t.Logf("%s: largest page %d bytes", subject, largest)
+		t.Logf("%s: largest page %d bytes, largest incident %d bytes", subject, largest, item)
 		if seen != 300 {
 			t.Errorf("%s lists %d incidents, want 300", subject, seen)
 		}
@@ -372,8 +376,8 @@ func TestBudgetAttributionHostile(t *testing.T) {
 // TestCardLimits pins the card's limits to the values spec §6.6 states.
 func TestCardLimits(t *testing.T) {
 	got := []int{importedTitleRunes, importedTitleBytes, importedKeyRunes, importedKeyBytes, importedTagRunes, importedTagBytes, importedURLBytes, noteKeys,
-		attributionResponseBytes, cursorBytes, firstIncidents, firstRecords, attributionPage}
-	want := []int{200, 600, 128, 384, 64, 192, 2048, 5, 32768, 64, 5, 10, 50}
+		attributionPageBytes, cursorBytes, firstIncidents, firstRecords, attributionPage}
+	want := []int{200, 600, 128, 384, 64, 192, 2048, 5, 24576, 64, 5, 10, 50}
 	if !slices.Equal(got, want) {
 		t.Errorf("limits = %v, want %v", got, want)
 	}

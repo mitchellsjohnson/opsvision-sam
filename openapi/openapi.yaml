@@ -1007,7 +1007,7 @@ paths:
         its displayed value to its ideal or best status, the incidents and
         records behind it (5 incidents and 10 records on the first page,
         then pages of up to 50 through the cursors, fewer when the page
-        would pass 32 KB as JSON), the rest that nothing
+        would pass 24 KB as JSON), the rest that nothing
         explains, the worst readable children at a roll-up, and the
         metric's exec summary for the period as context. A cell with
         nothing to explain is 200 with `attribution: none`. Any member who
@@ -4222,12 +4222,12 @@ components:
           enum: [available, none]
           x-enum-varnames: [CellAttributionAttributionAvailable, CellAttributionAttributionNone]
         gap: { $ref: '#/components/schemas/RcaGap' }
-        incidents: { type: array, items: { $ref: '#/components/schemas/RcaIncident' }, description: '5 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 32 KB as JSON (measured with the rest of the page), and has at least one.' }
+        incidents: { type: array, items: { $ref: '#/components/schemas/RcaIncident' }, description: '5 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 24 KB as JSON (measured with the rest of the page), and has at least one.' }
         incidentsTotal: { type: integer, minimum: 0 }
         incidentsCursor: { type: string }
         unexplained: { allOf: [{ $ref: '#/components/schemas/RcaRemainder' }], nullable: true }
         excess: { allOf: [{ $ref: '#/components/schemas/RcaRemainder' }], nullable: true }
-        records: { type: array, items: { $ref: '#/components/schemas/RcaRecord' }, description: '10 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 32 KB as JSON (measured with the rest of the page), and has at least one.' }
+        records: { type: array, items: { $ref: '#/components/schemas/RcaRecord' }, description: '10 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 24 KB as JSON (measured with the rest of the page), and has at least one.' }
         recordsTotal: { type: integer, minimum: 0 }
         recordsCursor: { type: string }
         recordsSummary: { type: string, example: '3 of 11 epics missed' }

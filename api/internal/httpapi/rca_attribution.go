@@ -37,8 +37,8 @@ type attributionCursors struct {
 // attribution is one cell's card (spec §9.2): its gap, evidence and remainder,
 // at the first page (5 incidents or 10 records, plus at depthFull the worst
 // 3 children and the metric's summary as context) or a later page of 50
-// incidents or records, the list cut short so the page stays under
-// attributionResponseBytes.
+// incidents or records, the list cut short so the page stays within
+// attributionPageBytes (24 KB) unless one item alone passes it.
 func (e *explainer) attribution(metric, subject string, per period.Period, d explainDepth, c attributionCursors) (CellAttribution, error) {
 	month, ok := lastMonth(e.in.Cal, per)
 	v, vok := engine.VersionFor(e.in.Versions, per, e.in.Cal)
@@ -74,13 +74,13 @@ func (e *explainer) attribution(metric, subject string, per period.Period, d exp
 		}
 	}
 	// The page's incidents or records (own lists one kind or neither) get
-	// what the rest of the page, measured, leaves of attributionResponseBytes.
+	// what the rest of the page, measured, leaves of attributionPageBytes.
 	out.Incidents, out.Records = []RcaIncident{}, []RcaRecord{}
 	rest, err := json.Marshal(out)
 	if err != nil {
 		return CellAttribution{}, err
 	}
-	budget := attributionResponseBytes - len(rest) - cursorBytes
+	budget := attributionPageBytes - len(rest) - cursorBytes
 	switch {
 	case c.incidents != nil:
 		out.Incidents, out.IncidentsCursor, _, err = pageOf(incs, *c.incidents, attributionPage, budget)
