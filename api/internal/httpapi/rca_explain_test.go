@@ -682,3 +682,27 @@ func TestAttributionExcessAtIdeal(t *testing.T) {
 		})
 	}
 }
+
+// TestAttributionRollupSources: at a roll-up, incidents are listed once per
+// source and key (spec §4.6, §5.4): the same key from two sources is two
+// incidents, ordered by source when minutes and start tie.
+func TestAttributionRollupSources(t *testing.T) {
+	e := newDemoEnv(t)
+	addIncidentRecords(t, e, "status-monitor", incidentFixture{key: "DUP-1", service: "Billing Worker", start: oct(7, 9, 0, 0), length: 20 * time.Minute})
+	addIncidentRecords(t, e, "incident-tracker", incidentFixture{key: "DUP-1", service: "Checkout API", start: oct(7, 9, 0, 0), length: 20 * time.Minute})
+	a := getAttribution(t, e, e.tokens["admin"], "uptime", "acme", "2026-M10", "incidentsCursor", "0")
+	type row struct {
+		source, subjects, notes string
+		minutes                 float32
+	}
+	var got []row
+	for _, in := range a.Incidents {
+		if in.Key == "DUP-1" {
+			got = append(got, row{in.Source, strings.Join(in.SubjectIds, ","), strings.Join(in.Notes, ","), in.CountedMinutes})
+		}
+	}
+	want := []row{{"incident-tracker", "checkout-api", "Checkout API", 20}, {"status-monitor", "billing-worker", "Billing Worker", 20}}
+	if !slices.Equal(got, want) {
+		t.Errorf("DUP-1 rows = %+v, want %+v", got, want)
+	}
+}

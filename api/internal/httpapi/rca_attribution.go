@@ -559,9 +559,9 @@ func (e *explainer) downtimeRows(out *CellAttribution, dt rca.Downtime, g rca.Ga
 }
 
 // rollupIncidents lists, at a roll-up, the incidents of the readable
-// reporting subjects below, once per group key (one incident that hit three
-// services is listed once, "3 services"), with minutes summed per service
-// and no roll-up points (spec §4.6).
+// reporting subjects below, once per source and group key (one incident
+// that hit three services is listed once, "3 services"), with minutes
+// summed per service and no roll-up points (spec §4.6).
 func (e *explainer) rollupIncidents(out *CellAttribution, m domain.Metric, below []rca.SubjectFacts, per period.Period) error {
 	incs, err := e.incidentsOf(m.Key)
 	if err != nil {
@@ -573,15 +573,17 @@ func (e *explainer) rollupIncidents(out *CellAttribution, m domain.Metric, below
 		minutes  float64
 		subjects []string
 	}
-	byKey := map[string]*group{}
-	var order []string
+	type groupKey struct{ source, key string }
+	byKey := map[groupKey]*group{}
+	var order []groupKey
 	for _, s := range below {
 		for _, c := range rca.CountDowntime(w, w.Minutes(), 0, incs[s.ID]).Items {
-			g, ok := byKey[c.Incident.Key]
+			k := groupKey{c.Incident.Source, c.Incident.Key}
+			g, ok := byKey[k]
 			if !ok {
 				g = &group{c: c}
-				byKey[c.Incident.Key] = g
-				order = append(order, c.Incident.Key)
+				byKey[k] = g
+				order = append(order, k)
 			}
 			g.minutes += c.Minutes
 			if !slices.Contains(g.subjects, s.ID) {
@@ -589,7 +591,7 @@ func (e *explainer) rollupIncidents(out *CellAttribution, m domain.Metric, below
 			}
 		}
 	}
-	slices.SortStableFunc(order, func(a, b string) int {
+	slices.SortStableFunc(order, func(a, b groupKey) int {
 		ga, gb := byKey[a], byKey[b]
 		if c := cmp.Compare(math.Round(gb.minutes*1e6), math.Round(ga.minutes*1e6)); c != 0 {
 			return c
@@ -597,7 +599,7 @@ func (e *explainer) rollupIncidents(out *CellAttribution, m domain.Metric, below
 		if sa, sb := ga.c.Incident.Start, gb.c.Incident.Start; sa != nil && sb != nil && !sa.Equal(*sb) {
 			return sa.Compare(*sb)
 		}
-		return cmp.Compare(a, b)
+		return cmp.Or(cmp.Compare(a.key, b.key), cmp.Compare(a.source, b.source))
 	})
 	noun := e.base.noun(m)
 	for _, k := range order {
