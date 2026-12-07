@@ -179,11 +179,15 @@ describe('EntryPage with a locked month', () => {
 
   it('an open month shows no lock notice', async () => {
     const { container } = setup(ROUTE)
-    await screen.findByRole('button', { name: 'Lock month' })
+    const lockButton = await screen.findByRole('button', { name: 'Lock month' })
     await screen.findByRole('table', { name: 'Main scorecard, Oct 2026' })
     expect((await axe(container)).violations).toEqual([])
     expect(screen.queryByText(/is locked/)).toBeNull()
-    expect(screen.queryByText('This month is not locked.')).toBeNull()
+    const page = screen.getByRole('heading', { level: 1, name: 'Enter data' }).parentElement as HTMLElement
+    const lockRegion = within(page)
+      .getAllByRole('status')
+      .filter((n) => n.compareDocumentPosition(lockButton) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(lockRegion.map((n) => n.textContent)).toEqual([''])
     expect(valueInput().getAttribute('aria-readonly')).toBeNull()
   })
 })

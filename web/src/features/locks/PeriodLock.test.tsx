@@ -49,7 +49,8 @@ describe('PeriodLock', () => {
           <PeriodLockControl {...MONTH} />
         </main>,
       )
-      await screen.findByText(/^Sep 2026 is locked\./)
+      const sep = (await screen.findByText(/^Sep 2026 is locked\./)).closest('[role="status"]')
+      return screen.getAllByRole('status').filter((n) => n !== sep)
     }
 
     it('tells an admin on the report that the month is not locked', async () => {
@@ -59,14 +60,21 @@ describe('PeriodLock', () => {
     })
 
     it('shows an admin no notice on Enter data, only the Lock month control', async () => {
-      await setupOpen('entry')
+      const october = await setupOpen('entry')
       expect(screen.getByRole('button', { name: 'Lock month' })).toBeTruthy()
-      expect(screen.queryByText(OPEN)).toBeNull()
+      expect(october.map((n) => n.textContent)).toEqual([''])
     })
 
-    it.each(['entry', 'report'] as const)('shows a contributor no notice and no control on %s', async (where) => {
+    it('shows a contributor no notice and no control on Enter data', async () => {
       state.role = 'contributor'
-      await setupOpen(where)
+      const october = await setupOpen('entry')
+      expect(october.map((n) => n.textContent)).toEqual([''])
+      expect(screen.queryByRole('button', { name: /lock month/i })).toBeNull()
+    })
+
+    it('shows a contributor no notice and no control on the report', async () => {
+      state.role = 'contributor'
+      await setupOpen('report')
       expect(screen.queryByText(OPEN)).toBeNull()
       expect(screen.queryByRole('button', { name: /lock month/i })).toBeNull()
     })
