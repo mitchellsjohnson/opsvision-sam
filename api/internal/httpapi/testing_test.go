@@ -126,7 +126,11 @@ func newTestEnvDeps(t *testing.T, wrap func(store.Store) store.Store, configure 
 		configure(&deps)
 	}
 	s := NewServer(deps)
-	srv := httptest.NewServer(NewHandler(s, authMW))
+	h := NewHandler(s, authMW)
+	if rec, ok := recorderFor(t); ok {
+		h = rec.wrap(t, h, st)
+	}
+	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	return &testEnv{srv: srv, api: s, store: st, objs: objs, tokens: tokens}
 }

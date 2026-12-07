@@ -1,16 +1,22 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"opsvision/internal/domain"
 	"opsvision/internal/period"
+	"opsvision/internal/periodlock"
+	"opsvision/internal/store/memstore"
 )
 
 type revisionJSON struct {
@@ -514,21 +520,52 @@ func derivedValue(t *testing.T, e *testEnv, sc, measure, subject, per string) fl
 	return 0
 }
 
+// lockOutcome is what a lock case must observe from the operation it covers,
+// sent while a month is locked.
+type lockOutcome int
+
+const (
+	refused         lockOutcome = iota + 1 // 409 period_locked
+	revised                                // success, and a period.revise entry appended
+	lockedUntouched                        // success, and no data point in a locked month changed
+)
+
+func (o lockOutcome) String() string {
+	return map[lockOutcome]string{refused: "was refused with 409 period_locked", revised: "succeeded with a period.revise entry", lockedUntouched: "succeeded leaving locked months unchanged"}[o]
+}
+
+func (o lockOutcome) met(c opCall) bool {
+	ok := c.status >= 200 && c.status < 300
+	switch o {
+	case refused:
+		return c.status == http.StatusConflict && c.code == codePeriodLocked
+	case revised:
+		return ok && c.revised
+	case lockedUntouched:
+		return ok && c.lockedUntouched
+	}
+	return false
+}
+
+// lockDecision covers one write operation: a data write names the lock case
+// that sends it against a locked month and the outcome that case must see;
+// any other write gives the reason it needs no lock check.
 type lockDecision struct {
 	lockCase string
+	want     lockOutcome
 	reason   string
 }
 
 var lockCoverage = map[string]lockDecision{
-	"batchSaveData":        {lockCase: "batch/contributor/month row"},
-	"previewData":          {lockCase: "preview/contributor"},
-	"previewEntryImport":   {lockCase: "entry import/contributor/preview of a locked month"},
-	"applyEntryImport":     {lockCase: "entry import/contributor/locked after the preview"},
-	"applyImport":          {lockCase: "workbook import/admin"},
-	"previewRecordsImport": {lockCase: "records import/admin/preview and apply per scorecard"},
-	"publishVersion":       {lockCase: "methodology publish/admin"},
-	"putOverride":          {lockCase: "override/admin on a locked month"},
-	"deleteOverride":       {lockCase: "override/admin delete on a locked month"},
+	"batchSaveData":        {lockCase: "batch/contributor/month row", want: refused},
+	"previewData":          {lockCase: "preview/contributor", want: refused},
+	"previewEntryImport":   {lockCase: "entry import/contributor/preview of a locked month", want: lockedUntouched},
+	"applyEntryImport":     {lockCase: "entry import/contributor/locked after the preview", want: refused},
+	"applyImport":          {lockCase: "workbook import/admin", want: revised},
+	"previewRecordsImport": {lockCase: "records import/admin/preview and apply per scorecard", want: lockedUntouched},
+	"publishVersion":       {lockCase: "methodology publish/admin", want: lockedUntouched},
+	"putOverride":          {lockCase: "override/admin on a locked month", want: revised},
+	"deleteOverride":       {lockCase: "override/admin delete on a locked month", want: revised},
 
 	"lockPeriod":                  {reason: "writes the lock itself"},
 	"unlockPeriod":                {reason: "writes the lock itself"},
@@ -578,9 +615,9 @@ func TestEveryWriteOperationHasALockDecision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cases := map[string]bool{}
+	cases := map[string]func(*testing.T){}
 	for _, c := range lockCases {
-		cases[c.name] = true
+		cases[c.name] = c.run
 	}
 	seen := map[string]bool{}
 	for path, item := range spec.Paths.Map() {
@@ -588,23 +625,214 @@ func TestEveryWriteOperationHasALockDecision(t *testing.T) {
 			if method == http.MethodGet {
 				continue
 			}
-			// The embedded spec capitalizes operation IDs.
-			id := strings.ToLower(op.OperationID[:1]) + op.OperationID[1:]
+			id := operationID(op.OperationID)
 			seen[id] = true
 			d, ok := lockCoverage[id]
 			switch {
 			case !ok:
 				t.Errorf("%s %s (%s) has no lock decision in lockCoverage", method, path, id)
-			case d.lockCase != "" && !cases[d.lockCase]:
-				t.Errorf("%s: lock case %q is not in lockCases", id, d.lockCase)
-			case d.lockCase == "" && d.reason == "":
-				t.Errorf("%s: a lock decision needs a lock case or a reason", id)
+			case d.lockCase != "" && (cases[d.lockCase] == nil || d.want == 0 || d.reason != ""):
+				t.Errorf("%s: lock case %q needs to be in lockCases, with an outcome and no reason", id, d.lockCase)
+			case d.lockCase == "" && (d.reason == "" || d.want != 0):
+				t.Errorf("%s: a lock decision without a lock case needs a reason and no outcome", id)
 			}
 		}
 	}
-	for id := range lockCoverage {
+	for _, id := range slices.Sorted(maps.Keys(lockCoverage)) {
+		d := lockCoverage[id]
 		if !seen[id] {
 			t.Errorf("lockCoverage lists %s, which is not a write operation of the API", id)
 		}
+		run := cases[d.lockCase]
+		if run == nil {
+			continue
+		}
+		rec := &opRecorder{}
+		t.Run(id, func(t *testing.T) {
+			opRecorders.Store(t, rec)
+			t.Cleanup(func() { opRecorders.Delete(t) })
+			run(t)
+		})
+		calls := rec.calls
+		if !slices.ContainsFunc(calls, func(c opCall) bool { return c.op == id && c.locked && d.want.met(c) }) {
+			t.Errorf("%s: lock case %q sent no %s request against a locked month that %s; it sent %+v", id, d.lockCase, id, d.want, calls)
+		}
 	}
+}
+
+// The embedded spec capitalizes operation IDs.
+func operationID(specID string) string {
+	return strings.ToLower(specID[:1]) + specID[1:]
+}
+
+// opCall is one API request a lock case sent, with what it observed.
+type opCall struct {
+	op              string
+	status          int
+	code            string
+	locked          bool // some month of the tenant was locked when it was sent
+	revised         bool
+	lockedUntouched bool
+}
+
+type opRecorder struct {
+	mu    sync.Mutex
+	calls []opCall
+}
+
+// opRecorders holds the recorder of a test running a lock case for the
+// coverage guard; a test env that test creates records through it.
+var opRecorders sync.Map // *testing.T -> *opRecorder
+
+func recorderFor(t *testing.T) (*opRecorder, bool) {
+	rec, ok := opRecorders.Load(t)
+	if !ok {
+		return nil, false
+	}
+	return rec.(*opRecorder), true
+}
+
+// wrap records each request next serves whose method and path match an
+// operation of the spec.
+func (r *opRecorder) wrap(t *testing.T, next http.Handler, st *memstore.Store) http.Handler {
+	routes := specRoutes(t)
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		op, ok := routes.match(req.Method, strings.TrimPrefix(req.URL.Path, "/v1"))
+		if !ok {
+			next.ServeHTTP(w, req)
+			return
+		}
+		before := lockedStateOf(t, st)
+		cw := &capturingWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(cw, req)
+		after := lockedStateOf(t, st)
+		var body apiErrorBody
+		_ = json.Unmarshal(cw.body.Bytes(), &body)
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.calls = append(r.calls, opCall{
+			op:              op,
+			status:          cw.status,
+			code:            body.Error.Code,
+			locked:          before.locked,
+			revised:         after.revisions > before.revisions,
+			lockedUntouched: maps.Equal(before.points, after.points),
+		})
+	})
+}
+
+type capturingWriter struct {
+	http.ResponseWriter
+	status int
+	body   bytes.Buffer
+}
+
+func (w *capturingWriter) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *capturingWriter) Write(b []byte) (int, error) {
+	w.body.Write(b)
+	return w.ResponseWriter.Write(b)
+}
+
+type route struct {
+	method string
+	re     *regexp.Regexp
+	op     string
+	fixed  int // literal characters; the most specific match wins
+}
+
+type routeTable []route
+
+func specRoutes(t *testing.T) routeTable {
+	t.Helper()
+	spec, err := GetSwagger()
+	if err != nil {
+		t.Fatal(err)
+	}
+	param := regexp.MustCompile(`\{[^}]+\}`)
+	var out routeTable
+	for path, item := range spec.Paths.Map() {
+		for method, op := range item.Operations() {
+			literals := param.Split(path, -1)
+			quoted := make([]string, len(literals))
+			for i, l := range literals {
+				quoted[i] = regexp.QuoteMeta(l)
+			}
+			out = append(out, route{
+				method: method,
+				re:     regexp.MustCompile("^" + strings.Join(quoted, "[^/]+") + "$"),
+				op:     operationID(op.OperationID),
+				fixed:  len(strings.Join(literals, "")),
+			})
+		}
+	}
+	return out
+}
+
+func (rt routeTable) match(method, path string) (string, bool) {
+	best := -1
+	for i, r := range rt {
+		if r.method == method && r.re.MatchString(path) && (best < 0 || r.fixed > rt[best].fixed) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return "", false
+	}
+	return rt[best].op, true
+}
+
+// lockedState is what tenant t1 holds that a lock case's outcome is judged
+// by.
+type lockedState struct {
+	locked    bool
+	revisions int
+	points    map[string]int // revision of each current point in a locked month
+}
+
+func lockedStateOf(t *testing.T, st *memstore.Store) lockedState {
+	t.Helper()
+	ctx := context.Background()
+	out := lockedState{points: map[string]int{}}
+	scs, err := st.ListScorecards(ctx, "t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sc := range scs {
+		locks, err := st.ListPeriodLocks(ctx, "t1", sc.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(locks) == 0 {
+			continue
+		}
+		out.locked = true
+		var years []int
+		for _, l := range locks {
+			years = append(years, l.Period.FY)
+		}
+		pts, _, err := st.ListData(ctx, "t1", sc.ID, years)
+		if err != nil {
+			t.Fatal(err)
+		}
+		set := periodlock.New(locks)
+		for _, dp := range pts {
+			if _, ok := set.Covering(dp.Period); ok {
+				out.points[sc.ID+"/"+writeKey(dp)] = dp.Revision
+			}
+		}
+	}
+	all, err := st.ListAudit(ctx, "t1", time.Time{}, time.Now().Add(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range all {
+		if a.Action == "period.revise" {
+			out.revisions++
+		}
+	}
+	return out
 }
