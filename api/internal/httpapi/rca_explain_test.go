@@ -664,6 +664,42 @@ func TestAttributionExcessAtIdeal(t *testing.T) {
 	}
 }
 
+// TestAttributionExcessAtIdealFromValue: with no down measure, a cell shown
+// at 100.00% reads its reported downtime from the value as 0m, which can be
+// up to half a display unit short of the truth, so its incidents show no
+// excess.
+func TestAttributionExcessAtIdealFromValue(t *testing.T) {
+	e := newDemoEnv(t)
+	ctx := context.Background()
+	types, err := e.store.ListRecordTypes(ctx, demo.TenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(types, func(rt domain.RecordType) bool { return rt.ID == records.IncidentTypeID })
+	rt := types[i]
+	rt.Explains = slices.Clone(rt.Explains)
+	for j := range rt.Explains {
+		if rt.Explains[j].MetricKey == "uptime" {
+			rt.Explains[j].DownMeasure = ""
+		}
+	}
+	if err := e.store.PutRecordType(ctx, demo.TenantID, rt, rt.Revision); err != nil {
+		t.Fatal(err)
+	}
+	setDowntime(t, e, "checkout-api", 108)
+	addIncidentRecords(t, e, "incident-tracker", incidentFixture{key: "OK-1", service: "Checkout API", start: oct(7, 9, 0, 0), length: 108 * time.Second})
+	a := getAttribution(t, e, e.tokens["admin"], "uptime", "checkout-api", "2026-M10")
+	if a.Display != "100.00%" || a.Gap.ReportedFrom == nil || *a.Gap.ReportedFrom != RcaGapReportedFromValue {
+		t.Fatalf("cell = %s, reported from %v, want 100.00%% from the value", a.Display, a.Gap.ReportedFrom)
+	}
+	if got, want := incidentRows(a), []incidentRow{{"OK-1", "", "2m"}}; !slices.Equal(got, want) {
+		t.Errorf("incidents = %+v, want %+v", got, want)
+	}
+	if a.Excess != nil || a.Unexplained != nil {
+		t.Errorf("excess %+v, unexplained %+v, want neither", a.Excess, a.Unexplained)
+	}
+}
+
 // TestAttributionRemainderAtIdeal: a cell shown at 100.00% still shows a
 // remainder of half a minute or more (spec 5.2), with points that add up to
 // the 0.00 the cell displays.
