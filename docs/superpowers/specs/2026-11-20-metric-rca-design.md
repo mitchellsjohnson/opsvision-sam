@@ -603,7 +603,7 @@ The explainer loads once per request: the engine input and the computed view for
 - **The card**: `attribution` at `full` (first page) and the metric's `summary` (excerpt).
 - **Publish**: `required` (gate), then `summary(full)` for every metric and top evidence for the snapshot.
 - **Drafts**: `attribution` at `full` for the company cell and its worst children.
-- Budgets (asserted against the demo, §12): the Overview view within 1.5× its time without summary state; `listMetricSummaries` (all metrics) under 2 s; the publish check under 5 s; publish under 10 s.
+- Budgets (asserted against the demo, §12): the Overview view within 1.5× its process CPU time without summary state (garbage collection excluded); `listMetricSummaries` (all metrics) under 2 s; the publish check under 5 s; publish under 10 s.
 
 ### 9.6 Payload limits
 
