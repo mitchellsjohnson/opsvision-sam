@@ -532,7 +532,6 @@ func (e *explainer) downtimeRows(out *CellAttribution, dt rca.Downtime, g rca.Ga
 		mins = append(mins, it.Minutes)
 	}
 	excess := dt.Excess >= 0.5
-	withPoints := g.Units != nil || excess
 	remainder := false
 	var ptsR, minsR []float64
 	if excess {
@@ -545,11 +544,12 @@ func (e *explainer) downtimeRows(out *CellAttribution, dt rca.Downtime, g rca.Ga
 			pts = append(pts, dt.Unexplained/dt.PeriodMinutes*100)
 		}
 		total := sum(pts)
-		if withPoints {
+		if g.Units != nil {
 			total = float64(*g.Units) / math.Pow10(d)
 		}
 		ptsR = rca.RoundParts(pts, total, d)
 	}
+	withPoints := g.Units != nil || excess || remainder
 	sources := map[string]string{}
 	for _, it := range dt.Items {
 		sources[it.Incident.Key] = it.Incident.Source

@@ -664,6 +664,49 @@ func TestAttributionExcessAtIdeal(t *testing.T) {
 	}
 }
 
+// TestAttributionRemainderAtIdeal: a cell shown at 100.00% still shows a
+// remainder of half a minute or more (spec 5.2), with points that add up to
+// the 0.00 the cell displays.
+func TestAttributionRemainderAtIdeal(t *testing.T) {
+	cases := []struct {
+		name      string
+		incidents []incidentFixture
+		rows      []incidentRow
+		remainder string
+	}{
+		{name: "one incident", incidents: []incidentFixture{{key: "PART-1", service: "Checkout API", start: oct(7, 9, 0, 0), length: time.Minute}},
+			rows: []incidentRow{{"PART-1", "0.00 pts", "1m"}}, remainder: "0.00 pts · 1m of the 2m reported"},
+		{name: "no incidents", remainder: "0.00 pts · 2m of the 2m reported"},
+		{name: "under half a minute short", incidents: []incidentFixture{{key: "PART-1", service: "Checkout API", start: oct(7, 9, 0, 0), length: 100 * time.Second}},
+			rows: []incidentRow{{"PART-1", "", "2m"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newDemoEnv(t)
+			setDowntime(t, e, "checkout-api", 120)
+			if len(c.incidents) > 0 {
+				addIncidentRecords(t, e, "incident-tracker", c.incidents...)
+			}
+			a := getAttribution(t, e, e.tokens["admin"], "uptime", "checkout-api", "2026-M10")
+			if a.Display != "100.00%" || a.Gap.Kind != RcaGapKindNone {
+				t.Errorf("cell = %s %s, want 100.00%% with nothing to explain", a.Display, a.Gap.Kind)
+			}
+			if got := incidentRows(a); !slices.Equal(got, c.rows) {
+				t.Errorf("incidents = %+v, want %+v", got, c.rows)
+			}
+			if a.Excess != nil {
+				t.Errorf("excess = %+v", a.Excess)
+			}
+			switch {
+			case c.remainder == "" && a.Unexplained != nil:
+				t.Errorf("unexplained = %+v, want none", a.Unexplained)
+			case c.remainder != "" && (a.Unexplained == nil || a.Unexplained.Display != c.remainder):
+				t.Errorf("unexplained = %+v, want %q", a.Unexplained, c.remainder)
+			}
+		})
+	}
+}
+
 func TestAttributionRollupSources(t *testing.T) {
 	e := newDemoEnv(t)
 	addIncidentRecords(t, e, "status-monitor", incidentFixture{key: "DUP-1", service: "Billing Worker", start: oct(7, 9, 0, 0), length: 20 * time.Minute})
