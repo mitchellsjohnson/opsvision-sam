@@ -20,8 +20,10 @@ const mcpPath = "/v1/mcp"
 // Access tokens and assistant keys stay in the web app: a secret handled by
 // a tool would land in the model's context. Deleting an exec summary is a
 // hard, destructive write that reopens the publish gate, and an injected
-// incident title could steer an agent towards it; an MCP client is already
-// a model, so it needs no summary drafts run on the user's key.
+// incident title could steer an agent towards it. Unlocking a month reopens
+// it to edits, the same kind of gate-reopening write, and an injected title
+// could steer an agent to it too. An MCP client is already a model, so it
+// needs no summary drafts run on the user's key.
 var mcpExcluded = map[string]bool{
 	"list_my_tokens":                 true,
 	"create_my_token":                true,
@@ -32,6 +34,7 @@ var mcpExcluded = map[string]bool{
 	"delete_metric_summary":          true,
 	"draft_metric_summary":           true,
 	"get_metric_summary_draft":       true,
+	"unlock_period":                  true,
 }
 
 var mcpCatalog = sync.OnceValues(func() ([]mcp.Tool, error) {

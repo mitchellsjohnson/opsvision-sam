@@ -410,3 +410,25 @@ func TestFailedRevisionAuditKeepsTheRevisionInTheLog(t *testing.T) {
 		})
 	}
 }
+
+func TestMCPLocksButCannotUnlock(t *testing.T) {
+	e := newTestEnv(t)
+	seedDelivery(t, e)
+	admin := e.tokens["t1-admin"]
+
+	if out := mcpToolCall(t, e, admin, "lock_period", map[string]any{"sc": "delivery", "period": "2026-M10"}); out.IsError {
+		t.Fatalf("MCP lock_period = %+v", out)
+	}
+	status, raw := e.call(t, admin, "POST", "/mcp", map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": "unlock_period", "arguments": map[string]any{"sc": "delivery", "period": "2026-M10"}},
+	})
+	if status != 200 || !strings.Contains(string(raw), "unknown tool") {
+		t.Fatalf("unlock over MCP: %d %s", status, raw)
+	}
+	var list periodLockListJSON
+	e.expect(t, 200, admin, "GET", "/scorecards/delivery/locks", nil, &list)
+	if len(list.Locks) != 1 || list.Locks[0].Period != "2026-M10" {
+		t.Errorf("locks = %+v, want 2026-M10 locked over MCP and still locked", list.Locks)
+	}
+}
