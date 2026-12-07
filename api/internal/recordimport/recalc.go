@@ -347,7 +347,7 @@ func sameValue(a, b float64) bool {
 
 func refOf(dp domain.DataPoint) CellRef { return CellRef{dp.MeasureKey, dp.SubjectID, dp.Period} }
 
-func writesFor(want derived, notes deriveNotes, cur map[CellRef]domain.DataPoint, frozen func(period.Period) bool, use map[CellRef]bool) (writes, waiting []store.DataWrite) {
+func writesFor(want derived, notes deriveNotes, cur map[CellRef]domain.DataPoint, frozen func(CellRef) bool, use map[CellRef]bool) (writes, waiting []store.DataWrite) {
 	var out []store.DataWrite
 	for k, d := range want {
 		if dp, ok := cur[k]; ok {
@@ -376,13 +376,21 @@ func writesFor(want derived, notes deriveNotes, cur map[CellRef]domain.DataPoint
 	}
 	sort.Slice(out, func(i, j int) bool { return lessRef(refOf(out[i].Point), refOf(out[j].Point)) })
 	for _, w := range out {
-		if frozen(w.Point.Period) {
+		if frozen(refOf(w.Point)) {
 			waiting = append(waiting, w)
 		} else {
 			writes = append(writes, w)
 		}
 	}
 	return writes, waiting
+}
+
+// frozen is true for a cell in a locked period that exempt does not list.
+func frozen(locks periodlock.Set, exempt map[CellRef]bool) func(CellRef) bool {
+	return func(c CellRef) bool {
+		_, locked := locks.Covering(c.Period)
+		return locked && !exempt[c]
+	}
 }
 
 func lessRef(a, b CellRef) bool {
@@ -427,15 +435,14 @@ func LoadDeriveInput(ctx context.Context, st store.Store, tenant domain.Tenant, 
 // methodology version in force for it, for every derived measure, for the
 // months from the earliest tracked-from month through the latest snapshot
 // month, plus the quarters, halves and years containing them that a metric
-// using the measure reports at. Periods locked on the scorecard are
-// skipped, except those whose last month is one of wrote: the months a
-// person wrote by hand in the same request (an admin's clear). Changed
-// values are written as records points with ExpectedRevision Unconditional,
-// and records points that are no longer derived are deleted. A slot whose
-// current point did not come from records (a typed value) is left alone
-// unless use lists it. EnteredBy and EnteredAt are left for the caller to
-// stamp.
-func Recalculate(ctx context.Context, st store.Store, tenant domain.Tenant, scorecardID string, use []CellRef, wrote []period.Period) ([]store.DataWrite, error) {
+// using the measure reports at. Cells in periods locked on the scorecard are
+// skipped, except those unfreeze lists: the cells an admin cleared in the
+// same request. Changed values are written as records points with
+// ExpectedRevision Unconditional, and records points that are no longer
+// derived are deleted. A slot whose current point did not come from records
+// (a typed value) is left alone unless use lists it. EnteredBy and EnteredAt
+// are left for the caller to stamp.
+func Recalculate(ctx context.Context, st store.Store, tenant domain.Tenant, scorecardID string, use, unfreeze []CellRef) ([]store.DataWrite, error) {
 	w, err := loadWorld(ctx, st, tenant, scorecardID)
 	if err != nil {
 		return nil, err
@@ -445,6 +452,6 @@ func Recalculate(ctx context.Context, st store.Store, tenant domain.Tenant, scor
 	if err != nil {
 		return nil, err
 	}
-	writes, _ := writesFor(want, notes, pointsBySlot(pts), w.locks.Frozen(wrote...), useSet(use))
+	writes, _ := writesFor(want, notes, pointsBySlot(pts), frozen(w.locks, useSet(unfreeze)), useSet(use))
 	return writes, nil
 }

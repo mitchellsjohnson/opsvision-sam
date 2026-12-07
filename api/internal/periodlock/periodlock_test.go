@@ -82,27 +82,3 @@ func TestRefuse(t *testing.T) {
 		t.Errorf("refused months = %v, want %v", r.Months, want)
 	}
 }
-
-func TestFrozen(t *testing.T) {
-	s := testSet()
-	cases := []struct {
-		name  string
-		wrote []period.Period
-		p     period.Period
-		want  bool
-	}{
-		{"locked month", nil, m(2026, 10), true},
-		{"open month", nil, m(2026, 11), false},
-		{"quarter ending in a locked month", nil, q(2026, 4), true},
-		{"quarter ending in an open month", nil, q(2026, 2), false},
-		{"month the admin wrote", []period.Period{m(2026, 10)}, m(2026, 10), false},
-		{"other locked month than the one written", []period.Period{m(2026, 10)}, m(2026, 12), true},
-		{"year ending in the month written", []period.Period{m(2026, 12)}, y(2026), false},
-		{"month whose quarter was written", []period.Period{q(2026, 4)}, m(2026, 12), false},
-	}
-	for _, c := range cases {
-		if got := s.Frozen(c.wrote...)(c.p); got != c.want {
-			t.Errorf("%s: Frozen(%v)(%s) = %v, want %v", c.name, c.wrote, c.p, got, c.want)
-		}
-	}
-}

@@ -485,16 +485,16 @@ func (s *Server) BatchSaveData(ctx context.Context, req BatchSaveDataRequestObje
 }
 
 func (s *Server) restoreCleared(ctx context.Context, p auth.Principal, scorecardID string, ws *writeSet) (map[string]domain.DataPoint, error) {
-	cleared := false
+	var cleared []recordimport.CellRef
 	for i, w := range ws.writes {
 		if vi, ok := ws.vers.at(ws.periods[i]); ok && w.Delete && vi.derived(w.Point.MeasureKey) {
-			cleared = true
+			cleared = append(cleared, recordimport.CellRef{MeasureKey: w.Point.MeasureKey, SubjectID: w.Point.SubjectID, Period: w.Point.Period})
 		}
 	}
-	if !cleared {
+	if len(cleared) == 0 {
 		return nil, nil
 	}
-	writes, err := recordimport.Recalculate(ctx, s.store, *p.Tenant, scorecardID, nil, ws.periods)
+	writes, err := recordimport.Recalculate(ctx, s.store, *p.Tenant, scorecardID, nil, cleared)
 	if err != nil || len(writes) == 0 {
 		return nil, err
 	}

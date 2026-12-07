@@ -73,7 +73,7 @@ func TestBuildLeavesLockedMonthsWaiting(t *testing.T) {
 	}
 }
 
-func TestRecalculateWritesLockedMonthsOnlyWhenWritten(t *testing.T) {
+func TestRecalculateWritesOnlyTheUnfrozenCellsOfALockedMonth(t *testing.T) {
 	f := newFixture(t)
 	f.load(octoberEpics(), "2026-10-31")
 	clear := store.DataWrite{Point: domain.DataPoint{MeasureKey: "epics_on_time", SubjectID: "checkout", Period: oct}, Delete: true, ExpectedRevision: store.Unconditional}
@@ -82,9 +82,9 @@ func TestRecalculateWritesLockedMonthsOnlyWhenWritten(t *testing.T) {
 	}
 	f.lock(oct)
 
-	recalc := func(wrote ...period.Period) []store.DataWrite {
+	recalc := func(unfreeze ...CellRef) []store.DataWrite {
 		t.Helper()
-		ws, err := Recalculate(f.ctx, f.st, acme, scID, nil, wrote)
+		ws, err := Recalculate(f.ctx, f.st, acme, scID, nil, unfreeze)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -93,10 +93,13 @@ func TestRecalculateWritesLockedMonthsOnlyWhenWritten(t *testing.T) {
 	if ws := recalc(); len(ws) != 0 {
 		t.Errorf("recalculation writes the locked month: %+v", ws)
 	}
-	if ws := recalc(mon(2026, 11)); len(ws) != 0 {
-		t.Errorf("writing another month exempts the locked one: %+v", ws)
+	if ws := recalc(CellRef{"epics_on_time", "checkout", mon(2026, 11)}); len(ws) != 0 {
+		t.Errorf("unfreezing an open month's cell writes the locked one: %+v", ws)
 	}
-	ws := recalc(oct)
+	if ws := recalc(CellRef{"epics_on_time", "billing", oct}); len(ws) != 0 {
+		t.Errorf("unfreezing another cell of the locked month writes this one: %+v", ws)
+	}
+	ws := recalc(CellRef{"epics_on_time", "checkout", oct})
 	if w, ok := writeFor(ws, "epics_on_time", "checkout", oct); !ok || *w.Point.Value != 2 {
 		t.Errorf("with October written, recalculation = %+v, want epics_on_time 2 restored", ws)
 	}

@@ -16,6 +16,7 @@ import (
 	"opsvision/internal/domain"
 	"opsvision/internal/period"
 	"opsvision/internal/periodlock"
+	"opsvision/internal/store"
 	"opsvision/internal/store/memstore"
 )
 
@@ -391,6 +392,14 @@ var lockCases = []struct {
 			t.Fatalf("locked October was written by the records apply: %+v", pts)
 		}
 		lockMonth(t, e, "sc", "2026-M09")
+		stale := 999.0
+		waiting := store.DataWrite{
+			Point:            domain.DataPoint{MeasureKey: "defect_points_sum", SubjectID: "billing", Period: sep2026, Value: &stale, Source: domain.SourceRecords},
+			ExpectedRevision: store.Unconditional,
+		}
+		if _, err := e.store.PutDataPoints(context.Background(), "t1", "sc", []store.DataWrite{waiting}); err != nil {
+			t.Fatal(err)
+		}
 
 		dp, _ := storedPoint(t, e, "defect_points_sum", "checkout", sep2026)
 		clear := map[string]any{"measureKey": "defect_points_sum", "subjectId": "checkout", "period": "2026-M09", "clear": true, "expectedRevision": dp.Revision}
@@ -398,10 +407,16 @@ var lockCases = []struct {
 		if dp, ok := storedPoint(t, e, "defect_points_sum", "checkout", sep2026); !ok || dp.Source != domain.SourceRecords || dp.Value == nil {
 			t.Errorf("cleared September = %+v, want the value from records restored", dp)
 		}
+		if got := derivedValue(t, e, "sc", "defect_points_sum", "billing", "2026-M09"); got != stale {
+			t.Errorf("the clear recalculated another cell of locked September: billing = %v, want %v left waiting", got, stale)
+		}
 		if pts := scorecardPoints(t, e, "sc", "2026-M10"); len(pts) != 0 {
 			t.Errorf("the clear recalculated locked October too: %+v", pts)
 		}
-		wantOneRevision(t, e, "sc", "data.batch", "2026-M09")
+		r := wantOneRevision(t, e, "sc", "data.batch", "2026-M09")
+		if !slices.Equal(r.Keys, []string{"defect_points_sum/checkout/2026-M09"}) {
+			t.Errorf("revision keys = %v, want the cleared cell", r.Keys)
+		}
 	}},
 	{"override/admin on a locked month", func(t *testing.T) {
 		e := lockedOps(t)

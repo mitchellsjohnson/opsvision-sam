@@ -730,7 +730,7 @@ func Build(ctx context.Context, st store.Store, tenant domain.Tenant, scorecardI
 	cur := pointsBySlot(pts)
 	use := useSet(ans.UseRecords)
 	var waiting []store.DataWrite
-	p.Writes, waiting = writesFor(wantAfter, notes, cur, before.locks.Frozen(), use)
+	p.Writes, waiting = writesFor(wantAfter, notes, cur, frozen(before.locks, nil), use)
 
 	p.Story, err = buildStory(storyInput{
 		tenant: tenant, before: before, after: &after, data: pts, overrides: ovs, cur: cur, use: use,

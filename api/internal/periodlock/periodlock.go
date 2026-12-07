@@ -63,17 +63,3 @@ func (s Set) Refuse(admin bool, ps ...period.Period) error {
 	}
 	return nil
 }
-
-// Frozen is the predicate recalculation skips periods by: a period is frozen
-// when it is locked, unless its last month is one of the months in wrote (an
-// admin's own writes in the same request).
-func (s Set) Frozen(wrote ...period.Period) func(period.Period) bool {
-	exempt := map[period.Period]bool{}
-	for _, p := range wrote {
-		exempt[store.LastMonth(p)] = true
-	}
-	return func(p period.Period) bool {
-		_, locked := s.Covering(p)
-		return locked && !exempt[store.LastMonth(p)]
-	}
-}
