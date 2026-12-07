@@ -4161,11 +4161,11 @@ components:
       required: [source, externalId, key, title, url, severity, state, countedMinutes, countedDisplay, pointsDisplay, notes, subjectIds]
       properties:
         source: { type: string }
-        externalId: { type: string }
-        key: { type: string, description: 'groupKey when set, else externalId.' }
-        title: { type: string }
+        externalId: { type: string, description: 'Cut at 128 runes: 119, an ellipsis and 8 hex digits of its SHA-256, so cut IDs stay distinct.' }
+        key: { type: string, description: 'groupKey when set, else externalId. Cut at 128 runes, ending in an ellipsis.' }
+        title: { type: string, description: 'Cut at 200 runes, ending in an ellipsis.' }
         url: { type: string, description: 'https only; empty when the record has none or another scheme.' }
-        severity: { type: string }
+        severity: { type: string, description: 'Cut at 64 runes, ending in an ellipsis.' }
         state:
           type: string
           enum: [open, done, cancelled]
@@ -4175,7 +4175,7 @@ components:
         countedMinutes: { type: number }
         countedDisplay: { type: string, example: '1h 53m', description: 'Rounded with the other parts.' }
         pointsDisplay: { type: string, example: '0.25 pts', description: 'Empty at roll-ups of items, which have no roll-up points.' }
-        notes: { type: array, items: { type: string }, description: 'Overlap, same-window, month-boundary, partial impact, ongoing and duration notes, as shown.' }
+        notes: { type: array, items: { type: string }, description: 'Overlap, same-window, month-boundary, partial impact, ongoing and duration notes, as shown. At most 5 overlapping and 5 same-window incidents are named, each key cut at 128 runes; one more note counts the rest of each.' }
         subjectIds: { type: array, items: { $ref: '#/components/schemas/Id' } }
     RcaRemainder:
       type: object
@@ -4186,6 +4186,10 @@ components:
         withinTolerance: { type: boolean }
     RcaRecord:
       type: object
+      description: |
+        One record on a card. Its contribution's externalId is cut like an
+        incident's (128 runes, ending in 8 hex digits of its hash), its title
+        at 200 runes and its priority at 64, and its url is https only.
       required: [contribution, note]
       properties:
         contribution: { $ref: '#/components/schemas/RecordContribution' }

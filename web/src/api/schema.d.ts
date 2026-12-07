@@ -2808,12 +2808,15 @@ export interface components {
         };
         RcaIncident: {
             source: string;
+            /** @description Cut at 128 runes: 119, an ellipsis and 8 hex digits of its SHA-256, so cut IDs stay distinct. */
             externalId: string;
-            /** @description groupKey when set, else externalId. */
+            /** @description groupKey when set, else externalId. Cut at 128 runes, ending in an ellipsis. */
             key: string;
+            /** @description Cut at 200 runes, ending in an ellipsis. */
             title: string;
             /** @description https only; empty when the record has none or another scheme. */
             url: string;
+            /** @description Cut at 64 runes, ending in an ellipsis. */
             severity: string;
             /** @enum {string} */
             state: "open" | "done" | "cancelled";
@@ -2832,7 +2835,7 @@ export interface components {
              * @example 0.25 pts
              */
             pointsDisplay: string;
-            /** @description Overlap, same-window, month-boundary, partial impact, ongoing and duration notes, as shown. */
+            /** @description Overlap, same-window, month-boundary, partial impact, ongoing and duration notes, as shown. At most 5 overlapping and 5 same-window incidents are named, each key cut at 128 runes; one more note counts the rest of each. */
             notes: string[];
             subjectIds: components["schemas"]["Id"][];
         };
@@ -2842,6 +2845,11 @@ export interface components {
             display: string;
             withinTolerance: boolean;
         };
+        /**
+         * @description One record on a card. Its contribution's externalId is cut like an
+         *     incident's (128 runes, ending in 8 hex digits of its hash), its title
+         *     at 200 runes and its priority at 64, and its url is https only.
+         */
         RcaRecord: {
             contribution: components["schemas"]["RecordContribution"];
             /**
