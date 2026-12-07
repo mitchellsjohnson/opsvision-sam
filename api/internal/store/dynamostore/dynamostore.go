@@ -1027,6 +1027,8 @@ func stepMonths(steps []step) []period.Period {
 	return store.WriteMonths(ws)
 }
 
+// unlockedChecks must be the first items of the transaction, in the order of
+// months, because lockedMonths reads the cancellation codes by position.
 func (s *Store) unlockedChecks(tenantID, scorecardID string, months []period.Period) []types.TransactWriteItem {
 	out := make([]types.TransactWriteItem, len(months))
 	for i, m := range months {
