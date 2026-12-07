@@ -669,18 +669,30 @@ func apiIncident(in rca.Incident, minutes float64, counted, points string, notes
 }
 
 // incidentNotes are an incident's notes as the card shows them (spec §5.2–§5.4).
+// noteKeys is how many overlapping and same-window incidents a row names
+// before it counts the rest, so one row's notes stay bounded.
+const noteKeys = 5
+
 func incidentNotes(it rca.Counted, counted float64, sources map[string]string, label string) []string {
 	var out []string
 	keys := make([]string, 0, len(it.Overlaps))
 	for k := range it.Overlaps {
 		keys = append(keys, k)
 	}
-	slices.Sort(keys)
-	for _, k := range keys {
+	slices.SortFunc(keys, func(a, b string) int {
+		return cmp.Or(cmp.Compare(it.Overlaps[b], it.Overlaps[a]), strings.Compare(a, b))
+	})
+	for _, k := range keys[:min(len(keys), noteKeys)] {
 		out = append(out, fmt.Sprintf("Overlaps %s for %s", rca.Clip(k, importedKeyRunes), rca.Duration(it.Overlaps[k])))
 	}
-	for _, k := range it.SameWindowAs {
+	if more := len(keys) - noteKeys; more > 0 {
+		out = append(out, fmt.Sprintf("Overlaps %d more incidents", more))
+	}
+	for _, k := range it.SameWindowAs[:min(len(it.SameWindowAs), noteKeys)] {
 		out = append(out, fmt.Sprintf("Same window as %s (%s)", rca.Clip(k, importedKeyRunes), sources[k]))
+	}
+	if more := len(it.SameWindowAs) - noteKeys; more > 0 {
+		out = append(out, fmt.Sprintf("Same window as %d more incidents", more))
 	}
 	in := it.Incident
 	whole := rca.Duration(it.TotalMinutes)

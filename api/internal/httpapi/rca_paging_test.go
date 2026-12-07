@@ -185,3 +185,61 @@ func TestBudgetAttributionRecords(t *testing.T) {
 		}
 	}
 }
+
+// TestBudgetAttributionManyOverlaps: 300 incidents with 128-rune keys in one
+// 20-minute window, half from each of two sources, so each overlaps 299 and
+// shares its window with 150. Each row names at most noteKeys overlaps and
+// noteKeys same-window incidents, then counts the rest, so the first page and
+// every incidentsCursor page stay under 32 KB.
+func TestBudgetAttributionManyOverlaps(t *testing.T) {
+	e := newDemoEnv(t)
+	setDowntime(t, e, "checkout-api", 1200)
+	for _, source := range []string{"incident-tracker", "status-monitor"} {
+		incs := make([]incidentFixture, 150)
+		for i := range incs {
+			k := fmt.Sprintf("%s-%03d-", source[:3], i)
+			incs[i] = incidentFixture{key: k + strings.Repeat("k", importedKeyRunes-len(k)), service: "Checkout API", start: oct(7, 9, 0, 0), length: 20 * time.Minute}
+		}
+		addIncidentRecords(t, e, source, incs...)
+	}
+	admin := e.tokens["admin"]
+	seen := 0
+	var cursor *string
+	for pages := 0; ; pages++ {
+		var extra []string
+		if cursor != nil {
+			extra = []string{"incidentsCursor", *cursor}
+		}
+		status, raw := e.call(t, admin, "GET", attributionPath("uptime", "checkout-api", "2026-M10", extra...), nil)
+		var page CellAttribution
+		if status != 200 || json.Unmarshal(raw, &page) != nil || pages > 300 {
+			t.Fatalf("page %d: status %d: %.300s", pages, status, raw)
+		}
+		t.Logf("page %d: %d incidents, %d bytes", pages, len(page.Incidents), len(raw))
+		if len(raw) >= 32*kb {
+			t.Errorf("page %d is %d bytes, want under 32 KB", pages, len(raw))
+		}
+		for _, in := range page.Incidents {
+			seen++
+			var overlaps, same int
+			for _, n := range in.Notes {
+				switch {
+				case strings.HasPrefix(n, "Overlaps "):
+					overlaps++
+				case strings.HasPrefix(n, "Same window as "):
+					same++
+				}
+			}
+			if overlaps != noteKeys+1 || same != noteKeys+1 {
+				t.Fatalf("%.12s… has %d overlap and %d same-window notes, want %d each: %q", in.Key, overlaps, same, noteKeys+1, in.Notes[len(in.Notes)-2:])
+			}
+		}
+		if page.IncidentsCursor == nil {
+			break
+		}
+		cursor = page.IncidentsCursor
+	}
+	if seen != 300 {
+		t.Errorf("listed %d incidents, want 300", seen)
+	}
+}
