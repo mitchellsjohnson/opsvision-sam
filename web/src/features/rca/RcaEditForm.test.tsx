@@ -273,6 +273,8 @@ describe('RcaEditForm: races, deletes and drafts (Review Focus 2, 3)', () => {
     release()
     await screen.findByRole('region', { name: 'Suggested by SAM' })
     expect(document.activeElement).toBe(draft)
+    await waitFor(() => expect(draft.getAttribute('aria-disabled')).toBeNull())
+    expect(draft.textContent).toBe('Draft with SAM')
   })
 
   it('says only admins write exec summaries on a 403', async () => {
