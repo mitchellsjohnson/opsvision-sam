@@ -1040,6 +1040,22 @@ describe('rows that turn read-only on an open month', () => {
     expect((await axe(container)).violations).toEqual([])
   })
 
+  it('says an unreadable entry was discarded too', async () => {
+    state.role = 'contributor'
+    const { h, user, container } = setup()
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), 'abc')
+    await user.tab()
+    await screen.findByText('1 entry needs fixing')
+    await refetchReadOnly(h)
+
+    expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
+      'Some rows can no longer be edited, so your unsaved changes to them were discarded.',
+    ])
+    expect(value('Closed items', 'Unit A').value).toBe('40')
+    expect((await axe(container)).violations).toEqual([])
+  })
+
   it('says nothing when the edit was typed back to the stored value', async () => {
     state.role = 'contributor'
     const { h, user } = setup()
