@@ -803,11 +803,39 @@ describe('a month locked while editing', () => {
     }
     await user.click(saveButton())
     expect((await screen.findByText(/was locked while you were editing/)).textContent).toBe(
-      'Oct 2026 was locked while you were editing. Nothing was saved.',
+      'Oct 2026 was locked while you were editing. Nothing was saved and your edits were discarded.',
     )
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
     await waitFor(() => expect(value('Total items', 'Unit A').getAttribute('aria-readonly')).toBe('true'))
     expect(h.saves).toHaveLength(1)
+  })
+
+  it('leaves nothing unsaved once the rows come back read-only', async () => {
+    state.role = 'contributor'
+    const fake = lockHandlers()
+    server.use(...fake.handlers)
+    const { h, user } = setup()
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    h.failNextSave = () => {
+      fake.locks.push(periodLock(PERIOD))
+      for (const r of h.rows) r.canEdit = false
+      return periodLockedResponse([PERIOD])
+    }
+    await user.click(saveButton())
+    await waitFor(() => expect(value('Closed items', 'Unit A').getAttribute('aria-readonly')).toBe('true'))
+
+    expect(value('Closed items', 'Unit A').value).toBe('40')
+    expect(saveButton().textContent).toBe('Save changes (0)')
+    expect(saveButton().disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Discard changes' })).toHaveProperty('disabled', true)
+    const reload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(reload)
+    expect(reload.defaultPrevented).toBe(false)
+    await user.click(screen.getByRole('link', { name: 'Go elsewhere' }))
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/elsewhere'))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
 
