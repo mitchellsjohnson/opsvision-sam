@@ -1,8 +1,6 @@
 package legacy
 
 import (
-	"strings"
-
 	"opsvision/internal/changeset"
 	"opsvision/internal/engine"
 	"opsvision/internal/store"
@@ -10,10 +8,10 @@ import (
 )
 
 // ValueCell is one data write a workbook cell produced, with the cell it
-// came from.
+// came from, such as "Scorecard!F3", its sheet name cut as a finding quotes it.
 type ValueCell struct {
-	Sheet, Ref string
-	Write      store.DataWrite
+	Origin string
+	Write  store.DataWrite
 }
 
 // Values is the values-only reading of a legacy workbook.
@@ -46,9 +44,7 @@ func ParseValues(wb *xlsx.Workbook, t Template, base *engine.Input) Values {
 	}
 	out.Findings = cs.Findings
 	for _, w := range cs.Data {
-		loc := p.seen[writeKey{w.Point.MeasureKey, w.Point.SubjectID, w.Point.Period}]
-		i := strings.LastIndex(loc, "!")
-		out.Cells = append(out.Cells, ValueCell{Sheet: loc[:i], Ref: loc[i+1:], Write: w})
+		out.Cells = append(out.Cells, ValueCell{Origin: p.seen[writeKey{w.Point.MeasureKey, w.Point.SubjectID, w.Point.Period}], Write: w})
 	}
 	return out
 }

@@ -357,7 +357,7 @@ func (s *Server) readOffer(ctx context.Context, p auth.Principal, scorecardID st
 		o.Cells = append(o.Cells, entryimport.Cell{
 			Key:     entryimport.Key{Measure: dp.MeasureKey, Subject: dp.SubjectID, Period: dp.Period},
 			Reading: entryimport.ReadingOf(dp),
-			Origin:  xlsx.Echo(c.Sheet) + "!" + c.Ref,
+			Origin:  c.Origin,
 		})
 	}
 	for _, f := range vals.Findings {

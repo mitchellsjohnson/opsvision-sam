@@ -464,7 +464,7 @@ func (p *parser) importCell(sheet string, rm RowMap, cp colPeriod, cref string, 
 	if problems > 0 {
 		return importedCell{}, false
 	}
-	loc := sheet + "!" + cref
+	loc := p.file(sheet) + "!" + cref
 	for _, w := range writes {
 		p.seen[writeKey{w.Point.MeasureKey, w.Point.SubjectID, w.Point.Period}] = loc
 		p.cs.Data = append(p.cs.Data, w)

@@ -37,8 +37,8 @@ func TestParseValuesReadsOnlyValuesWithTheirCells(t *testing.T) {
 			t.Errorf("no value for %+v; findings %+v", tc.key, vals.Findings)
 			continue
 		}
-		if c.Sheet != tc.sheet || c.Ref != tc.ref {
-			t.Errorf("%+v came from %s!%s, want %s!%s", tc.key, c.Sheet, c.Ref, tc.sheet, tc.ref)
+		if want := tc.sheet + "!" + tc.ref; c.Origin != want {
+			t.Errorf("%+v came from %s, want %s", tc.key, c.Origin, want)
 		}
 		dp := c.Write.Point
 		switch {
@@ -72,13 +72,13 @@ func TestParseValuesKeepsCellProblemsToTheirCells(t *testing.T) {
 	var na, h6 int
 	for _, c := range vals.Cells {
 		dp := c.Write.Point
-		switch c.Ref {
-		case "F3":
+		switch c.Origin {
+		case "Scorecard!F3":
 			if dp.Value != nil || dp.NAReason != "no data this month" {
 				t.Errorf("F3 wrote %+v, want not available with the cell's text", dp)
 			}
 			na++
-		case "H6":
+		case "Scorecard!H6":
 			h6++
 		}
 	}
