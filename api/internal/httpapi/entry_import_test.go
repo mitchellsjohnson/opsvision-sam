@@ -732,7 +732,7 @@ func TestEntryPreviewListsAreCappedAndCountsExact(t *testing.T) {
 	for i := 0; i <= maxEntryPreviewList; i++ {
 		k := entryimport.Key{Measure: "on_time", Subject: fmt.Sprintf("s-%d", i), Period: plan.Month}
 		plan.Changes = append(plan.Changes, entryimport.Change{Key: k, To: entryimport.Number(1)})
-		plan.Problems = append(plan.Problems, entryimport.Problem{Message: "x"})
+		plan.Problems.Add(entryimport.Problem{Message: "x"})
 	}
 	pv := apiEntryPreview(plan, entryimport.Board{})
 	if len(pv.Changes) != maxEntryPreviewList || pv.Counts.Changes != maxEntryPreviewList+1 {
@@ -740,5 +740,8 @@ func TestEntryPreviewListsAreCappedAndCountsExact(t *testing.T) {
 	}
 	if len(pv.Problems) != maxEntryPreviewList || pv.Counts.Problems != maxEntryPreviewList+1 {
 		t.Errorf("problems: %d listed of %d counted", len(pv.Problems), pv.Counts.Problems)
+	}
+	if entryimport.MaxKeptProblems < maxEntryPreviewList {
+		t.Errorf("a plan keeps %d problems but a preview lists %d", entryimport.MaxKeptProblems, maxEntryPreviewList)
 	}
 }

@@ -1,6 +1,7 @@
 package entryimport
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -80,12 +81,12 @@ func TestClassifyPrecedence(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pl := Classify(Offer{Format: FormatMetricSheet, Cells: tc.cells}, board(), "plan-1")
-			got := want{len(pl.Changes), pl.Unchanged, len(pl.Skipped), len(pl.OtherMonths), len(pl.Problems), 0, ""}
+			got := want{len(pl.Changes), pl.Unchanged, len(pl.Skipped), len(pl.OtherMonths), pl.Problems.Total, 0, ""}
 			if len(pl.Skipped) == 1 {
 				got.reason = pl.Skipped[0].Reason
 			}
-			if len(pl.Problems) == 1 {
-				got.message = pl.Problems[0].Message
+			if len(pl.Problems.Kept) == 1 {
+				got.message = pl.Problems.Kept[0].Message
 			}
 			if got != tc.want {
 				t.Errorf("got %+v, want %+v", got, tc.want)
@@ -102,13 +103,13 @@ func TestClassifyCarriesWhatTheWriteNeeds(t *testing.T) {
 			cell(key("total", "prod-1", oct), Number(12), "S!D4"),
 			cell(key("done", "prod-1", sep), Number(8), "S!B4"),
 		},
-		Problems: []Problem{{Origin: "S!Z1", Message: "cannot read"}},
+		Problems: ProblemList{Kept: []Problem{{Origin: "S!Z1", Message: "cannot read"}}, Total: 1},
 	}
 	pl := Classify(o, board(), "plan-1")
 	if pl.ID != "plan-1" || pl.Month != oct || pl.Format != FormatLegacyWorkbook || pl.TemplateID != "tpl" || pl.TemplateName != "Workbook" {
 		t.Errorf("plan header = %+v", pl)
 	}
-	if len(pl.Problems) != 1 || pl.Problems[0].Origin != "S!Z1" {
+	if pl.Problems.Total != 1 || len(pl.Problems.Kept) != 1 || pl.Problems.Kept[0].Origin != "S!Z1" {
 		t.Errorf("problems = %+v, want the offer's", pl.Problems)
 	}
 	if len(pl.Changes) != 2 {
@@ -143,5 +144,23 @@ func TestClassifyCarriesWhatTheWriteNeeds(t *testing.T) {
 		if w.Point.Source != domain.SourceImport || w.Point.EnteredBy != "u-1" || !w.Point.EnteredAt.Equal(at) || w.Point.Period != oct {
 			t.Errorf("write = %+v, want source import by u-1 in October", w.Point)
 		}
+	}
+}
+
+func TestClassifyKeepsAFixedNumberOfProblemsAndCountsAll(t *testing.T) {
+	o := Offer{Format: FormatMetricSheet, Problems: ProblemList{Kept: []Problem{{Message: "from the offer"}}, Total: 1}}
+	const bad = 5 * MaxKeptProblems
+	for i := 0; i < bad; i++ {
+		o.Cells = append(o.Cells, cell(key("done", "ghost", oct), Number(1), "S!C"+strconv.Itoa(i+4)))
+	}
+	pl := Classify(o, board(), "plan-1")
+	if pl.Problems.Total != bad+1 {
+		t.Errorf("problems counted = %d, want %d", pl.Problems.Total, bad+1)
+	}
+	if len(pl.Problems.Kept) != MaxKeptProblems || pl.Problems.Kept[0].Message != "from the offer" {
+		t.Errorf("%d problems kept, the first %q; want %d, the offer's first", len(pl.Problems.Kept), pl.Problems.Kept[0].Message, MaxKeptProblems)
+	}
+	if len(o.Problems.Kept) != 1 {
+		t.Errorf("Classify changed the offer's problems: %+v", o.Problems)
 	}
 }

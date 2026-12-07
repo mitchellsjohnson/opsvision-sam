@@ -62,7 +62,7 @@ func TestSheetRoundTripOffersThePrefilledValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o.Format != FormatMetricSheet || len(o.Problems) != 0 {
+	if o.Format != FormatMetricSheet || o.Problems.Total != 0 {
 		t.Fatalf("offer = %+v", o)
 	}
 	got := map[Key]Reading{}
@@ -130,12 +130,12 @@ func TestParseSheetReadsWhatPeopleType(t *testing.T) {
 		{Origin: name + "!E5", Message: `cannot read "ten" as a number or NA`},
 		{Origin: name + "!B6", Message: "row 6 has values but no subject ID"},
 	}
-	if len(o.Problems) != len(wantProblems) {
+	if len(o.Problems.Kept) != len(wantProblems) || o.Problems.Total != len(wantProblems) {
 		t.Fatalf("problems = %+v", o.Problems)
 	}
 	for i := range wantProblems {
-		if o.Problems[i] != wantProblems[i] {
-			t.Errorf("problem %d = %+v, want %+v", i, o.Problems[i], wantProblems[i])
+		if o.Problems.Kept[i] != wantProblems[i] {
+			t.Errorf("problem %d = %+v, want %+v", i, o.Problems.Kept[i], wantProblems[i])
 		}
 	}
 }

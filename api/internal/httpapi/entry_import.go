@@ -327,14 +327,14 @@ func (s *Server) readOffer(ctx context.Context, p auth.Principal, scorecardID st
 	vals := legacy.ParseValues(wb, bestTpl, in)
 	o := entryimport.Offer{
 		Format: entryimport.FormatLegacyWorkbook, TemplateID: best.ID, TemplateName: best.Name,
-		Cells: make([]entryimport.Cell, 0, len(vals.Cells)), Problems: []entryimport.Problem{},
+		Cells: make([]entryimport.Cell, 0, len(vals.Cells)),
 	}
 	for _, c := range vals.Cells {
 		dp := c.Write.Point
 		o.Cells = append(o.Cells, entryimport.Cell{
 			Key:     entryimport.Key{Measure: dp.MeasureKey, Subject: dp.SubjectID, Period: dp.Period},
 			Reading: entryimport.ReadingOf(dp),
-			Origin:  c.Sheet + "!" + c.Ref,
+			Origin:  xlsx.Echo(c.Sheet) + "!" + c.Ref,
 		})
 	}
 	for _, f := range vals.Findings {
@@ -342,7 +342,7 @@ func (s *Server) readOffer(ctx context.Context, p auth.Principal, scorecardID st
 			continue
 		}
 		origin := findingPath(f)
-		o.Problems = append(o.Problems, entryimport.Problem{Origin: origin, Message: strings.TrimPrefix(f.Message, origin+": ")})
+		o.Problems.Add(entryimport.Problem{Origin: origin, Message: strings.TrimPrefix(f.Message, origin+": ")})
 	}
 	return o, nil
 }
@@ -362,7 +362,7 @@ func apiEntryPreview(plan entryimport.Plan, b entryimport.Board) EntryImportPrev
 	pv.Counts.Unchanged = plan.Unchanged
 	pv.Counts.Skipped = len(plan.Skipped)
 	pv.Counts.OtherMonths = len(plan.OtherMonths)
-	pv.Counts.Problems = len(plan.Problems)
+	pv.Counts.Problems = plan.Problems.Total
 	if plan.TemplateID != "" {
 		pv.Template = &struct {
 			Id   string `json:"id"`
@@ -398,7 +398,7 @@ func apiEntryPreview(plan entryimport.Plan, b entryimport.Board) EntryImportPrev
 			Period: c.Key.Period.String(), Origin: optional(c.Origin), To: apiReading(c.To), Reason: reason,
 		})
 	}
-	for _, c := range plan.Problems[:min(len(plan.Problems), maxEntryPreviewList)] {
+	for _, c := range plan.Problems.Kept[:min(len(plan.Problems.Kept), maxEntryPreviewList)] {
 		pv.Problems = append(pv.Problems, EntryImportProblem{Origin: optional(c.Origin), Message: c.Message})
 	}
 	return pv

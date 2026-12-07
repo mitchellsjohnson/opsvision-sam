@@ -164,6 +164,27 @@ type Problem struct {
 	Message string `json:"message"`
 }
 
+// MaxKeptProblems is the most problems an offer or a plan keeps, the same
+// number a preview lists.
+const MaxKeptProblems = 200
+
+// ProblemList counts every problem but keeps only the first MaxKeptProblems,
+// so a file of a million unreadable cells costs no more to hold and store
+// than one of two hundred. The preview shows Total, and a person fixes the
+// kept ones and previews again to see the rest.
+type ProblemList struct {
+	Kept  []Problem `json:"kept"`
+	Total int       `json:"total"`
+}
+
+// Add counts p and keeps it if there is room.
+func (l *ProblemList) Add(p Problem) {
+	l.Total++
+	if len(l.Kept) < MaxKeptProblems {
+		l.Kept = append(l.Kept, p)
+	}
+}
+
 // Format is how an upload was recognized.
 type Format string
 
@@ -182,5 +203,5 @@ type Offer struct {
 	TemplateID   string
 	TemplateName string
 	Cells        []Cell
-	Problems     []Problem
+	Problems     ProblemList
 }

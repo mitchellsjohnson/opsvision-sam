@@ -160,6 +160,28 @@ type metaColumn struct {
 	period  period.Period
 }
 
+const (
+	// periodsPerFiscalYear is the most periods one measure has in a fiscal
+	// year: 12 months, 4 quarters, 2 halves, and the year.
+	periodsPerFiscalYear = 12 + 4 + 2 + 1
+	// maxMeasuresPerSheet is a generous margin over the measures a metric's
+	// formula uses, which is two for a ratio.
+	maxMeasuresPerSheet = 16
+	// MaxColumns is the most value columns a sheet has: BuildSheet writes a
+	// column for each measure and period of one metric in one fiscal year.
+	// A meta sheet that names more is not one this package wrote.
+	MaxColumns = maxMeasuresPerSheet * periodsPerFiscalYear
+
+	// maxSubjectBytes is the longest subject ID that can name an org unit or a
+	// tracked item (64 characters, as importer.ValidID), so a longer cell is
+	// refused without hashing it once per value in its row.
+	maxSubjectBytes = 64
+	// maxValueBytes is the longest text of a cell that can be a number or NA
+	// with a reason of MaxNAReasonRunes runes, with room for the NA prefix. A
+	// longer cell is refused without running the number and NA patterns over it.
+	maxValueBytes = 1024
+)
+
 // ParseSheet reads a one-metric sheet into an offer. The meta sheet is
 // untrusted like every other cell: it only says where to look, and Classify
 // still checks every key it yields, so an edited meta sheet can offer no
@@ -194,6 +216,9 @@ func ParseSheet(wb *xlsx.Workbook, scorecardID string) (Offer, error) {
 			return Offer{}, fmt.Errorf("%s names column %s twice", MetaSheet, col)
 		}
 		seenCol[col] = true
+		if len(cols) == MaxColumns {
+			return Offer{}, fmt.Errorf("%s names more than %d columns; download a new sheet from Enter data", MetaSheet, MaxColumns)
+		}
 		cols = append(cols, metaColumn{col: col, measure: vals[1], period: per})
 	}
 	meta := func(k string) string {
@@ -220,33 +245,54 @@ func ParseSheet(wb *xlsx.Workbook, scorecardID string) (Offer, error) {
 		}
 	}
 	if data == nil {
-		return Offer{}, fmt.Errorf("the sheet %q is missing; download a new sheet from Enter data", meta("dataSheet"))
+		return Offer{}, fmt.Errorf("the sheet %q is missing; download a new sheet from Enter data", xlsx.Echo(meta("dataSheet")))
 	}
 
-	o := Offer{Format: FormatMetricSheet, Cells: []Cell{}, Problems: []Problem{}}
-	for _, r := range rowNumbers(data) {
-		if r < firstRow {
+	colIndex := make(map[string]int, len(cols))
+	for i, mc := range cols {
+		colIndex[mc.col] = i
+	}
+	type present struct {
+		col  int
+		cell xlsx.Cell
+	}
+	byRow := map[int][]present{}
+	for ref, c := range data.Cells {
+		col, row, ok := splitRef(ref)
+		if i, mapped := colIndex[col]; ok && mapped && row >= firstRow {
+			byRow[row] = append(byRow[row], present{i, c})
+		}
+	}
+	rows := make([]int, 0, len(byRow))
+	for r := range byRow {
+		rows = append(rows, r)
+	}
+	sort.Ints(rows)
+
+	sheet := xlsx.Echo(data.Name)
+	o := Offer{Format: FormatMetricSheet, Cells: []Cell{}}
+	for _, r := range rows {
+		rowText := strconv.Itoa(r)
+		subject := cellText(data, idCol, r)
+		if len(subject) > maxSubjectBytes {
+			o.Problems.Add(Problem{Origin: sheet + "!" + idCol + rowText, Message: fmt.Sprintf("the subject ID %q is not an org unit or tracked item", xlsx.Echo(subject))})
 			continue
 		}
-		subject := cellText(data, idCol, r)
+		sort.Slice(byRow[r], func(i, j int) bool { return byRow[r][i].col < byRow[r][j].col })
 		var cells []Cell
-		for _, mc := range cols {
-			ref := mc.col + strconv.Itoa(r)
-			origin := data.Name + "!" + ref
-			c, ok := data.Cells[ref]
-			if !ok {
-				continue
-			}
-			reading, ok, msg := readCell(c)
+		for _, p := range byRow[r] {
+			mc := cols[p.col]
+			origin := sheet + "!" + mc.col + rowText
+			reading, ok, msg := readCell(p.cell)
 			switch {
 			case msg != "":
-				o.Problems = append(o.Problems, Problem{Origin: origin, Message: msg})
+				o.Problems.Add(Problem{Origin: origin, Message: msg})
 			case ok:
 				cells = append(cells, Cell{Key: Key{Measure: mc.measure, Subject: subject, Period: mc.period}, Reading: reading, Origin: origin})
 			}
 		}
 		if len(cells) > 0 && subject == "" {
-			o.Problems = append(o.Problems, Problem{Origin: data.Name + "!" + idCol + strconv.Itoa(r), Message: fmt.Sprintf("row %d has values but no subject ID", r)})
+			o.Problems.Add(Problem{Origin: sheet + "!" + idCol + rowText, Message: fmt.Sprintf("row %d has values but no subject ID", r)})
 			continue
 		}
 		o.Cells = append(o.Cells, cells...)
@@ -266,6 +312,9 @@ func readCell(c xlsx.Cell) (r Reading, ok bool, msg string) {
 	if c.Number != nil {
 		return Number(*c.Number), true, ""
 	}
+	if len(c.Text) > maxValueBytes {
+		return Reading{}, false, unreadable(c.Text)
+	}
 	text := strings.TrimSpace(c.Text)
 	if text == "" {
 		return Reading{}, false, ""
@@ -279,7 +328,11 @@ func readCell(c xlsx.Cell) (r Reading, ok bool, msg string) {
 			return Number(v), true, ""
 		}
 	}
-	return Reading{}, false, fmt.Sprintf("cannot read %q as a number or NA", text)
+	return Reading{}, false, unreadable(text)
+}
+
+func unreadable(text string) string {
+	return fmt.Sprintf("cannot read %q as a number or NA", xlsx.Echo(text))
 }
 
 func cellText(sh *xlsx.Sheet, col string, row int) string {
@@ -303,6 +356,17 @@ func rowNumbers(sh *xlsx.Sheet) []int {
 	}
 	sort.Ints(out)
 	return out
+}
+
+// splitRef splits a canonical cell reference such as "AB12" into its column
+// letters and row.
+func splitRef(ref string) (col string, row int, ok bool) {
+	i := strings.IndexFunc(ref, func(r rune) bool { return r >= '0' && r <= '9' })
+	if i <= 0 {
+		return "", 0, false
+	}
+	n, err := strconv.Atoi(ref[i:])
+	return ref[:i], n, err == nil
 }
 
 func columnName(n int) string {

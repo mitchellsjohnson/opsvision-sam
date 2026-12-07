@@ -2,12 +2,14 @@ package entryimport
 
 import (
 	"fmt"
+	"slices"
 	"time"
 	"unicode/utf8"
 
 	"opsvision/internal/domain"
 	"opsvision/internal/period"
 	"opsvision/internal/store"
+	"opsvision/internal/xlsx"
 )
 
 // Denial is why the caller may not write a slot.
@@ -100,7 +102,7 @@ type Plan struct {
 	Unchanged   int          `json:"unchanged"`
 	Skipped     []Skip       `json:"skipped"`
 	OtherMonths []OtherMonth `json:"otherMonths"`
-	Problems    []Problem    `json:"problems"`
+	Problems    ProblemList  `json:"problems"`
 }
 
 // Classify sorts every offered cell into exactly one of the plan's buckets.
@@ -116,7 +118,8 @@ type Plan struct {
 //  5. Unchanged: the slot already holds the value.
 //  6. Change.
 //
-// Each list keeps the offer's order. The offer's own problems come first.
+// Each list keeps the offer's order. The offer's own problems come first,
+// and Problems keeps only the first MaxKeptProblems while counting them all.
 func Classify(o Offer, b Board, planID string) Plan {
 	pl := Plan{
 		ID:           planID,
@@ -127,12 +130,12 @@ func Classify(o Offer, b Board, planID string) Plan {
 		Changes:      []Change{},
 		Skipped:      []Skip{},
 		OtherMonths:  []OtherMonth{},
-		Problems:     append([]Problem{}, o.Problems...),
+		Problems:     ProblemList{Kept: slices.Clone(o.Problems.Kept), Total: o.Problems.Total},
 	}
 	first := map[Key]string{}
 	for _, c := range o.Cells {
 		if msg := b.cellProblem(c, first); msg != "" {
-			pl.Problems = append(pl.Problems, Problem{Origin: c.Origin, Message: msg})
+			pl.Problems.Add(Problem{Origin: c.Origin, Message: msg})
 			continue
 		}
 		first[c.Key] = c.Origin
@@ -158,7 +161,7 @@ func Classify(o Offer, b Board, planID string) Plan {
 		slot, ok := b.Slots[c.Key]
 		switch {
 		case !ok:
-			pl.Problems = append(pl.Problems, Problem{Origin: c.Origin, Message: fmt.Sprintf("%s is not on Enter data for %s", b.describe(c.Key), b.Month)})
+			pl.Problems.Add(Problem{Origin: c.Origin, Message: fmt.Sprintf("%s is not on Enter data for %s", b.describe(c.Key), b.Month)})
 		case slot.Denial != Allowed:
 			pl.Skipped = append(pl.Skipped, Skip{Key: c.Key, Origin: c.Origin, To: c.Reading, Reason: slot.Denial})
 		case slot.Current != nil && c.Reading.Same(*slot.Current):
@@ -177,10 +180,10 @@ func Classify(o Offer, b Board, planID string) Plan {
 
 func (b Board) cellProblem(c Cell, first map[Key]string) string {
 	if _, ok := b.Subjects[c.Key.Subject]; !ok {
-		return fmt.Sprintf("%q is not an org unit or tracked item", c.Key.Subject)
+		return fmt.Sprintf("%q is not an org unit or tracked item", xlsx.Echo(c.Key.Subject))
 	}
 	if _, ok := b.Measures[c.Key.Measure]; !ok {
-		return fmt.Sprintf("%q is not a measure of this scorecard", c.Key.Measure)
+		return fmt.Sprintf("%q is not a measure of this scorecard", xlsx.Echo(c.Key.Measure))
 	}
 	if at, dup := first[c.Key]; dup {
 		if at == "" {
