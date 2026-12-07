@@ -1,6 +1,7 @@
 package legacy
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -119,7 +120,7 @@ func TestTemplateCovers(t *testing.T) {
 }
 
 func TestParseValuesQuotesWorkbookTextWithinTheEchoLimit(t *testing.T) {
-	bad := strings.Repeat("x", 5000) + " 1"
+	bad := strings.Repeat("x", 900) + " 1"
 	sheets := sampleSheets()
 	sheets[0].Rows[2][5] = bad
 	sheets[0].Rows[3][0] = bad
@@ -155,7 +156,91 @@ func TestParseValuesQuotesWorkbookTextWithinTheEchoLimit(t *testing.T) {
 	}
 
 	whole := ParseWorkbook(openSheets(t, sheets[:1]), sampleTemplate(), sampleBase(t))
-	if size, _ := quoted(whole.Findings); size < 5000 {
+	if size, _ := quoted(whole.Findings); size < 900 {
 		t.Errorf("Admin > Import findings are %d bytes; they were not meant to change", size)
+	}
+}
+
+func TestParseValuesRefusesACellLongerThanAnyValueUnread(t *testing.T) {
+	sheets := sampleSheets()
+	sheets[0].Rows[2][5] = "48|66 | 73% | Y " + strings.Repeat("x", maxValueCellBytes)
+	wb := openSheets(t, sheets[:1])
+
+	var at []changeset.Finding
+	for _, f := range ParseValues(wb, sampleTemplate(), sampleBase(t)).Findings {
+		if f.Cell == "F3" {
+			at = append(at, f)
+		}
+	}
+	want := "Scorecard!F3: the cell holds more than 1024 bytes of text, more than any value: not imported"
+	if len(at) != 1 || at[0].Message != want || at[0].Severity != changeset.SeverityError {
+		t.Errorf("findings at F3 = %+v, want one error %q", at, want)
+	}
+
+	for _, f := range ParseWorkbook(wb, sampleTemplate(), sampleBase(t)).Findings {
+		if f.Cell == "F3" && strings.Contains(f.Message, "more than any value") {
+			t.Errorf("Admin > Import refused the long cell unread: %+v", f)
+		}
+	}
+}
+
+func TestParseValuesKeepsTheFirstFindingsAndCountsAll(t *testing.T) {
+	base := ParseValues(openSheets(t, sampleSheets()[:1]), sampleTemplate(), sampleBase(t))
+	sheets := sampleSheets()
+	const repeats = 300
+	southUptime := sheets[0].Rows[6]
+	for i := 0; i < repeats; i++ {
+		sheets[0].Rows = append(sheets[0].Rows, southUptime)
+	}
+	vals := ParseValues(openSheets(t, sheets[:1]), sampleTemplate(), sampleBase(t))
+	// Each repeat writes two measures in each of three months again.
+	if want := base.FindingsTotal + repeats*3*2; vals.FindingsTotal != want {
+		t.Errorf("%d findings counted, want %d", vals.FindingsTotal, want)
+	}
+	if len(vals.Findings) != MaxValueFindings {
+		t.Errorf("%d findings kept, want %d", len(vals.Findings), MaxValueFindings)
+	}
+	for _, f := range vals.Findings {
+		if f.Severity == changeset.SeverityInfo {
+			t.Errorf("info finding kept: %+v", f)
+		}
+	}
+}
+
+func TestDataSheetFindsEachRowWithOneLookup(t *testing.T) {
+	tpl := sampleTemplate()
+	const unmapped, sheetRows = 200, 2000
+	for i := 0; i < unmapped; i++ {
+		tpl.Rows = append(tpl.Rows, RowMap{Sheet: "Scorecard", Label: "Never there " + strconv.Itoa(i), Metric: "uptime", Subject: "north", Convert: "uptime_percent",
+			Measures: map[string]string{"down": "seconds_down", "period": "seconds_in_period"}})
+	}
+	sheets := sampleSheets()
+	for i := 0; i < sheetRows; i++ {
+		sheets[0].Rows = append(sheets[0].Rows, scRow("Other row "+strconv.Itoa(i), nil, nil, nil, nil, nil))
+	}
+	wb, in := openSheets(t, sheets[:1]), sampleBase(t)
+	// Each sheet row costs its own label's normalization; a scan of every
+	// template row for each sheet row costs about 2,000 x 200 x 8.
+	allocs := testing.AllocsPerRun(2, func() { ParseValues(wb, tpl, in) })
+	if limit := float64(20*sheetRows + 50*len(tpl.Rows)); allocs > limit {
+		t.Errorf("ParseValues made %.0f allocations for %d sheet rows and %d template rows, want at most %.0f", allocs, sheetRows, len(tpl.Rows), limit)
+	}
+}
+
+func TestDataSheetPrefersTheMappingScopedToTheSection(t *testing.T) {
+	tpl := sampleTemplate()
+	unscoped := RowMap{Sheet: "Scorecard", Label: "south  SEGMENT", Metric: "uptime", Subject: "north", Convert: "uptime_percent",
+		Measures: map[string]string{"down": "seconds_down", "period": "seconds_in_period"}}
+	tpl.Rows = append([]RowMap{unscoped}, tpl.Rows...)
+	vals := ParseValues(openSheets(t, sampleSheets()[:1]), tpl, sampleBase(t))
+	if len(vals.Cells) == 0 {
+		t.Fatalf("no values; findings %+v", vals.Findings)
+	}
+	subjects := map[string]string{}
+	for _, c := range vals.Cells {
+		subjects[c.Origin] = c.Write.Point.SubjectID
+	}
+	if subjects["Scorecard!F4"] != "south" || subjects["Scorecard!F7"] != "south" {
+		t.Errorf("subjects by cell = %v, want south for F4 and F7: a mapping scoped to the section wins over an earlier unscoped one", subjects)
 	}
 }

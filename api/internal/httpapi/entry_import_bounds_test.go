@@ -150,3 +150,23 @@ func openedLegacyWorkbook(t *testing.T) *xlsx.Workbook {
 	}
 	return wb
 }
+
+func TestEntryImportCountsEveryLegacyProblemButKeepsOnlySome(t *testing.T) {
+	e := newTestEnv(t)
+	seedEntry(t, e)
+	e.putTemplate(t, e.tokens["t1-admin"], templateJSON{ID: "ops-workbook", Name: "Operations workbook", Profile: "legacy_workbook", Body: tplBody(t, legacyEntryTemplate)})
+	c := e.tokens["t1-contributor"]
+	const rows = 300
+	fy26 := [][]any{{"Metric", "Sep", "Oct"}}
+	for i := 0; i < rows; i++ {
+		fy26 = append(fy26, []any{"Product Two", "about 1", "about 2"})
+	}
+	data := xlsxtest.Build(t, []xlsxtest.Sheet{{Name: "FY2025", Rows: [][]any{{"Metric", "Oct"}}}, {Name: "FY2026", Rows: fy26}})
+	pv := e.preview(t, c, e.upload(t, c, data), "2026-M10")
+	if pv.Counts.Problems < 2*rows {
+		t.Errorf("counts.problems = %d, want at least the %d unreadable cells", pv.Counts.Problems, 2*rows)
+	}
+	if len(pv.Problems) != maxEntryPreviewList {
+		t.Errorf("%d problems listed, want %d", len(pv.Problems), maxEntryPreviewList)
+	}
+}

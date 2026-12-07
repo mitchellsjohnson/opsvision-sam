@@ -402,12 +402,10 @@ func (s *Server) readOffer(ctx context.Context, p auth.Principal, scorecardID st
 		})
 	}
 	for _, f := range vals.Findings {
-		if f.Severity == changeset.SeverityInfo {
-			continue
-		}
 		origin := findingPath(f)
 		o.Problems.Add(entryimport.Problem{Origin: origin, Message: strings.TrimPrefix(f.Message, origin+": ")})
 	}
+	o.Problems.Total = vals.FindingsTotal
 	return o, nil
 }
 
