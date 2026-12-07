@@ -525,6 +525,13 @@ func reportedOf(v domain.MethodologyVersion, m domain.Metric, c engine.Cell, dow
 	return float64(units) / math.Pow10(d) / 100 * periodMinutes, RcaGapReportedFromValue, true
 }
 
+// halfUnitMinutes is half a unit of a percent shown at d decimals, in
+// minutes of a period periodMinutes long: how far a downtime read from the
+// value can be short.
+func halfUnitMinutes(d int, periodMinutes float64) float64 {
+	return 0.5 / math.Pow10(d) / 100 * periodMinutes
+}
+
 // downtimeRows sets a downtime cell's incidents, remainder and excess, with
 // points and minutes rounded by the largest remainder method so the parts
 // add up to the displayed gap and the reported minutes (spec §5.2, §5.6,
@@ -538,17 +545,16 @@ func (e *explainer) downtimeRows(out *CellAttribution, dt rca.Downtime, g rca.Ga
 		pts = append(pts, it.Minutes/dt.PeriodMinutes*100)
 		mins = append(mins, it.Minutes)
 	}
-	// Read from the value, the reported downtime may be up to half a
-	// display unit more than it reads, so a smaller excess may not be one.
-	// At 100.00% the incidents then keep their own minutes; below it they
-	// add up to the minutes read, as with no excess.
+	// An excess of 0.5m or more shows (spec §5.2), also at 100.00%. Below
+	// 100.00%, a reported downtime read from the value may be up to half a
+	// display unit more than it reads, so a smaller excess there may not be
+	// one: the incidents add up to the minutes read, as with no excess.
 	fromValue := out.Gap.ReportedFrom != nil && *out.Gap.ReportedFrom == RcaGapReportedFromValue
-	halfUnit := 0.5 / math.Pow10(d) / 100 * dt.PeriodMinutes
-	unknown := fromValue && dt.Excess > 0 && dt.Excess < halfUnit
-	excess := dt.Excess >= 0.5 && !unknown
+	unsure := fromValue && g.Units != nil && dt.Excess < halfUnitMinutes(d, dt.PeriodMinutes)
+	excess := dt.Excess >= 0.5 && !unsure
 	remainder := false
 	var ptsR, minsR []float64
-	if excess || unknown && g.Units == nil {
+	if excess {
 		ptsR = rca.RoundParts(pts, sum(pts), d)
 		minsR = rca.RoundParts(mins, math.Round(sum(mins)), 0)
 	} else {

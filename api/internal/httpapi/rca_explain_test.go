@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/url"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"opsvision/internal/auth"
 	"opsvision/internal/demo"
 	"opsvision/internal/domain"
+	"opsvision/internal/rca"
 	"opsvision/internal/records"
 	"opsvision/internal/store"
 )
@@ -665,6 +667,8 @@ func TestAttributionExcessAtIdeal(t *testing.T) {
 		{name: "none reported", reported: 0, length: 10 * time.Minute, row: incidentRow{"OVER-1", "0.02 pts", "10m"},
 			excess: "0.02 pts · 10m more than the 0m reported"},
 		{name: "under half a minute over", reported: 60, length: 84 * time.Second, row: incidentRow{"OVER-1", "", "1m"}},
+		{name: "under a minute over", reported: 60, length: 105 * time.Second, row: incidentRow{"OVER-1", "0.00 pts", "2m"},
+			excess: "0.00 pts · 1m more than the 1m reported"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -693,9 +697,9 @@ func TestAttributionExcessAtIdeal(t *testing.T) {
 
 // TestAttributionExcessFromValue: with no down measure, the reported
 // downtime is read from the displayed value, which can be up to half a
-// display unit short of the truth. An excess smaller than that is not shown:
-// at 100.00% the incidents keep their own minutes, and below it they add up
-// to the minutes read. A larger excess is still shown.
+// display unit short of the truth. At 100.00% an excess of 0.5m or more
+// shows all the same (spec §5.2). Below it, an excess under half a unit is
+// not shown and the incidents add up to the minutes read; a larger one is.
 func TestAttributionExcessFromValue(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -705,7 +709,8 @@ func TestAttributionExcessFromValue(t *testing.T) {
 		rows     []incidentRow
 		excess   string
 	}{
-		{name: "at 100.00%", seconds: 108, incident: 108 * time.Second, display: "100.00%", rows: []incidentRow{{"OK-1", "", "2m"}}},
+		{name: "at 100.00%", seconds: 108, incident: 108 * time.Second, display: "100.00%", rows: []incidentRow{{"OK-1", "0.00 pts", "2m"}},
+			excess: "0.00 pts · 2m more than the 0m reported"},
 		{name: "at 99.99%", seconds: 396, incident: 396 * time.Second, display: "99.99%", rows: []incidentRow{{"OK-1", "0.01 pts", "4m"}}},
 		{name: "past half a unit", seconds: 108, incident: 10 * time.Minute, display: "100.00%", rows: []incidentRow{{"OK-1", "0.02 pts", "10m"}},
 			excess: "0.02 pts · 10m more than the 0m reported"},
@@ -746,6 +751,43 @@ func TestAttributionExcessFromValue(t *testing.T) {
 				t.Errorf("excess %q, unexplained %+v, want %q and none", excess, a.Unexplained, c.excess)
 			}
 		})
+	}
+}
+
+// TestAttributionExcessBelowIdealFromMeasure: read from the down measure,
+// the reported downtime is exact, so below 100.00% an excess under half a
+// display unit (1m against about 2.2m at 99.99%) still shows.
+func TestAttributionExcessBelowIdealFromMeasure(t *testing.T) {
+	e := newDemoEnv(t)
+	setDowntime(t, e, "checkout-api", 300)
+	addIncidentRecords(t, e, "incident-tracker", incidentFixture{key: "OVER-1", service: "Checkout API", start: oct(7, 9, 0, 0), length: 6 * time.Minute})
+	a := getAttribution(t, e, e.tokens["admin"], "uptime", "checkout-api", "2026-M10")
+	if a.Display != "99.99%" || a.Gap.ReportedFrom == nil || *a.Gap.ReportedFrom != RcaGapReportedFromMeasure {
+		t.Fatalf("cell = %s, reported from %v, want 99.99%% from the measure", a.Display, a.Gap.ReportedFrom)
+	}
+	if a.Excess == nil || a.Excess.Display != "0.01 pts · 1m more than the 5m reported" {
+		t.Errorf("excess = %+v, want 1m more than the 5m reported", a.Excess)
+	}
+}
+
+// TestHalfUnitMinutes: half a display unit of a 31-day month at 0, 1 and 2
+// decimals.
+func TestHalfUnitMinutes(t *testing.T) {
+	for d, want := range map[int]float64{0: 223.2, 1: 22.32, 2: 2.232} {
+		if got := halfUnitMinutes(d, 44640); math.Abs(got-want) > 1e-9 {
+			t.Errorf("halfUnitMinutes(%d, 44640) = %v, want %v", d, got, want)
+		}
+	}
+}
+
+// TestIncidentNotesOrder: a row names its longest overlaps first, the key
+// breaking ties, and counts the rest.
+func TestIncidentNotesOrder(t *testing.T) {
+	it := rca.Counted{Overlaps: map[string]float64{"A": 5, "B": 30, "C": 10, "D": 10, "E": 1, "F": 20, "G": 2}}
+	got := incidentNotes(it, 0, nil, "Oct 2026")
+	want := []string{"Overlaps B for 30m", "Overlaps F for 20m", "Overlaps C for 10m", "Overlaps D for 10m", "Overlaps A for 5m", "Overlaps 2 more incidents"}
+	if !slices.Equal(got, want) {
+		t.Errorf("notes = %q, want %q", got, want)
 	}
 }
 
