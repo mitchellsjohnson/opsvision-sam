@@ -187,9 +187,10 @@ func (e *testEnv) expect(t *testing.T, want int, token, method, path string, bod
 // apiErrorBody is the decoded error envelope.
 type apiErrorBody struct {
 	Error struct {
-		Code    string   `json:"code"`
-		Message string   `json:"message"`
-		Details []detail `json:"details"`
+		Code          string   `json:"code"`
+		Message       string   `json:"message"`
+		Details       []detail `json:"details"`
+		LockedPeriods []string `json:"lockedPeriods"`
 	} `json:"error"`
 }
 

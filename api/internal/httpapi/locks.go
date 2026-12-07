@@ -1,15 +1,137 @@
 package httpapi
 
-import "context"
+import (
+	"context"
+	"strings"
+	"unicode/utf8"
 
+	"opsvision/internal/auth"
+	"opsvision/internal/domain"
+	"opsvision/internal/period"
+	"opsvision/internal/periodlock"
+)
+
+func apiPeriodLock(l domain.PeriodLock) PeriodLock {
+	return PeriodLock{
+		ScorecardId: l.ScorecardID,
+		Period:      l.Period.String(),
+		LockedBy:    l.LockedBy,
+		LockedAt:    l.LockedAt,
+		Reason:      l.Reason,
+	}
+}
+
+func periodLockTarget(scorecardID string, month period.Period) string {
+	return scorecardID + "/" + month.String()
+}
+
+func lockAdmin(p auth.Principal) error {
+	if !auth.Can(p, auth.ActionTenantAdmin, auth.Resource{}, nil, period.Period{}) {
+		return forbidden("admin role required to lock or unlock a month")
+	}
+	return nil
+}
+
+// lockedMonths loads a scorecard's locks for paths that do not build an
+// access (workbook apply, publish).
+func (s *Server) lockedMonths(ctx context.Context, tenantID, scorecardID string) (periodlock.Set, error) {
+	return periodlock.Load(ctx, s.store, tenantID, scorecardID)
+}
+
+// ListPeriodLocks lists a scorecard's locked months. Any member.
 func (s *Server) ListPeriodLocks(ctx context.Context, req ListPeriodLocksRequestObject) (ListPeriodLocksResponseObject, error) {
-	return nil, errNotImplemented
+	p, err := member(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sc, err := s.scorecardOf(ctx, p.Tenant.ID, req.Sc)
+	if err != nil {
+		return nil, err
+	}
+	ls, err := s.store.ListPeriodLocks(ctx, p.Tenant.ID, sc.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := PeriodLockList{Locks: make([]PeriodLock, len(ls))}
+	for i, l := range ls {
+		out.Locks[i] = apiPeriodLock(l)
+	}
+	return ListPeriodLocks200JSONResponse(out), nil
 }
 
+// LockPeriod locks a month. Admins only; locking a locked month returns the
+// existing lock and appends no audit entry.
 func (s *Server) LockPeriod(ctx context.Context, req LockPeriodRequestObject) (LockPeriodResponseObject, error) {
-	return nil, errNotImplemented
+	p, err := member(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sc, err := s.scorecardOf(ctx, p.Tenant.ID, req.Sc)
+	if err != nil {
+		return nil, err
+	}
+	if err := lockAdmin(p); err != nil {
+		return nil, err
+	}
+	var pr problems
+	month, _ := parseReportMonth(&pr, "period", req.Period)
+	reason := ""
+	if req.Body != nil {
+		reason = strings.TrimSpace(derefString(req.Body.Reason))
+	}
+	if utf8.RuneCountInString(reason) > domain.MaxLockReasonRunes {
+		pr.add("reason", "must be at most %d characters", domain.MaxLockReasonRunes)
+	}
+	if err := pr.err(); err != nil {
+		return nil, err
+	}
+
+	stored, created, err := s.store.PutPeriodLock(ctx, p.Tenant.ID, domain.PeriodLock{
+		ScorecardID: sc.ID,
+		Period:      month,
+		LockedBy:    p.UserID,
+		LockedAt:    s.now(),
+		Reason:      reason,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := apiPeriodLock(stored)
+	if created {
+		if err := s.audit(ctx, p, p.Tenant.ID, "period.lock", "period_lock", periodLockTarget(sc.ID, month), nil, out); err != nil {
+			return nil, err
+		}
+	}
+	return LockPeriod200JSONResponse(out), nil
 }
 
+// UnlockPeriod unlocks a month. Admins only; unlocking a month that is not
+// locked is a no-op with no audit entry.
 func (s *Server) UnlockPeriod(ctx context.Context, req UnlockPeriodRequestObject) (UnlockPeriodResponseObject, error) {
-	return nil, errNotImplemented
+	p, err := member(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sc, err := s.scorecardOf(ctx, p.Tenant.ID, req.Sc)
+	if err != nil {
+		return nil, err
+	}
+	if err := lockAdmin(p); err != nil {
+		return nil, err
+	}
+	var pr problems
+	month, _ := parseReportMonth(&pr, "period", req.Period)
+	if err := pr.err(); err != nil {
+		return nil, err
+	}
+	removed, ok, err := s.store.DeletePeriodLock(ctx, p.Tenant.ID, sc.ID, month)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		if err := s.audit(ctx, p, p.Tenant.ID, "period.unlock", "period_lock", periodLockTarget(sc.ID, month), apiPeriodLock(removed), nil); err != nil {
+			return nil, err
+		}
+	}
+	return UnlockPeriod204Response{}, nil
 }
