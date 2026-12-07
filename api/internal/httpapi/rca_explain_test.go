@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"slices"
 	"strings"
@@ -813,8 +815,17 @@ func TestAttributionChildError(t *testing.T) {
 		}
 	}
 
+	// The company cell has no value, so only its children read records: the
+	// 500 is a child's failure, which the log names.
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
 	fail = true
 	e.expectError(t, 500, "internal", admin, "GET", attributionPath("epics_on_time", "acme", "2026-M10"), nil)
+	if !strings.Contains(logs.String(), `msg="httpapi: a child's attribution failed"`) {
+		t.Errorf("no child failure is logged:\n%s", logs.String())
+	}
 }
 
 func TestHTTPSOnly(t *testing.T) {
