@@ -107,7 +107,7 @@ function ImportFlow({
   const apply = useApplyEntryImport(scorecardId)
   const rootRef = useRef<HTMLDivElement>(null)
   const focusRef = useRef<HTMLHeadingElement>(null)
-  const run = useRef(0)
+  const latestRun = useRef(0)
 
   const labelOf = (p: string) => {
     const parsed = parsePeriod(p)
@@ -119,15 +119,15 @@ function ImportFlow({
     if (state.step === 'failed') rootRef.current?.querySelector<HTMLElement>('[data-form-error]')?.focus()
   }, [state.step])
 
-  function begin(): (e: ImportEvent) => void {
-    const mine = ++run.current
+  function dispatchForLatestRun(): (e: ImportEvent) => void {
+    const mine = ++latestRun.current
     return (e) => {
-      if (run.current === mine) dispatch(e)
+      if (latestRun.current === mine) dispatch(e)
     }
   }
 
   function reset() {
-    run.current += 1
+    latestRun.current += 1
     dispatch({ type: 'reset' })
   }
 
@@ -141,7 +141,7 @@ function ImportFlow({
       return
     }
     setFileError([])
-    const send = begin()
+    const send = dispatchForLatestRun()
     send({ type: 'file', fileName: file.name })
     try {
       const created = await create.mutateAsync(file.name)
@@ -156,7 +156,7 @@ function ImportFlow({
   async function doApply() {
     if (state.step !== 'preview') return
     const { importId, preview } = state
-    const send = begin()
+    const send = dispatchForLatestRun()
     send({ type: 'apply' })
     try {
       send({ type: 'applied', applied: await apply.mutateAsync({ id: importId, planId: preview.planId }) })

@@ -32,7 +32,7 @@ func entryPlanKey(tenantID, importID string) string {
 	return "t/" + tenantID + "/imports/" + importID + ".entry-plan.json"
 }
 
-func (s *Server) entryImport(ctx context.Context, p auth.Principal, id string) (store.Import, error) {
+func (s *Server) ownEntryImport(ctx context.Context, p auth.Principal, id string) (store.Import, error) {
 	im, err := s.getImport(ctx, p.Tenant.ID, id)
 	if err != nil {
 		return store.Import{}, err
@@ -218,7 +218,7 @@ func (s *Server) PreviewEntryImport(ctx context.Context, req PreviewEntryImportR
 	if err := pr.err(); err != nil {
 		return nil, err
 	}
-	im, err := s.entryImport(ctx, p, req.Id)
+	im, err := s.ownEntryImport(ctx, p, req.Id)
 	if err != nil {
 		return nil, err
 	}
@@ -264,6 +264,36 @@ func (s *Server) PreviewEntryImport(ctx context.Context, req PreviewEntryImportR
 	return PreviewEntryImport200JSONResponse(apiEntryPreview(plan, board)), nil
 }
 
+// bestLegacyTemplate picks the legacy workbook template that reads wb for
+// the scorecard: of the templates that map to it and whose sheets wb all
+// has, the one that maps the most sheets, ties going to the lower ID so the
+// choice does not depend on store order.
+func bestLegacyTemplate(tpls []store.Template, scs []domain.Scorecard, scorecardID string, wb *xlsx.Workbook) (store.Template, legacy.Template, bool) {
+	var best store.Template
+	var bestTpl legacy.Template
+	found := false
+	for _, t := range tpls {
+		if t.Profile != profileLegacyWorkbook {
+			continue
+		}
+		tb, ps := decodeTemplateBody(t.Body)
+		if len(ps) > 0 {
+			continue
+		}
+		target := tb.ScorecardID
+		if target == "" && len(scs) == 1 {
+			target = scs[0].ID
+		}
+		if target != scorecardID || !tb.Template.Covers(wb) {
+			continue
+		}
+		if n := len(tb.Template.Sheets); !found || n > len(bestTpl.Sheets) || (n == len(bestTpl.Sheets) && t.ID < best.ID) {
+			best, bestTpl, found = t, tb.Template, true
+		}
+	}
+	return best, bestTpl, found
+}
+
 func (s *Server) readOffer(ctx context.Context, p auth.Principal, scorecardID string, wb *xlsx.Workbook) (entryimport.Offer, error) {
 	if entryimport.IsMetricSheet(wb) {
 		o, err := entryimport.ParseSheet(wb, scorecardID)
@@ -285,28 +315,8 @@ func (s *Server) readOffer(ctx context.Context, p auth.Principal, scorecardID st
 	if err != nil {
 		return entryimport.Offer{}, err
 	}
-	var best *store.Template
-	var bestTpl legacy.Template
-	for i, t := range tpls {
-		if t.Profile != profileLegacyWorkbook {
-			continue
-		}
-		tb, ps := decodeTemplateBody(t.Body)
-		if len(ps) > 0 {
-			continue
-		}
-		target := tb.ScorecardID
-		if target == "" && len(scs) == 1 {
-			target = scs[0].ID
-		}
-		if target != scorecardID || !tb.Template.Covers(wb) {
-			continue
-		}
-		if n := len(tb.Template.Sheets); best == nil || n > len(bestTpl.Sheets) || (n == len(bestTpl.Sheets) && t.ID < best.ID) {
-			best, bestTpl = &tpls[i], tb.Template
-		}
-	}
-	if best == nil {
+	best, bestTpl, ok := bestLegacyTemplate(tpls, scs, scorecardID, wb)
+	if !ok {
 		return entryimport.Offer{}, badRequest("This file is not an import sheet for this scorecard. Download the Excel sheet from Enter data and fill it in.")
 	}
 
@@ -425,7 +435,7 @@ func (s *Server) ApplyEntryImport(ctx context.Context, req ApplyEntryImportReque
 	if req.Body == nil {
 		return nil, badRequest("request body is required")
 	}
-	im, err := s.entryImport(ctx, p, req.Id)
+	im, err := s.ownEntryImport(ctx, p, req.Id)
 	if err != nil {
 		return nil, err
 	}

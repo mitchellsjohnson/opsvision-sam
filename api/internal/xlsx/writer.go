@@ -73,14 +73,14 @@ func Write(w io.Writer, sheets []OutSheet) error {
 		return len(sst) - 1
 	}
 
-	persons := map[string]string{}
+	personIDByAuthor := map[string]string{}
 	var personOrder []string
 	personID := func(author string) string {
-		if id, ok := persons[author]; ok {
+		if id, ok := personIDByAuthor[author]; ok {
 			return id
 		}
-		id := fmt.Sprintf("{00000000-0000-0000-0000-%012d}", len(persons)+1)
-		persons[author] = id
+		id := fmt.Sprintf("{00000000-0000-0000-0000-%012d}", len(personIDByAuthor)+1)
+		personIDByAuthor[author] = id
 		personOrder = append(personOrder, author)
 		return id
 	}
@@ -191,7 +191,7 @@ func Write(w io.Writer, sheets []OutSheet) error {
 		px.WriteString(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
 			`<personList xmlns="` + nsTC + `">`)
 		for _, a := range personOrder {
-			fmt.Fprintf(px, `<person displayName="%s" id="%s" userId="%s" providerId="None"/>`, esc(a), persons[a], esc(a))
+			fmt.Fprintf(px, `<person displayName="%s" id="%s" userId="%s" providerId="None"/>`, esc(a), personIDByAuthor[a], esc(a))
 		}
 		px.WriteString(`</personList>`)
 		parts.add("xl/persons/person.xml", px.String())

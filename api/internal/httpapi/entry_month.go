@@ -40,9 +40,9 @@ type entryMonth struct {
 	slots []entrySlot
 }
 
-func (s *Server) loadEntryMonth(ctx context.Context, p auth.Principal, scorecardID string, month period.Period, years []int) (*entryMonth, error) {
+func (s *Server) loadEntryMonth(ctx context.Context, p auth.Principal, scorecardID string, month period.Period, extraYears []int) (*entryMonth, error) {
 	load := []int{month.FY}
-	for _, y := range years {
+	for _, y := range extraYears {
 		if y != month.FY {
 			load = append(load, y)
 		}
