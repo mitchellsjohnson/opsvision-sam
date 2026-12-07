@@ -15,3 +15,23 @@ func TestDuration(t *testing.T) {
 		}
 	}
 }
+
+func TestClip(t *testing.T) {
+	cases := []struct {
+		in   string
+		n    int
+		want string
+	}{
+		{"abc", 3, "abc"},
+		{"abcd", 3, "ab…"},
+		{"𝐓𝐓𝐓", 3, "𝐓𝐓𝐓"},
+		{"𝐓𝐓𝐓𝐓", 3, "𝐓𝐓…"},
+		{"ééééé", 4, "ééé…"},
+		{"", 3, ""},
+	}
+	for _, c := range cases {
+		if got := rca.Clip(c.in, c.n); got != c.want {
+			t.Errorf("Clip(%q, %d) = %q, want %q", c.in, c.n, got, c.want)
+		}
+	}
+}

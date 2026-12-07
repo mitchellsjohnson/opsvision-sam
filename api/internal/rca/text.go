@@ -72,16 +72,20 @@ func dayCount(n int) string {
 	return fmt.Sprintf("%d days", n)
 }
 
-// listKeys joins keys as "A", "A and B", or "A, B and C".
+// listKeys joins keys as "A", "A and B", or "A, B and C", each cut to
+// KeyRunes, naming five at most: "A, B, C, D, E and 7 more".
 func listKeys(keys []string) string {
-	keys = namedKeys(keys)
-	switch len(keys) {
+	named, more := namedKeys(keys)
+	if more > 0 {
+		named = append(named, fmt.Sprintf("%d more", more))
+	}
+	switch len(named) {
 	case 0:
 		return ""
 	case 1:
-		return keys[0]
+		return named[0]
 	}
-	return strings.Join(keys[:len(keys)-1], ", ") + " and " + keys[len(keys)-1]
+	return strings.Join(named[:len(named)-1], ", ") + " and " + named[len(named)-1]
 }
 
 // Imported keys are named at most keysNamed at a time, each cut to
@@ -91,24 +95,28 @@ const (
 	keysNamed = 5
 )
 
-// namedKeys is keys cut to KeyRunes each, with those past the fifth
-// replaced by one "N more".
-func namedKeys(keys []string) []string {
-	out := make([]string, 0, min(len(keys), keysNamed+1))
-	for i, k := range keys {
-		if i == keysNamed {
-			out = append(out, fmt.Sprintf("%d more", len(keys)-keysNamed))
-			break
-		}
-		out = append(out, Clip(k, KeyRunes))
+// namedKeys is the first five keys, each cut to KeyRunes, and how many are
+// left out.
+func namedKeys(keys []string) (named []string, more int) {
+	n := min(len(keys), keysNamed)
+	named = make([]string, 0, n)
+	for _, k := range keys[:n] {
+		named = append(named, Clip(k, KeyRunes))
 	}
-	return out
+	return named, len(keys) - n
 }
 
 // Clip is s cut to n runes, its last an ellipsis, when it is longer.
 func Clip(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
-		return s
+	runes := 0
+	for i := range s {
+		if runes == n-1 {
+			if utf8.RuneCountInString(s[i:]) > 1 {
+				return s[:i] + "…"
+			}
+			return s
+		}
+		runes++
 	}
-	return string([]rune(s)[:n-1]) + "…"
+	return s
 }

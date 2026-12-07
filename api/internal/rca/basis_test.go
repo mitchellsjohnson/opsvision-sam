@@ -101,3 +101,24 @@ func TestStaleReasonsBounded(t *testing.T) {
 		t.Errorf("reasons = %.80q (%d bytes), want the key cut to 128 runes", got, len(got[0]))
 	}
 }
+
+// TestStaleReasonsLongKeys: every key the reasons name is cut to 128 runes,
+// added or removed, alone or in a list.
+func TestStaleReasonsLongKeys(t *testing.T) {
+	long := func(p string) string { return "t:" + p + strings.Repeat("x", 100<<10) }
+	cut := func(p string) string { return p + strings.Repeat("x", 127-len(p)) + "…" }
+	cases := []struct {
+		name            string
+		stored, current []string
+		want            []string
+	}{
+		{"one removed", []string{long("A-")}, nil, []string{cut("A-") + " no longer counts."}},
+		{"two removed", []string{long("A-"), long("B-")}, nil, []string{cut("A-") + " and " + cut("B-") + " no longer count."}},
+		{"two added", nil, []string{long("A-"), long("B-")}, []string{"2 new incidents since it was written: " + cut("A-") + ", " + cut("B-") + "."}},
+	}
+	for _, c := range cases {
+		if got := rca.StaleReasons(domain.RCABasis{Evidence: c.stored}, domain.RCABasis{Evidence: c.current}, nil); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: reasons = %.200q, want %.200q", c.name, got, c.want)
+		}
+	}
+}
