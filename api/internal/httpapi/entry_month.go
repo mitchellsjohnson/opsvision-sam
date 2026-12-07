@@ -69,10 +69,15 @@ func (s *Server) loadEntryMonth(ctx context.Context, p auth.Principal, scorecard
 	if err != nil {
 		return nil, err
 	}
+	return entryMonthOf(p, in, month), nil
+}
+
+// entryMonthOf is loadEntryMonth over an input already loaded.
+func entryMonthOf(p auth.Principal, in *engine.Input, month period.Period) *entryMonth {
 	em := &entryMonth{in: in, acc: newAccess(p, in), month: month}
 	vi, ok := newVersionLookup(in).at(month)
 	if !ok {
-		return em, nil
+		return em
 	}
 	em.vi = vi
 
@@ -141,5 +146,62 @@ func (s *Server) loadEntryMonth(ctx context.Context, p auth.Principal, scorecard
 		}
 		em.slots = append(em.slots, *r)
 	}
-	return em, nil
+	return em
+}
+
+func (k rowKey) entryKey() entryimport.Key {
+	return entryimport.Key{Measure: k.measure, Subject: k.subject, Period: k.p}
+}
+
+// board is what an import into the month is classified against.
+func (em *entryMonth) board() entryimport.Board {
+	cal := em.in.Cal
+	b := entryimport.Board{
+		Month:    em.month,
+		Periods:  map[period.Period]bool{},
+		Slots:    make(map[entryimport.Key]entryimport.Slot, len(em.slots)),
+		Stored:   make(map[entryimport.Key]domain.DataPoint, len(em.in.Data)),
+		Subjects: map[string]string{},
+		Measures: map[string]string{},
+	}
+	for _, g := range []period.Grain{period.Month, period.Quarter, period.Half, period.Year} {
+		p := cal.Parent(em.month, g)
+		if end, ok := lastMonth(cal, p); ok && end == em.month {
+			b.Periods[p] = true
+		}
+	}
+	for _, sl := range em.slots {
+		k := sl.key.entryKey()
+		b.Slots[k] = entryimport.Slot{Key: k, Denial: sl.denial, Current: sl.stored}
+	}
+	for _, dp := range em.in.Data {
+		b.Stored[entryimport.Key{Measure: dp.MeasureKey, Subject: dp.SubjectID, Period: dp.Period}] = dp
+	}
+	for _, id := range em.in.Tree.UnitIDs() {
+		u, _ := em.in.Tree.Unit(id)
+		b.Subjects[id] = u.Name
+	}
+	for _, it := range em.in.Items {
+		b.Subjects[it.ID] = it.Name
+	}
+	for _, v := range em.in.Versions {
+		for _, m := range v.Content.Measures {
+			b.Measures[m.Key] = m.Name
+		}
+	}
+	if em.vi != nil {
+		for _, m := range em.vi.v.Content.Measures {
+			b.Measures[m.Key] = m.Name
+		}
+	}
+	vers := newVersionLookup(em.in)
+	b.Readable = func(k entryimport.Key) bool {
+		vi, ok := vers.at(k.Period)
+		if !ok {
+			return false
+		}
+		month, ok := lastMonth(cal, k.Period)
+		return ok && em.acc.canRead(k.Subject, vi.uses[k.Measure], month)
+	}
+	return b
 }

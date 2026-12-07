@@ -31,6 +31,9 @@ const (
 	profileLegacyWorkbook = "legacy_workbook"
 	profileCSV            = "csv"
 	profileRecords        = "records"
+	// profileEnterData marks an import started from Enter data. Only the
+	// /scorecards/{sc}/entry endpoints see it.
+	profileEnterData = "enter_data"
 )
 
 const (
@@ -70,9 +73,19 @@ func (s *Server) objectStore() (objects.Store, error) {
 	return s.objects, nil
 }
 
-// loadImport reads an import of the caller's tenant. An ID that does not exist
-// there, including one that belongs to another tenant, is a 404.
+// loadImport reads an import of the caller's tenant for the /imports
+// endpoints. An ID that does not exist there, including one that belongs to
+// another tenant, is a 404, and so is an import started from Enter data.
 func (s *Server) loadImport(ctx context.Context, tenantID, id string) (store.Import, error) {
+	im, err := s.getImport(ctx, tenantID, id)
+	if err == nil && im.Profile == profileEnterData {
+		return store.Import{}, notFound("import not found")
+	}
+	return im, err
+}
+
+// getImport reads an import of a tenant; a missing one is a 404.
+func (s *Server) getImport(ctx context.Context, tenantID, id string) (store.Import, error) {
 	if !validID(id) {
 		return store.Import{}, notFound("import not found")
 	}
