@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -82,30 +83,42 @@ func TestAttributionImportedTextClipped(t *testing.T) {
 	e := newDemoEnv(t)
 	setDowntime(t, e, "checkout-api", 600)
 	addIncidentRecords(t, e, "incident-tracker",
-		incidentFixture{key: "HUGE-" + huge, service: "Checkout API", start: oct(7, 9, 0, 0), length: 5 * time.Minute},
+		incidentFixture{key: "HUGE-" + huge, service: "Checkout API", start: oct(7, 9, 0, 0), length: 5 * time.Minute, severity: huge},
 		incidentFixture{key: "NEXT-" + huge, service: "Checkout API", start: oct(7, 9, 2, 0), length: 5 * time.Minute})
+	addIncidentRecords(t, e, "status-monitor",
+		incidentFixture{key: "SAME-" + huge, service: "Checkout API", start: oct(7, 9, 0, 0), length: 5 * time.Minute})
 	status, raw := e.call(t, e.tokens["admin"], "GET", attributionPath("uptime", "checkout-api", "2026-M10"), nil)
 	var a CellAttribution
-	if status != 200 || json.Unmarshal(raw, &a) != nil || len(a.Incidents) != 2 {
+	if status != 200 || json.Unmarshal(raw, &a) != nil || len(a.Incidents) != 3 {
 		t.Fatalf("status %d: %.300s", status, raw)
 	}
 	if len(raw) >= 16*kb {
 		t.Errorf("page is %d bytes, want under 16 KB", len(raw))
 	}
 	t.Logf("incidents page: %d bytes", len(raw))
-	in := a.Incidents[0]
+	i := slices.IndexFunc(a.Incidents, func(in RcaIncident) bool { return strings.HasPrefix(in.Key, "HUGE-") })
+	if i < 0 {
+		t.Fatalf("no HUGE- incident among %d", len(a.Incidents))
+	}
+	in := a.Incidents[i]
 	for name, c := range map[string]struct {
 		s string
 		n int
-	}{"key": {in.Key, importedKeyRunes}, "title": {in.Title, importedTitleRunes}} {
+	}{"key": {in.Key, importedKeyRunes}, "title": {in.Title, importedTitleRunes}, "severity": {in.Severity, importedTagRunes}} {
 		if utf8.RuneCountInString(c.s) != c.n || !strings.HasSuffix(c.s, "…") {
 			t.Errorf("%s is %d runes (%.20q…), want %d ending in an ellipsis", name, utf8.RuneCountInString(c.s), c.s, c.n)
 		}
 	}
+	var overlaps, same bool
 	for _, note := range in.Notes {
+		overlaps = overlaps || strings.HasPrefix(note, "Overlaps NEXT-")
+		same = same || strings.HasPrefix(note, "Same window as SAME-")
 		if len(note) > 2*importedKeyRunes {
 			t.Errorf("note is %d bytes: %.60q", len(note), note)
 		}
+	}
+	if !overlaps || !same {
+		t.Errorf("notes = %.200q, want an overlap and a same-window note", in.Notes)
 	}
 
 	addMissedEpics(t, e, "Billing", 1,
