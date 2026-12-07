@@ -89,14 +89,14 @@ done
 PERIOD_FILE=period.txt
 echo "Welcome to zz-canary-term-7f3a." > "$PERIOD_FILE"
 git add "$PERIOD_FILE"
-out="$(OPSVISION_DENYLIST="$(printf 'zz-canary-term-7f3a \t')" bash "$SCRIPT" "$PERIOD_FILE" 2>/dev/null)"
+out="$(OPSVISION_DENYLIST="$(printf ' \tzz-canary-term-7f3a \t')" bash "$SCRIPT" "$PERIOD_FILE" 2>/dev/null)"
 rc=$?
 if [ "$rc" -eq 1 ]; then pass "padded term exits 1"; else fail "padded term: expected exit 1, got $rc"; fi
 if [ "$out" = "$PERIOD_FILE:1:zz-canary-term-7f3a" ]; then pass "padded term matches the bare name"; else fail "padded term: output is not the trimmed file:line:term"; fi
 out="$(OPSVISION_DENYLIST="$(printf 'zz-canary-term-7f3a\r')" bash "$SCRIPT" "$PERIOD_FILE" 2>/dev/null)"
 rc=$?
-if [ "$rc" -eq 1 ]; then pass "CRLF term exits 1"; else fail "CRLF term: expected exit 1, got $rc"; fi
-if [ "$out" = "$PERIOD_FILE:1:zz-canary-term-7f3a" ]; then pass "CRLF term matches the bare name"; else fail "CRLF term: output is not the trimmed file:line:term"; fi
+if [ "$rc" -eq 1 ]; then pass "CR-terminated term exits 1"; else fail "CR-terminated term: expected exit 1, got $rc"; fi
+if [ "$out" = "$PERIOD_FILE:1:zz-canary-term-7f3a" ]; then pass "CR-terminated term matches the bare name"; else fail "CR-terminated term: output is not the trimmed file:line:term"; fi
 
 NO_TERMS_MSG='check-denylist: the denylist has no terms, so nothing was scanned'
 out="$(OPSVISION_DENYLIST="$(printf '  \n\t\n')" bash "$SCRIPT" --quiet 2>&1)"
