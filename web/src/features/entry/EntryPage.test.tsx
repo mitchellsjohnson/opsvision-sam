@@ -156,6 +156,7 @@ describe('EntryPage with a locked month', () => {
     setup(ROUTE)
     await screen.findByRole('button', { name: 'Lock month' })
     expect(screen.queryByText(/is locked/)).toBeNull()
+    expect(screen.queryByText('This month is not locked.')).toBeNull()
     expect(valueInput().getAttribute('aria-readonly')).toBeNull()
   })
 })

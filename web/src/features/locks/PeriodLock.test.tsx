@@ -33,11 +33,40 @@ describe('PeriodLock', () => {
     expect((await axe(container)).violations).toEqual([])
   })
 
-  it('shows nothing for an open month on Enter data', async () => {
-    state.role = 'contributor'
-    setup([])
-    await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
-    expect(screen.queryByText(/is locked/)).toBeNull()
+  describe('on an open month', () => {
+    const OPEN = 'This month is not locked.'
+
+    /** September is locked, so its notice shows once the locks have loaded, whatever the role. */
+    async function setupOpen(where: 'entry' | 'report') {
+      server.use(...lockHandlers([periodLock('2026-M09')]).handlers)
+      renderApp(
+        <main>
+          <PeriodLockNotice {...MONTH} where={where} />
+          <PeriodLockNotice scorecardId="sc-main" period="2026-M09" periodLabel="Sep 2026" where={where} />
+          <PeriodLockControl {...MONTH} />
+        </main>,
+      )
+      await screen.findByText(/^Sep 2026 is locked\./)
+    }
+
+    it('tells an admin on the report that the month is not locked', async () => {
+      await setupOpen('report')
+      expect(screen.getByRole('button', { name: 'Lock month' })).toBeTruthy()
+      expect(screen.getByText(OPEN).getAttribute('role')).toBe('status')
+    })
+
+    it('shows an admin no notice on Enter data, only the Lock month control', async () => {
+      await setupOpen('entry')
+      expect(screen.getByRole('button', { name: 'Lock month' })).toBeTruthy()
+      expect(screen.queryByText(OPEN)).toBeNull()
+    })
+
+    it.each(['entry', 'report'] as const)('shows a contributor no notice and no control on %s', async (where) => {
+      state.role = 'contributor'
+      await setupOpen(where)
+      expect(screen.queryByText(OPEN)).toBeNull()
+      expect(screen.queryByRole('button', { name: /lock month/i })).toBeNull()
+    })
   })
 
   it('keeps the dialog open and says why when the lock is refused', async () => {
