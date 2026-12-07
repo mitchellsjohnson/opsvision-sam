@@ -839,6 +839,19 @@ func (s *Server) GetDataEntry(ctx context.Context, req GetDataEntryRequestObject
 		}
 		grid.Rows = append(grid.Rows, row)
 	}
+	if len(grid.Rows) > 0 {
+		ci, err := s.loadCloseIndex(ctx, *p.Tenant, sc.ID)
+		if err != nil {
+			return nil, err
+		}
+		metrics := make(map[string]domain.Metric, len(vi.v.Content.Metrics))
+		for _, m := range vi.v.Content.Metrics {
+			metrics[m.Key] = m
+		}
+		for i := range grid.Rows {
+			ci.entryClose(&grid.Rows[i], metrics, month)
+		}
+	}
 	if len(typedDerived) > 0 {
 		vals, err := s.recordsValues(ctx, *p.Tenant, sc.ID, vi, typedDerived)
 		if err != nil {
