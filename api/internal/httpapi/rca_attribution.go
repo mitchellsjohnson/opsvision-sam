@@ -135,10 +135,25 @@ func (e *explainer) cardSummary(v domain.MethodologyVersion, m domain.Metric, pe
 // core computes a cell's attribution with every incident and record (not
 // paged), and, when children is set, its worst three readable children.
 func (e *explainer) core(v domain.MethodologyVersion, m domain.Metric, subject string, per period.Period, children bool) (CellAttribution, error) {
+	out, below, err := e.own(v, m, subject, per)
+	if err != nil {
+		return CellAttribution{}, err
+	}
+	if children && len(below) > 0 {
+		if err := e.addChildren(&out, v, m, below, per); err != nil {
+			return CellAttribution{}, err
+		}
+	}
+	return out, nil
+}
+
+// own is a cell's attribution without its children, and the reporting
+// subjects below it.
+func (e *explainer) own(v domain.MethodologyVersion, m domain.Metric, subject string, per period.Period) (CellAttribution, []rca.SubjectFacts, error) {
 	month, _ := lastMonth(e.in.Cal, per)
 	ref, err := e.column(per)
 	if err != nil {
-		return CellAttribution{}, err
+		return CellAttribution{}, nil, err
 	}
 	var cell engine.Cell
 	name := e.names[subject]
@@ -148,7 +163,7 @@ func (e *explainer) core(v domain.MethodologyVersion, m domain.Metric, subject s
 	}
 	below := e.reportingBelow(m, subject, ref, month)
 	if i < 0 && len(below) == 0 {
-		return CellAttribution{}, notFound("this metric has no cell for this subject")
+		return CellAttribution{}, nil, notFound("this metric has no cell for this subject")
 	}
 
 	rule := m.Rule
@@ -196,15 +211,10 @@ func (e *explainer) core(v domain.MethodologyVersion, m domain.Metric, subject s
 		}
 		if downtime {
 			if err := e.rollupIncidents(&out, m, below, per); err != nil {
-				return CellAttribution{}, err
+				return CellAttribution{}, nil, err
 			}
 		}
-		if children {
-			if err := e.addChildren(&out, v, m, below, per); err != nil {
-				return CellAttribution{}, err
-			}
-		}
-		return out, nil
+		return out, below, nil
 	}
 
 	gin := rca.GapInput{Metric: mm, Cell: facts, StatusLabel: label, Threshold: threshold,
@@ -218,7 +228,7 @@ func (e *explainer) core(v domain.MethodologyVersion, m domain.Metric, subject s
 		if reported, from, ok := reportedOf(v, m, cell, downMeasure, pm); ok {
 			incs, err := e.incidentsOf(m.Key)
 			if err != nil {
-				return CellAttribution{}, err
+				return CellAttribution{}, nil, err
 			}
 			d := rca.CountDowntime(w, pm, reported, incs[subject])
 			dt, gin.Downtime, gin.FromValue = &d, &d, from == RcaGapReportedFromValue
@@ -227,11 +237,11 @@ func (e *explainer) core(v domain.MethodologyVersion, m domain.Metric, subject s
 		}
 	case downtime:
 		if err := e.rollupIncidents(&out, m, below, per); err != nil {
-			return CellAttribution{}, err
+			return CellAttribution{}, nil, err
 		}
 	default:
 		if err := e.recordsEvidence(&out, &gin, v, mm, subject, per, month, len(below) == 0); err != nil {
-			return CellAttribution{}, err
+			return CellAttribution{}, nil, err
 		}
 	}
 	g := rca.GapOf(gin)
@@ -250,12 +260,7 @@ func (e *explainer) core(v domain.MethodologyVersion, m domain.Metric, subject s
 	if dt != nil {
 		e.downtimeRows(&out, *dt, g, subject, per)
 	}
-	if children && len(below) > 0 {
-		if err := e.addChildren(&out, v, m, below, per); err != nil {
-			return CellAttribution{}, err
-		}
-	}
-	return out, nil
+	return out, below, nil
 }
 
 // cellShort says whether a rated cell is short of perfect: not at its best
