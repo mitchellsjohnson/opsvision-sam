@@ -9,7 +9,12 @@ an AI guide named SAM, a wise owl who helps teams understand their numbers.
 - Frontend: React (`web/`)
 - Backend: Go on AWS (`api/`)
 - Auth: Auth0
-- AI: Amazon Bedrock
+- AI: Ask SAM calls the Anthropic Messages API for Claude. Requests go to
+  `https://api.anthropic.com` unless `OPSVISION_ASSISTANT_BASE_URL` sets another
+  base URL. Each member saves their own Claude API key. The API encrypts each
+  key with AWS KMS, or with AES-256-GCM when no KMS key is set, as in local
+  development. A tenant admin selects the model. The
+  [assistant variables](docs/deploy/environment.md#assistant) list the settings.
 
 ## Status
 
