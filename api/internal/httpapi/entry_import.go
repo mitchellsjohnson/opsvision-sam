@@ -469,7 +469,7 @@ func (s *Server) ApplyEntryImport(ctx context.Context, req ApplyEntryImportReque
 	if err != nil {
 		return nil, err
 	}
-	if !ok || plan.ID != req.Body.PlanId || plan.ScorecardID != sc.ID {
+	if !ok || plan.ID != req.Body.PlanId || plan.ImportID != im.ID || plan.ScorecardID != sc.ID {
 		return nil, previewOutOfDate("this is not the latest preview of the import; preview it again")
 	}
 
@@ -527,6 +527,9 @@ func (s *Server) applyEntryImport(ctx context.Context, p auth.Principal, scoreca
 		if !allowed[c.Key] {
 			return changeset.ApplyResult{}, previewOutOfDate("your access or the methodology changed since the preview; preview the import again")
 		}
+		// A store that splits a batch into transactions may not see a key
+		// written twice as a conflict.
+		delete(allowed, c.Key)
 	}
 	if len(plan.Changes) == 0 {
 		return changeset.ApplyResult{Status: changeset.StatusApplied, Findings: []changeset.Finding{}}, nil
