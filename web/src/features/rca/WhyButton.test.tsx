@@ -84,7 +84,7 @@ describe('WhyButton: exec summary states on company-standing surfaces', () => {
     const admin = renderButton({ summary: { ...written, state: 'stale', canEdit: true } })
     expect(screen.getByText('Review').className).toContain('border-status-y')
     expect(admin.button?.getAttribute('aria-label')).toBe(
-      'Why Uptime is 99.06% in Oct 2026: exec summary by Avery Admin. Exec summary may be out of date',
+      'Why Uptime is 99.06% in Oct 2026: exec summary by Avery Admin. Review: exec summary may be out of date',
     )
     admin.unmount()
     renderButton({ summary: { ...written, state: 'stale', canEdit: false } })

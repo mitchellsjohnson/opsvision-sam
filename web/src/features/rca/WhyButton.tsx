@@ -94,7 +94,7 @@ export function WhyButton({
   const [el, setEl] = useState<HTMLButtonElement | null>(null)
   const openAnchor = useWhyCardAnchor()
   if (!summary && !attribution) return null
-  const name = whyName({ summary, subjectName: nameSubject ? subjectName : undefined, valueDisplay, periodLabel })
+  const name = whyName({ summary, subjectName: nameSubject ? subjectName : undefined, valueDisplay, periodLabel, compact })
   const excerpt = summary && summary.state !== 'missing' ? summary.excerpt : ''
   const description = [excerpt, hint].filter(Boolean).join(' ')
   return (

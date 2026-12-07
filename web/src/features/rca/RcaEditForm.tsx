@@ -56,8 +56,12 @@ function toRows(links: RcaLink[]): LinkRow[] {
   return links.map((l) => ({ id: rowSeq++, ...l }))
 }
 
+function blank(r: LinkRow): boolean {
+  return r.title.trim() === '' && r.url.trim() === ''
+}
+
 function filled(rows: LinkRow[]): LinkRow[] {
-  return rows.filter((r) => r.title.trim() !== '' || r.url.trim() !== '')
+  return rows.filter((r) => !blank(r))
 }
 
 function toLinks(rows: LinkRow[]): RcaLink[] {
@@ -328,6 +332,17 @@ function EditForm({ scorecardId, summary, attribution, samEnabled, startDraft = 
     focusAfter.current = 'text'
   }
 
+  const addOrFocusBlankRow = () => {
+    const empty = rows.find(blank)
+    if (empty) {
+      formRef.current?.querySelector<HTMLElement>(`[data-row="${empty.id}"] input`)?.focus()
+      return
+    }
+    const row = { id: rowSeq++, title: '', url: '' }
+    focusAfter.current = { row: row.id }
+    setRows((rs) => [...rs, row])
+  }
+
   const textError = server.text ?? (submitted ? problems.text : undefined)
   const rowError = (row: LinkRow, field: 'title' | 'url'): string | undefined =>
     server.rows[row.id]?.[field] ??
@@ -521,12 +536,12 @@ function EditForm({ scorecardId, summary, attribution, samEnabled, startDraft = 
         </ul>
         <FieldError id={linksErrId} message={linksError} />
         <div className="mt-1 flex flex-wrap items-center gap-2">
-          {rows.length < RCA_LINKS_MAX && (
+          {filled(rows).length < RCA_LINKS_MAX && (
             <button
               ref={addRef}
               type="button"
               className="inline-flex h-7 items-center gap-1 rounded-md px-1 text-xs font-medium text-accent-deep hover:bg-accent/[0.06]"
-              onClick={() => setRows((rs) => [...rs, { id: rowSeq++, title: '', url: '' }])}
+              onClick={addOrFocusBlankRow}
             >
               <Plus aria-hidden="true" className="size-3.5" />
               Add link
