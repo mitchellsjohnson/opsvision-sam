@@ -28,6 +28,8 @@ var (
 	ErrNotFound = errors.New("not found")
 	// ErrConflict means a uniqueness or optimistic-concurrency check failed.
 	ErrConflict = errors.New("conflict")
+	// ErrPeriodLocked means a write into a locked month was refused.
+	ErrPeriodLocked = errors.New("period locked")
 )
 
 // PendingUserPrefix prefixes the UserID of an invited member who has not yet
@@ -150,6 +152,34 @@ func (e *ConflictError) Error() string {
 // Is makes errors.Is(err, ErrConflict) true.
 func (e *ConflictError) Is(target error) bool { return target == ErrConflict }
 
+// PeriodLockedError is a write refused because months it touches are locked.
+// It matches ErrPeriodLocked under errors.Is.
+type PeriodLockedError struct {
+	Months []period.Period // sorted, distinct, at least one
+}
+
+func (e *PeriodLockedError) Error() string {
+	ms := make([]string, len(e.Months))
+	for i, m := range e.Months {
+		ms[i] = m.String()
+	}
+	return "period locked: " + strings.Join(ms, ", ")
+}
+
+func (e *PeriodLockedError) Is(target error) bool { return target == ErrPeriodLocked }
+
+// WriteGuard is a condition PutDataPoints checks atomically with its writes.
+type WriteGuard int
+
+const (
+	// RequireUnlocked refuses the writes with a *PeriodLockedError when the
+	// LastMonth of any write's period is locked in the scorecard. A store
+	// that commits a batch in several transactions checks each transaction's
+	// months as it commits, so a month locked part-way leaves the earlier
+	// transactions saved.
+	RequireUnlocked WriteGuard = iota + 1
+)
+
 // DataStore manages data points, their revision history, and overrides.
 type DataStore interface {
 	// PutDataPoints saves points with per-point revision checks. The saved
@@ -159,8 +189,9 @@ type DataStore interface {
 	// A deleted point is returned as its tombstone (Deleted true); a no-op
 	// delete is returned with Deleted true and Revision 0. A point written
 	// after a delete continues the revision numbering past the tombstone and
-	// behaves as new (it satisfies MustNotExist).
-	PutDataPoints(ctx context.Context, tenantID, scorecardID string, pts []DataWrite) ([]domain.DataPoint, error)
+	// behaves as new (it satisfies MustNotExist). Each guard must hold when
+	// the writes commit.
+	PutDataPoints(ctx context.Context, tenantID, scorecardID string, pts []DataWrite, guards ...WriteGuard) ([]domain.DataPoint, error)
 	// ListData returns current points and overrides whose Period.FY is in
 	// fiscalYears. Deleted points are not listed. Both slices are non-nil.
 	ListData(ctx context.Context, tenantID, scorecardID string, fiscalYears []int) ([]domain.DataPoint, []domain.Override, error)
@@ -455,6 +486,23 @@ func RCAPeriodEnd(p period.Period) (fy, month int) {
 		return p.FY, 12
 	}
 	return p.FY, p.Index
+}
+
+// LastMonth is the month that locks p: p itself for a month, else the last
+// month of the quarter, half, or year.
+func LastMonth(p period.Period) period.Period {
+	fy, idx := RCAPeriodEnd(p)
+	return period.Period{Grain: period.Month, FY: fy, Index: idx}
+}
+
+// WriteMonths returns the LastMonth of every write, sorted and distinct.
+func WriteMonths(ws []DataWrite) []period.Period {
+	out := make([]period.Period, 0, len(ws))
+	for _, w := range ws {
+		out = append(out, LastMonth(w.Point.Period))
+	}
+	slices.SortFunc(out, ComparePeriod)
+	return slices.Compact(out)
 }
 
 // RCAPeriodStart returns the first fiscal month of p as (fiscal year, month

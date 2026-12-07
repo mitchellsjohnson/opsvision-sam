@@ -1,11 +1,15 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"testing"
 
+	"opsvision/internal/domain"
 	"opsvision/internal/entryimport"
+	"opsvision/internal/period"
+	"opsvision/internal/store"
 )
 
 type periodLockJSON struct {
@@ -194,4 +198,67 @@ func TestReportRevisedAfterAdminEditOfLockedMonth(t *testing.T) {
 	if n := len(auditPayloads(t, e, "period.revise")); n != 1 {
 		t.Errorf("period.revise entries = %d, want 1", n)
 	}
+}
+
+// lockBeforeWrite locks month on the next data write to reach the store,
+// after the handler has checked the locks and before the write commits.
+type lockBeforeWrite struct {
+	store.Store
+	month period.Period
+	armed *bool
+}
+
+func (l lockBeforeWrite) PutDataPoints(ctx context.Context, tenantID, scorecardID string, pts []store.DataWrite, guards ...store.WriteGuard) ([]domain.DataPoint, error) {
+	if *l.armed {
+		*l.armed = false
+		lock := domain.PeriodLock{ScorecardID: scorecardID, Period: l.month, LockedBy: "u-t1-admin", LockedAt: testNow}
+		if _, _, err := l.Store.PutPeriodLock(ctx, tenantID, lock); err != nil {
+			return nil, err
+		}
+	}
+	return l.Store.PutDataPoints(ctx, tenantID, scorecardID, pts, guards...)
+}
+
+func TestPeriodLockedBetweenCheckAndWrite(t *testing.T) {
+	oct := period.Period{Grain: period.Month, FY: 2026, Index: 10}
+	newEnv := func(t *testing.T) (*testEnv, *bool) {
+		armed := new(bool)
+		e := newTestEnvWith(t, func(st store.Store) store.Store { return lockBeforeWrite{Store: st, month: oct, armed: armed} })
+		seedEntry(t, e)
+		return e, armed
+	}
+
+	t.Run("data:batch", func(t *testing.T) {
+		e, armed := newEnv(t)
+		*armed = true
+		got := e.expectError(t, 409, "period_locked", e.tokens["t1-contributor"], "POST", batchPath, batchBody(
+			wr("on_time", "prod-1", "2026-M11", 4, 0), wr("on_time", "prod-1", "2026-M10", 5, 0),
+		))
+		wantLocked(t, got, "2026-M10")
+		e.wantNotStored(t, "on_time", "prod-1", "2026-M11")
+		e.wantNotStored(t, "on_time", "prod-1", "2026-M10")
+		if n := len(auditPayloads(t, e, "data.batch")); n != 0 {
+			t.Errorf("data.batch audits = %d, want 0", n)
+		}
+	})
+
+	t.Run("entry import apply", func(t *testing.T) {
+		e, armed := newEnv(t)
+		contributor := e.tokens["t1-contributor"]
+		pv := e.preview(t, contributor, e.upload(t, contributor, contributorOctoberFile(t, e)), "2026-M10")
+		*armed = true
+		got := e.expectError(t, 409, "period_locked", contributor, "POST", "/scorecards/ops/entry/imports/"+pv.ImportID+"/apply", map[string]string{"planId": pv.PlanID})
+		wantLocked(t, got, "2026-M10")
+		e.wantNotStored(t, "on_time", "prod-1", "2026-M10")
+		if n := len(importApplyAudits(t, e)); n != 0 {
+			t.Errorf("import.apply audits = %d, want 0", n)
+		}
+	})
+
+	t.Run("admin writes stay allowed", func(t *testing.T) {
+		e, armed := newEnv(t)
+		*armed = true
+		e.expect(t, 200, e.tokens["t1-admin"], "POST", batchPath, batchBody(wr("on_time", "prod-1", "2026-M10", 5, 0)), nil)
+		e.wantStored(t, "on_time", "prod-1", "2026-M10", 5, domain.SourceGrid)
+	})
 }

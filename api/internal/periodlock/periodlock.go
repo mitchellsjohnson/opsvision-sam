@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 
 	"opsvision/internal/domain"
 	"opsvision/internal/period"
@@ -22,7 +21,7 @@ type Set struct {
 func New(locks []domain.PeriodLock) Set {
 	s := Set{byMonth: make(map[period.Period]domain.PeriodLock, len(locks))}
 	for _, l := range locks {
-		s.byMonth[lastMonth(l.Period)] = l
+		s.byMonth[store.LastMonth(l.Period)] = l
 	}
 	return s
 }
@@ -35,14 +34,9 @@ func Load(ctx context.Context, st store.PeriodLockStore, tenantID, scorecardID s
 	return New(ls), nil
 }
 
-func lastMonth(p period.Period) period.Period {
-	fy, idx := store.RCAPeriodEnd(p)
-	return period.Period{Grain: period.Month, FY: fy, Index: idx}
-}
-
 // Covering returns the lock of p's last month, if it is locked.
 func (s Set) Covering(p period.Period) (domain.PeriodLock, bool) {
-	l, ok := s.byMonth[lastMonth(p)]
+	l, ok := s.byMonth[store.LastMonth(p)]
 	return l, ok
 }
 
@@ -59,13 +53,13 @@ func (s Set) Months(ps ...period.Period) []period.Period {
 }
 
 // Refuse is nil when the caller is an admin or none of ps is locked, and
-// otherwise a *Refusal naming the locked months.
+// otherwise a *store.PeriodLockedError naming the locked months.
 func (s Set) Refuse(admin bool, ps ...period.Period) error {
 	if admin {
 		return nil
 	}
 	if ms := s.Months(ps...); len(ms) > 0 {
-		return &Refusal{Months: ms}
+		return &store.PeriodLockedError{Months: ms}
 	}
 	return nil
 }
@@ -76,23 +70,10 @@ func (s Set) Refuse(admin bool, ps ...period.Period) error {
 func (s Set) Frozen(wrote ...period.Period) func(period.Period) bool {
 	exempt := map[period.Period]bool{}
 	for _, p := range wrote {
-		exempt[lastMonth(p)] = true
+		exempt[store.LastMonth(p)] = true
 	}
 	return func(p period.Period) bool {
 		_, locked := s.Covering(p)
-		return locked && !exempt[lastMonth(p)]
+		return locked && !exempt[store.LastMonth(p)]
 	}
-}
-
-// Refusal is a non-admin write into locked months.
-type Refusal struct {
-	Months []period.Period // sorted, distinct, at least one
-}
-
-func (r *Refusal) Error() string {
-	ms := make([]string, len(r.Months))
-	for i, m := range r.Months {
-		ms[i] = m.String()
-	}
-	return "period locked: " + strings.Join(ms, ", ")
 }

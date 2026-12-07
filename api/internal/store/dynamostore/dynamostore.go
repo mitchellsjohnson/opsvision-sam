@@ -56,6 +56,9 @@ const (
 	// call. Each point is two items (current + history); DynamoDB allows 100
 	// items per transaction.
 	maxPointsPerTx = 50
+	// maxGuardedPointsPerTx leaves room for a lock check per point, since
+	// each point may end in a month of its own.
+	maxGuardedPointsPerTx = 33
 	// batchGetLimit is DynamoDB's per-request key limit for BatchGetItem.
 	batchGetLimit = 100
 	// maxAuditMonths bounds the audit partitions one ListAudit call reads.
@@ -122,7 +125,8 @@ func isConditionFailed(err error) bool {
 	return errors.As(err, &ccf)
 }
 
-// canceledError is a TransactionCanceledException with its reason codes.
+// canceledError is a TransactionCanceledException with its reason codes, one
+// per transaction item in order.
 type canceledError struct {
 	codes []string
 	err   error
@@ -183,9 +187,11 @@ func (s *Store) transact(ctx context.Context, items []types.TransactWriteItem) e
 		}
 		ce := &canceledError{err: err}
 		for _, r := range tce.CancellationReasons {
+			code := ""
 			if r.Code != nil {
-				ce.codes = append(ce.codes, *r.Code)
+				code = *r.Code
 			}
+			ce.codes = append(ce.codes, code)
 		}
 		if !ce.transient() || attempt >= s.maxAttempts {
 			return ce
@@ -944,7 +950,10 @@ func (s *Store) txItems(tid, scID string, steps []step) ([]types.TransactWriteIt
 // re-planned against freshly read state: a write whose expectation no longer
 // holds becomes a *ConflictError, while a still-valid write (for example an
 // Unconditional one) is retried with the new revision.
-func (s *Store) PutDataPoints(ctx context.Context, tenantID, scorecardID string, pts []store.DataWrite) ([]domain.DataPoint, error) {
+//
+// With store.RequireUnlocked each chunk also checks, in the same transaction,
+// that no lock item exists for the months its points end in.
+func (s *Store) PutDataPoints(ctx context.Context, tenantID, scorecardID string, pts []store.DataWrite, guards ...store.WriteGuard) ([]domain.DataPoint, error) {
 	if len(pts) == 0 {
 		return []domain.DataPoint{}, nil
 	}
@@ -955,13 +964,23 @@ func (s *Store) PutDataPoints(ctx context.Context, tenantID, scorecardID string,
 	if len(conflicts) > 0 {
 		return nil, &store.ConflictError{Conflicts: conflicts}
 	}
+	unlocked := slices.Contains(guards, store.RequireUnlocked)
+	chunk := maxPointsPerTx
+	if unlocked {
+		chunk = maxGuardedPointsPerTx
+	}
 
 	attempts := 0
 	for start := 0; start < len(steps); {
-		end := min(start+maxPointsPerTx, len(steps))
+		end := min(start+chunk, len(steps))
 		items, err := s.txItems(tenantID, scorecardID, steps[start:end])
 		if err != nil {
 			return nil, err
+		}
+		var months []period.Period
+		if unlocked {
+			months = stepMonths(steps[start:end])
+			items = append(s.unlockedChecks(tenantID, scorecardID, months), items...)
 		}
 		if len(items) > 0 { // a chunk of only no-op deletes writes nothing
 			err = s.transact(ctx, items)
@@ -973,6 +992,9 @@ func (s *Store) PutDataPoints(ctx context.Context, tenantID, scorecardID string,
 		ce := asCanceled(err)
 		if ce == nil || !ce.retryable() {
 			return nil, err
+		}
+		if locked := ce.lockedMonths(months); len(locked) > 0 {
+			return nil, &store.PeriodLockedError{Months: locked}
 		}
 		if attempts++; attempts >= s.maxAttempts {
 			return nil, fmt.Errorf("dynamostore: put data points: %w: gave up after %d contended attempts", store.ErrConflict, attempts)
@@ -995,6 +1017,40 @@ func (s *Store) PutDataPoints(ctx context.Context, tenantID, scorecardID string,
 		saved[i] = clonePoint(st.saved)
 	}
 	return saved, nil
+}
+
+func stepMonths(steps []step) []period.Period {
+	ws := make([]store.DataWrite, len(steps))
+	for i, st := range steps {
+		ws[i] = st.write
+	}
+	return store.WriteMonths(ws)
+}
+
+// unlockedChecks are the transaction items requiring each month's lock item
+// to be absent, in the order of months.
+func (s *Store) unlockedChecks(tenantID, scorecardID string, months []period.Period) []types.TransactWriteItem {
+	out := make([]types.TransactWriteItem, len(months))
+	for i, m := range months {
+		out[i] = types.TransactWriteItem{ConditionCheck: &types.ConditionCheck{
+			TableName:           &s.table,
+			Key:                 s.keyOf(tenantPK(tenantID), periodLockSK(scorecardID, m)),
+			ConditionExpression: ptrTo(notExists),
+		}}
+	}
+	return out
+}
+
+// lockedMonths returns the months whose check, the first len(months) items
+// of the canceled transaction, failed.
+func (e *canceledError) lockedMonths(months []period.Period) []period.Period {
+	var out []period.Period
+	for i, m := range months {
+		if i < len(e.codes) && e.codes[i] == codeConditionFailed {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // ListData implements store.DataStore. Each requested fiscal year is one

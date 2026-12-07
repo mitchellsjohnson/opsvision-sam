@@ -100,6 +100,7 @@ func Run(t *testing.T, newStore func(t *testing.T) store.Store) {
 		{"PeriodLockDelete", periodLockDelete},
 		{"PeriodLocksScoped", periodLocksScoped},
 		{"PeriodLocksSorted", periodLocksSorted},
+		{"PeriodLockGuardsWrites", periodLockGuardsWrites},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, newStore(t)) })
@@ -2964,4 +2965,66 @@ func periodLocksSorted(t *testing.T, s store.Store) {
 	list, err := s.ListPeriodLocks(ctx, tn, "sc")
 	must(t, err)
 	wantEq(t, "sorted", lockPeriods(list), []string{"sc/2026-M02", "sc/2026-M10", "sc/2027-M01"})
+}
+
+func periodLockGuardsWrites(t *testing.T, s store.Store) {
+	ctx := context.Background()
+	tn, other := newTenant(t, s), newTenant(t, s)
+	oct, nov, dec := month(2026, 10), month(2026, 11), month(2026, 12)
+	q4 := period.Period{Grain: period.Quarter, FY: 2026, Index: 4}
+	for _, c := range []struct {
+		tenant string
+		lock   domain.PeriodLock
+	}{
+		{tn, periodLock("sc", oct, "user-a", "")},
+		{tn, periodLock("sc", dec, "user-a", "")},
+		{tn, periodLock("sc-other", nov, "user-a", "")},
+		{other, periodLock("sc", nov, "user-b", "")},
+	} {
+		_, _, err := s.PutPeriodLock(ctx, c.tenant, c.lock)
+		must(t, err)
+	}
+	batch := []store.DataWrite{
+		{Point: point("m1", "u1", nov, 1), ExpectedRevision: store.MustNotExist},
+		{Point: point("m1", "u1", q4, 2), ExpectedRevision: store.MustNotExist},
+		{Point: point("m1", "u1", oct, 3), ExpectedRevision: store.MustNotExist},
+	}
+
+	saved, err := s.PutDataPoints(ctx, tn, "sc", batch, store.RequireUnlocked)
+	wantErr(t, err, store.ErrPeriodLocked)
+	if saved != nil {
+		t.Fatalf("saved = %+v when locked, want nil", saved)
+	}
+	var le *store.PeriodLockedError
+	if !errors.As(err, &le) {
+		t.Fatalf("err = %v, want a *store.PeriodLockedError", err)
+	}
+	wantEq(t, "locked months, the quarter's by its last month", le.Months, []period.Period{oct, dec})
+	wantEq(t, "nothing written", current(t, s, tn, "sc", 2026), []domain.DataPoint{})
+	hist, err := s.History(ctx, tn, "sc", "m1", "u1", nov)
+	must(t, err)
+	wantEq(t, "no history for the open month", len(hist), 0)
+
+	saved, err = s.PutDataPoints(ctx, tn, "sc", batch[:1], store.RequireUnlocked)
+	must(t, err)
+	wantEq(t, "open month saved past other scorecards' and tenants' locks", len(saved), 1)
+
+	_, _, err = s.DeletePeriodLock(ctx, tn, "sc", oct)
+	must(t, err)
+	_, err = s.PutDataPoints(ctx, tn, "sc", batch[2:], store.RequireUnlocked)
+	must(t, err)
+
+	saved, err = s.PutDataPoints(ctx, tn, "sc", batch[1:2])
+	must(t, err)
+	wantEq(t, "unguarded write into a locked month saved", len(saved), 1)
+	wantEq(t, "all three stored", len(current(t, s, tn, "sc", 2026)), 3)
+
+	// Each point in a month of its own: the most lock checks a batch can need.
+	var many []store.DataWrite
+	for i := range 70 {
+		many = append(many, store.DataWrite{Point: point("m2", "u1", month(2020+i/12, i%12+1), float64(i)), ExpectedRevision: store.MustNotExist})
+	}
+	saved, err = s.PutDataPoints(ctx, tn, "sc", many, store.RequireUnlocked)
+	must(t, err)
+	wantEq(t, "large guarded batch saved", len(saved), len(many))
 }

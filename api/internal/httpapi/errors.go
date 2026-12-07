@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"opsvision/internal/period"
-	"opsvision/internal/periodlock"
 	"opsvision/internal/store"
 )
 
@@ -148,12 +147,12 @@ func requestErrorHandler(w http.ResponseWriter, _ *http.Request, _ error) {
 // internal error with a generic message (details are logged, never sent).
 func responseErrorHandler(w http.ResponseWriter, r *http.Request, err error) {
 	var ae *apiError
-	var refusal *periodlock.Refusal
+	var locked *store.PeriodLockedError
 	switch {
 	case errors.As(err, &ae):
 		writeError(w, ae)
-	case errors.As(err, &refusal):
-		writeError(w, refuseLocked(refusal.Months, nil))
+	case errors.As(err, &locked):
+		writeError(w, refuseLocked(locked.Months, nil))
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, notFound("not found"))
 	case errors.Is(err, store.ErrConflict):

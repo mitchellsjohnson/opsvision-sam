@@ -59,8 +59,9 @@ func Apply(ctx context.Context, st store.Store, tenantID, scorecardID string, cs
 }
 
 // ApplyVia is Apply recording the audit entry on channel (the caller's
-// channel, such as "token" or "mcp"); "" records "import".
-func ApplyVia(ctx context.Context, st store.Store, tenantID, scorecardID string, cs ChangeSet, actor, channel string) (ApplyResult, error) {
+// channel, such as "token" or "mcp"); "" records "import". The data writes
+// are saved under guards.
+func ApplyVia(ctx context.Context, st store.Store, tenantID, scorecardID string, cs ChangeSet, actor, channel string, guards ...store.WriteGuard) (ApplyResult, error) {
 	res := ApplyResult{Findings: []Finding{}}
 	if channel == "" {
 		channel = auditChannel
@@ -108,7 +109,7 @@ func ApplyVia(ctx context.Context, st store.Store, tenantID, scorecardID string,
 			}
 			writes[i] = w
 		}
-		saved, err := st.PutDataPoints(ctx, tenantID, scorecardID, writes)
+		saved, err := st.PutDataPoints(ctx, tenantID, scorecardID, writes, guards...)
 		if err != nil {
 			return res, fmt.Errorf("saving data points: %w", err)
 		}

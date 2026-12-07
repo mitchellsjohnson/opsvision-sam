@@ -188,9 +188,9 @@ type countingDataStore struct {
 	puts *int
 }
 
-func (s countingDataStore) PutDataPoints(ctx context.Context, tenantID, scorecardID string, pts []store.DataWrite) ([]domain.DataPoint, error) {
+func (s countingDataStore) PutDataPoints(ctx context.Context, tenantID, scorecardID string, pts []store.DataWrite, guards ...store.WriteGuard) ([]domain.DataPoint, error) {
 	*s.puts++
-	return s.Store.PutDataPoints(ctx, tenantID, scorecardID, pts)
+	return s.Store.PutDataPoints(ctx, tenantID, scorecardID, pts, guards...)
 }
 
 // memstore refuses a key written twice in one batch anyway, so only a

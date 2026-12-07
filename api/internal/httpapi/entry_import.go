@@ -606,7 +606,7 @@ func (s *Server) applyEntryImport(ctx context.Context, p auth.Principal, scoreca
 		CreatedAt: now,
 		Data:      plan.Writes(p.UserID, now),
 	}
-	res, err := changeset.ApplyVia(ctx, s.store, p.Tenant.ID, scorecardID, cs, p.UserID, p.Channel)
+	res, err := changeset.ApplyVia(ctx, s.store, p.Tenant.ID, scorecardID, cs, p.UserID, p.Channel, lockGuards(admin)...)
 	if err != nil || !admin {
 		return res, err
 	}

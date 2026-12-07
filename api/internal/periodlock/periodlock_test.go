@@ -7,6 +7,7 @@ import (
 
 	"opsvision/internal/domain"
 	"opsvision/internal/period"
+	"opsvision/internal/store"
 )
 
 func m(fy, i int) period.Period { return period.Period{Grain: period.Month, FY: fy, Index: i} }
@@ -73,9 +74,9 @@ func TestRefuse(t *testing.T) {
 	if err := s.Refuse(false, m(2026, 11), q(2026, 2)); err != nil {
 		t.Errorf("open months refused: %v", err)
 	}
-	var r *Refusal
+	var r *store.PeriodLockedError
 	if err := s.Refuse(false, q(2026, 4), m(2026, 11), m(2026, 10)); !errors.As(err, &r) {
-		t.Fatalf("contributor into locked months: err = %v, want *Refusal", err)
+		t.Fatalf("contributor into locked months: err = %v, want *store.PeriodLockedError", err)
 	}
 	if want := []period.Period{m(2026, 10), m(2026, 12)}; !slices.Equal(r.Months, want) {
 		t.Errorf("refused months = %v, want %v", r.Months, want)

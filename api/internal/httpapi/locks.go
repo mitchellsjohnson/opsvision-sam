@@ -9,6 +9,7 @@ import (
 	"opsvision/internal/domain"
 	"opsvision/internal/period"
 	"opsvision/internal/periodlock"
+	"opsvision/internal/store"
 )
 
 func apiPeriodLock(l domain.PeriodLock) PeriodLock {
@@ -147,6 +148,15 @@ func (s *Server) auditRevision(ctx context.Context, p auth.Principal, scorecardI
 		Keys     []string `json:"keys"`
 	}{via, importID, periods, keys[:min(len(keys), maxRevisionKeys)]}
 	return s.audit(ctx, p, p.Tenant.ID, "period.revise", "scorecard", scorecardID, nil, after)
+}
+
+// lockGuards make a non-admin's data writes fail at commit when a month they
+// touch was locked after the handler checked.
+func lockGuards(admin bool) []store.WriteGuard {
+	if admin {
+		return nil
+	}
+	return []store.WriteGuard{store.RequireUnlocked}
 }
 
 func lockedKeys(locks periodlock.Set, pts []domain.DataPoint) []string {

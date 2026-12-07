@@ -1184,6 +1184,11 @@ export interface paths {
          *     `writes[3]`), writing nothing. A batch with any such write saves
          *     nothing. An admin's write into a locked month is saved and recorded
          *     as a `period.revise` audit entry.
+         *
+         *     A month locked while a non-admin's batch is being saved also refuses
+         *     it with `period_locked`, but a store that commits a large batch in
+         *     several transactions may already have saved the writes it committed
+         *     before the lock.
          */
         post: operations["batchSaveData"];
         delete?: never;

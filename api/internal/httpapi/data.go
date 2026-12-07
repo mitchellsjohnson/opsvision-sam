@@ -232,6 +232,7 @@ type writeSet struct {
 	writes        []store.DataWrite
 	periods       []period.Period
 	lockedRevised []period.Period
+	guards        []store.WriteGuard
 }
 
 func (s *Server) prepareWrites(ctx context.Context, p auth.Principal, scorecardID string, body *DataBatchRequest, withData bool) (*writeSet, error) {
@@ -362,6 +363,7 @@ func (s *Server) prepareWrites(ctx context.Context, p auth.Principal, scorecardI
 	if admin {
 		ws.lockedRevised = locks.Months(ws.periods...)
 	}
+	ws.guards = lockGuards(admin)
 	return ws, nil
 }
 
@@ -433,7 +435,7 @@ func (s *Server) BatchSaveData(ctx context.Context, req BatchSaveDataRequestObje
 		return nil, err
 	}
 
-	saved, err := s.store.PutDataPoints(ctx, p.Tenant.ID, sc.ID, ws.writes)
+	saved, err := s.store.PutDataPoints(ctx, p.Tenant.ID, sc.ID, ws.writes, ws.guards...)
 	var ce *store.ConflictError
 	if errors.As(err, &ce) {
 		out := DataBatchConflicts{Conflicts: make([]DataConflict, 0, len(ce.Conflicts))}
