@@ -216,6 +216,70 @@ export function useSaveData(sc: string) {
   })
 }
 
+/** `report.xlsx` from `attachment; filename="report.xlsx"`; undefined when absent. */
+export function attachmentName(contentDisposition: string | null): string | undefined {
+  const m = /filename="([^"]+)"/.exec(contentDisposition ?? '')
+  return m?.[1]
+}
+
+/**
+ * Fetches the one-metric Excel sheet for Enter data. It goes through the API
+ * client so the request carries the bearer token; the caller saves the blob.
+ */
+export function useDownloadEntryTemplate(sc: string) {
+  const api = useApi()
+  return useMutation({
+    mutationFn: async ({ metric, fiscalYear }: { metric: string; fiscalYear: number }) => {
+      const { data, response } = await api.GET('/scorecards/{sc}/entry/template', {
+        params: { path: { sc }, query: { metric, fiscalYear } },
+        parseAs: 'blob',
+      })
+      if (data === undefined) throw await apiErrorFromResponse(response)
+      const fileName = attachmentName(response.headers.get('Content-Disposition')) ?? `${metric}-FY${fiscalYear}.xlsx`
+      return { blob: data, fileName }
+    },
+  })
+}
+
+/** Starts an Enter data import; the file goes to the returned upload URL. */
+export function useCreateEntryImport(sc: string) {
+  const api = useApi()
+  return useMutation({
+    mutationFn: (filename: string) =>
+      unwrap(api.POST('/scorecards/{sc}/entry/imports', { params: { path: { sc } }, body: { filename } })),
+  })
+}
+
+/** Compares an uploaded workbook with what is saved for one month; nothing is written. */
+export function usePreviewEntryImport(sc: string) {
+  const api = useApi()
+  return useMutation({
+    mutationFn: ({ id, period }: { id: string; period: string }) =>
+      unwrap(
+        api.POST('/scorecards/{sc}/entry/imports/{id}/preview', { params: { path: { sc, id } }, body: { period } }),
+      ),
+  })
+}
+
+/** Writes the changes of the latest preview; refreshes the entry grid and the scorecard view. */
+export function useApplyEntryImport(sc: string) {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, planId }: { id: string; planId: string }) =>
+      unwrap(
+        api.POST('/scorecards/{sc}/entry/imports/{id}/apply', { params: { path: { sc, id } }, body: { planId } }),
+      ),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['entry', sc] }),
+        queryClient.invalidateQueries({ queryKey: ['view', sc] }),
+        queryClient.invalidateQueries({ queryKey: ['contributions', sc] }),
+      ])
+    },
+  })
+}
+
 /** Computes the cells a batch would affect, without saving it. */
 export function usePreview(sc: string) {
   const api = useApi()
