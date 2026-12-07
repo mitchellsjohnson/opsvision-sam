@@ -628,8 +628,8 @@ export interface paths {
          * @description The attribution of one cell (metric, subject, period): the gap from
          *     its displayed value to its ideal or best status, the incidents and
          *     records behind it (5 incidents and 10 records on the first page,
-         *     then pages of up to 50 through the cursors, fewer when their JSON
-         *     would pass 20 KB), the rest that nothing
+         *     then pages of up to 50 through the cursors, fewer when the page
+         *     would pass 32 KB as JSON), the rest that nothing
          *     explains, the worst readable children at a roll-up, and the
          *     metric's exec summary for the period as context. A cell with
          *     nothing to explain is 200 with `attribution: none`. Any member who
@@ -668,7 +668,7 @@ export interface paths {
          *     the month that closes a period requires its summary.
          *     `counts` covers every metric whatever `state`;
          *     `countsOnly=true` returns the counts only. Without `full`, each row
-         *     carries an excerpt and the first 3 links; with `full`, the whole
+         *     carries an excerpt and the first 3 links of at most 2,048 bytes as JSON; with `full`, the whole
          *     text and every link, 16 rows a page. `revision` reads the summaries
          *     frozen into that published revision. Any member; rows of metrics
          *     whose company cell the caller cannot read are left out.
@@ -2778,7 +2778,7 @@ export interface components {
                 written: number;
                 optional: number;
             };
-            /** @description Empty when countsOnly=true. Without full: an excerpt (at most 64 characters) in text and the first 3 links. With full: the whole text and all links, 16 per page. */
+            /** @description Empty when countsOnly=true. Without full: an excerpt (at most 64 characters) in text and the first 3 links of at most 2,048 bytes as JSON. With full: the whole text and all links, 16 per page. */
             items: components["schemas"]["MetricSummary"][];
             nextCursor?: string;
         };
@@ -2807,16 +2807,17 @@ export interface components {
             reportedFrom?: "measure" | "value" | null;
         };
         RcaIncident: {
+            /** @description Cut at 64 runes or 192 bytes as JSON, ending in an ellipsis. */
             source: string;
-            /** @description Cut at 128 runes: 119, an ellipsis and 8 hex digits of its SHA-256, so cut IDs stay distinct. */
+            /** @description Cut at 128 runes or 384 bytes as JSON, ending in an ellipsis and 8 hex digits of its SHA-256, so cut IDs stay distinct. */
             externalId: string;
-            /** @description groupKey when set, else externalId. Cut at 128 runes, ending in an ellipsis. */
+            /** @description groupKey when set, else externalId. Cut at 128 runes or 384 bytes as JSON, ending in an ellipsis. */
             key: string;
-            /** @description Cut at 200 runes, ending in an ellipsis. */
+            /** @description Cut at 200 runes or 600 bytes as JSON, ending in an ellipsis. */
             title: string;
-            /** @description https only; empty when the record has none or another scheme. */
+            /** @description https only; empty when the record has none, another scheme, or a link over 2,048 bytes as JSON. */
             url: string;
-            /** @description Cut at 64 runes, ending in an ellipsis. */
+            /** @description Cut at 64 runes or 192 bytes as JSON, ending in an ellipsis. */
             severity: string;
             /** @enum {string} */
             state: "open" | "done" | "cancelled";
@@ -2846,9 +2847,11 @@ export interface components {
             withinTolerance: boolean;
         };
         /**
-         * @description One record on a card. Its contribution's externalId is cut like an
-         *     incident's (128 runes, ending in 8 hex digits of its hash), its title
-         *     at 200 runes and its priority at 64, and its url is https only.
+         * @description One record on a card. Its contribution's source, externalId, title
+         *     and priority are cut like an incident's (128 runes or 384 bytes as
+         *     JSON for the ID, ending in 8 hex digits of its hash; 200 and 600 for
+         *     the title; 64 and 192 for the source and priority), and its url is
+         *     https only and dropped over 2,048 bytes as JSON.
          */
         RcaRecord: {
             contribution: components["schemas"]["RecordContribution"];
@@ -2879,13 +2882,13 @@ export interface components {
             /** @enum {string} */
             attribution: "available" | "none";
             gap: components["schemas"]["RcaGap"];
-            /** @description 5 at most on the first page, then up to 50 a page; a page stops before its incidents and records pass 20 KB as JSON, and has at least one. */
+            /** @description 5 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 32 KB as JSON (measured with the rest of the page), and has at least one. */
             incidents: components["schemas"]["RcaIncident"][];
             incidentsTotal: number;
             incidentsCursor?: string;
             unexplained?: components["schemas"]["RcaRemainder"] | null;
             excess?: components["schemas"]["RcaRemainder"] | null;
-            /** @description 10 at most on the first page, then up to 50 a page; a page stops before its incidents and records pass 20 KB as JSON, and has at least one. */
+            /** @description 10 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 32 KB as JSON (measured with the rest of the page), and has at least one. */
             records: components["schemas"]["RcaRecord"][];
             recordsTotal: number;
             recordsCursor?: string;
