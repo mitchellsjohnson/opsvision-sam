@@ -110,8 +110,6 @@ func TestCloseConfigEmpty(t *testing.T) {
 		}
 	}
 
-	var g EntryGrid
-	e.expect(t, 200, e.tokens["t1-admin"], "GET", "/scorecards/delivery/entry?period=2026-M09", nil, &g)
 	status, body := e.call(t, e.tokens["t1-admin"], "GET", "/scorecards/delivery/entry?period=2026-M09", nil)
 	if status != 200 || !strings.Contains(string(body), `"owners":[]`) || strings.Contains(string(body), "dueDate") {
 		t.Errorf("entry rows without close config: %s", body)
@@ -426,7 +424,20 @@ func TestCloseFormerOwner(t *testing.T) {
 	if got := ownerIDs(closeRow(t, g, "on_time", "prod-2").Owners); len(got) != 1 || got[0] != "u-t1-viewer" {
 		t.Errorf("prod-2 owners = %v", got)
 	}
-	e.expect(t, 200, e.tokens["t1-admin"], "GET", "/scorecards/delivery/view?periods=2026-M09", nil, nil)
+	var v ScorecardView
+	e.expect(t, 200, e.tokens["t1-admin"], "GET", "/scorecards/delivery/view?periods=2026-M09", nil, &v)
+	found := false
+	for _, r := range v.Rows {
+		if r.MetricKey == "on_time_pct" && r.SubjectId == "prod-1" {
+			found = true
+			if r.Owner == nil || *r.Owner != (OwnerRef{UserId: "u-t1-contributor", State: OwnerStateFormer}) {
+				t.Errorf("view prod-1 owner = %+v, want the former member", r.Owner)
+			}
+		}
+	}
+	if !found {
+		t.Error("view has no on_time_pct row for prod-1")
+	}
 }
 
 type conflictingStore struct {
@@ -700,5 +711,79 @@ func TestCloseOwnerNameFallback(t *testing.T) {
 		if tok != "t1-admin" && (status != 200 || strings.Contains(string(raw), "@example.test")) {
 			t.Errorf("%s: view %d leaks a member email: %s", tok, status, raw)
 		}
+	}
+}
+
+func TestCloseReadFilteringScopes(t *testing.T) {
+	e := newTestEnv(t)
+	seedDelivery(t, e)
+	ten := domain.DueRule{Kind: domain.DueBusinessDaysAfterMonthEnd, Days: 10}
+	if _, err := e.store.PutCloseConfig(context.Background(), "t1", domain.CloseConfig{
+		ScorecardID: "delivery",
+		Metrics: map[string]domain.MetricClose{
+			"on_time_pct":   {Owner: "u-t1-contributor", BySubject: map[string]string{"prod-1": "u-t1-admin", "prod-2": "u-t1-admin", "gone-1": "u-t1-viewer"}},
+			"reviews_score": {Due: ten, Owner: "u-t1-contributor"},
+			"app_defects":   {BySubject: map[string]string{"pay": "u-t1-viewer", "shop": "u-t1-viewer"}},
+		},
+	}, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	type seen struct {
+		metricLevel bool
+		subjects    []string
+	}
+	for _, c := range []struct {
+		name  string
+		role  domain.Role
+		scope domain.Scope
+		want  map[string]seen
+	}{
+		{"viewer scoped to a unit and a metric", domain.RoleViewer, domain.Scope{OrgUnitIDs: []string{"prod-2"}, MetricKeys: []string{"on_time_pct"}}, map[string]seen{
+			"on_time_pct": {true, []string{"prod-2"}},
+		}},
+		{"viewer scoped to a unit only", domain.RoleViewer, domain.Scope{OrgUnitIDs: []string{"prod-1"}}, map[string]seen{
+			"on_time_pct":   {true, []string{"prod-1"}},
+			"reviews_score": {true, []string{}},
+			"app_defects":   {false, []string{"pay"}},
+		}},
+		{"viewer scoped outside the item's unit", domain.RoleViewer, domain.Scope{OrgUnitIDs: []string{"prod-2"}}, map[string]seen{
+			"on_time_pct":   {true, []string{"prod-2"}},
+			"reviews_score": {true, []string{}},
+		}},
+		{"unscoped viewer", domain.RoleViewer, domain.Scope{}, map[string]seen{
+			"on_time_pct":   {true, []string{"prod-1", "prod-2"}},
+			"reviews_score": {true, []string{}},
+			"app_defects":   {false, []string{"pay"}},
+		}},
+		{"unscoped contributor", domain.RoleContributor, domain.Scope{}, map[string]seen{
+			"on_time_pct":   {true, []string{"prod-1", "prod-2"}},
+			"reviews_score": {true, []string{}},
+			"app_defects":   {false, []string{"pay", "shop"}},
+		}},
+		{"contributor scoped to a unit reads every subject", domain.RoleContributor, domain.Scope{OrgUnitIDs: []string{"prod-2"}}, map[string]seen{
+			"on_time_pct":   {true, []string{"prod-1", "prod-2"}},
+			"reviews_score": {true, []string{}},
+			"app_defects":   {false, []string{"pay", "shop"}},
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			setScope(t, e, c.role, c.scope)
+			cfg := getClose(t, e, e.tokens["t1-"+string(c.role)])
+			got := map[string]seen{}
+			for _, m := range cfg.Metrics {
+				subjects := []string{}
+				for _, so := range m.SubjectOwners {
+					subjects = append(subjects, so.SubjectId)
+				}
+				got[m.MetricKey] = seen{m.Owner != nil || m.DueRule != nil, subjects}
+			}
+			if !reflect.DeepEqual(got, c.want) {
+				t.Errorf("visible = %+v, want %+v", got, c.want)
+			}
+			if rs, ok := metricClose(cfg, "reviews_score"); ok && (rs.Owner == nil || rs.Owner.UserId != "u-t1-contributor" || rs.DueRule == nil || rs.DueRule.Days != 10) {
+				t.Errorf("reviews_score metric-level settings = %+v", rs)
+			}
+		})
 	}
 }
