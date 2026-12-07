@@ -687,39 +687,61 @@ func TestAttributionExcessAtIdeal(t *testing.T) {
 	}
 }
 
-// TestAttributionExcessAtIdealFromValue: with no down measure, a cell shown
-// at 100.00% reads its reported downtime from the value as 0m, which can be
-// up to half a display unit short of the truth, so its incidents show no
-// excess.
-func TestAttributionExcessAtIdealFromValue(t *testing.T) {
-	e := newDemoEnv(t)
-	ctx := context.Background()
-	types, err := e.store.ListRecordTypes(ctx, demo.TenantID)
-	if err != nil {
-		t.Fatal(err)
+// TestAttributionExcessFromValue: with no down measure, the reported
+// downtime is read from the displayed value, which can be up to half a
+// display unit short of the truth. An excess smaller than that is not shown:
+// at 100.00% the incidents keep their own minutes, and below it they add up
+// to the minutes read. A larger excess is still shown.
+func TestAttributionExcessFromValue(t *testing.T) {
+	cases := []struct {
+		name     string
+		seconds  float64
+		incident time.Duration
+		display  string
+		rows     []incidentRow
+		excess   string
+	}{
+		{name: "at 100.00%", seconds: 108, incident: 108 * time.Second, display: "100.00%", rows: []incidentRow{{"OK-1", "", "2m"}}},
+		{name: "at 99.99%", seconds: 396, incident: 396 * time.Second, display: "99.99%", rows: []incidentRow{{"OK-1", "0.01 pts", "4m"}}},
+		{name: "past half a unit", seconds: 108, incident: 10 * time.Minute, display: "100.00%", rows: []incidentRow{{"OK-1", "0.02 pts", "10m"}},
+			excess: "0.02 pts · 10m more than the 0m reported"},
 	}
-	i := slices.IndexFunc(types, func(rt domain.RecordType) bool { return rt.ID == records.IncidentTypeID })
-	rt := types[i]
-	rt.Explains = slices.Clone(rt.Explains)
-	for j := range rt.Explains {
-		if rt.Explains[j].MetricKey == "uptime" {
-			rt.Explains[j].DownMeasure = ""
-		}
-	}
-	if err := e.store.PutRecordType(ctx, demo.TenantID, rt, rt.Revision); err != nil {
-		t.Fatal(err)
-	}
-	setDowntime(t, e, "checkout-api", 108)
-	addIncidentRecords(t, e, "incident-tracker", incidentFixture{key: "OK-1", service: "Checkout API", start: oct(7, 9, 0, 0), length: 108 * time.Second})
-	a := getAttribution(t, e, e.tokens["admin"], "uptime", "checkout-api", "2026-M10")
-	if a.Display != "100.00%" || a.Gap.ReportedFrom == nil || *a.Gap.ReportedFrom != RcaGapReportedFromValue {
-		t.Fatalf("cell = %s, reported from %v, want 100.00%% from the value", a.Display, a.Gap.ReportedFrom)
-	}
-	if got, want := incidentRows(a), []incidentRow{{"OK-1", "", "2m"}}; !slices.Equal(got, want) {
-		t.Errorf("incidents = %+v, want %+v", got, want)
-	}
-	if a.Excess != nil || a.Unexplained != nil {
-		t.Errorf("excess %+v, unexplained %+v, want neither", a.Excess, a.Unexplained)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newDemoEnv(t)
+			ctx := context.Background()
+			types, err := e.store.ListRecordTypes(ctx, demo.TenantID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(types, func(rt domain.RecordType) bool { return rt.ID == records.IncidentTypeID })
+			rt := types[i]
+			rt.Explains = slices.Clone(rt.Explains)
+			for j := range rt.Explains {
+				if rt.Explains[j].MetricKey == "uptime" {
+					rt.Explains[j].DownMeasure = ""
+				}
+			}
+			if err := e.store.PutRecordType(ctx, demo.TenantID, rt, rt.Revision); err != nil {
+				t.Fatal(err)
+			}
+			setDowntime(t, e, "checkout-api", c.seconds)
+			addIncidentRecords(t, e, "incident-tracker", incidentFixture{key: "OK-1", service: "Checkout API", start: oct(7, 9, 0, 0), length: c.incident})
+			a := getAttribution(t, e, e.tokens["admin"], "uptime", "checkout-api", "2026-M10")
+			if a.Display != c.display || a.Gap.ReportedFrom == nil || *a.Gap.ReportedFrom != RcaGapReportedFromValue {
+				t.Fatalf("cell = %s, reported from %v, want %s from the value", a.Display, a.Gap.ReportedFrom, c.display)
+			}
+			if got := incidentRows(a); !slices.Equal(got, c.rows) {
+				t.Errorf("incidents = %+v, want %+v", got, c.rows)
+			}
+			excess := ""
+			if a.Excess != nil {
+				excess = a.Excess.Display
+			}
+			if excess != c.excess || a.Unexplained != nil {
+				t.Errorf("excess %q, unexplained %+v, want %q and none", excess, a.Unexplained, c.excess)
+			}
+		})
 	}
 }
 

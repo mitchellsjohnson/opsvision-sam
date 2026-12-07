@@ -538,15 +538,17 @@ func (e *explainer) downtimeRows(out *CellAttribution, dt rca.Downtime, g rca.Ga
 		pts = append(pts, it.Minutes/dt.PeriodMinutes*100)
 		mins = append(mins, it.Minutes)
 	}
-	// Read from a value shown at 100.00%, the reported downtime is 0m but
-	// may be up to half a display unit, so an excess can't be told from
-	// the incidents' own minutes.
+	// Read from the value, the reported downtime may be up to half a
+	// display unit more than it reads, so a smaller excess may not be one.
+	// At 100.00% the incidents then keep their own minutes; below it they
+	// add up to the minutes read, as with no excess.
 	fromValue := out.Gap.ReportedFrom != nil && *out.Gap.ReportedFrom == RcaGapReportedFromValue
-	unknown := g.Units == nil && fromValue
+	halfUnit := 0.5 / math.Pow10(d) / 100 * dt.PeriodMinutes
+	unknown := fromValue && dt.Excess > 0 && dt.Excess < halfUnit
 	excess := dt.Excess >= 0.5 && !unknown
 	remainder := false
 	var ptsR, minsR []float64
-	if excess || unknown {
+	if excess || unknown && g.Units == nil {
 		ptsR = rca.RoundParts(pts, sum(pts), d)
 		minsR = rca.RoundParts(mins, math.Round(sum(mins)), 0)
 	} else {
