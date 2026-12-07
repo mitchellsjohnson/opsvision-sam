@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useLocation } from 'react-router'
+import type { components } from '../../api/schema'
 import { describe, expect, it } from 'vitest'
 import { axe } from 'vitest-axe'
 import { deferred, lockHandlers, periodLock, recordDialogTitles, trackInFlight } from '../../test/lockFixtures'
@@ -10,6 +11,8 @@ import { renderApp } from '../../test/utils'
 import { viewHandlers } from '../../test/viewFixtures'
 import { PeriodPicker } from '../../shell/PeriodPicker'
 import { EntryPage } from './EntryPage'
+
+type PeriodLock = components['schemas']['PeriodLock']
 
 function Search() {
   const { search } = useLocation()
@@ -33,10 +36,19 @@ function entryRows(period: string, subjectName: string, canEdit = true) {
   ]
 }
 
+/** The entry response for `period`, carrying its lock from `locks`, as the server reads both at once. */
+function entryResponse(period: string, subjectName: string, locks: PeriodLock[], canEdit = true) {
+  return HttpResponse.json({
+    period,
+    rows: entryRows(period, subjectName, canEdit),
+    lock: locks.find((l) => l.period === period) ?? null,
+  })
+}
+
 function setup(
   route: string,
   scorecards = [{ id: 'sc-main', name: 'Main scorecard' }],
-  { canEdit = true }: { canEdit?: boolean } = {},
+  { canEdit = true, locks = [] }: { canEdit?: boolean; locks?: PeriodLock[] } = {},
 ) {
   const requested: string[] = []
   server.use(
@@ -45,10 +57,7 @@ function setup(
     http.get(`${API}/v1/scorecards/:sc/entry`, ({ params, request }) => {
       const period = new URL(request.url).searchParams.get('period') ?? ''
       requested.push(`${params.sc}:${period}`)
-      return HttpResponse.json({
-        period,
-        rows: entryRows(period, params.sc === 'sc-two' ? 'Unit Z' : 'Unit A', canEdit),
-      })
+      return entryResponse(period, params.sc === 'sc-two' ? 'Unit Z' : 'Unit A', locks, canEdit)
     }),
   )
   const view = renderApp(
@@ -104,8 +113,10 @@ describe('EntryPage with a locked month', () => {
 
   it('a contributor sees why the month is read-only, and cannot import', async () => {
     state.role = 'contributor'
-    server.use(...lockHandlers([periodLock('2026-M10', { reason: 'Board pack sent' })]).handlers)
-    const { container } = setup(ROUTE, undefined, { canEdit: false })
+    const { container } = setup(ROUTE, undefined, {
+      canEdit: false,
+      locks: [periodLock('2026-M10', { reason: 'Board pack sent' })],
+    })
     await screen.findByRole('table', { name: 'Main scorecard, Oct 2026' })
     expect((await screen.findByText(/is locked/)).textContent).toBe(
       'Oct 2026 is locked. Only an admin can change its values. Reason: Board pack sent',
@@ -120,7 +131,7 @@ describe('EntryPage with a locked month', () => {
   it('an admin can still edit, is told changes are revisions, and can unlock', async () => {
     const fake = lockHandlers([periodLock('2026-M10')])
     server.use(...fake.handlers)
-    const { container, user } = setup(ROUTE)
+    const { container, user } = setup(ROUTE, undefined, { locks: fake.locks })
     await screen.findByRole('table', { name: 'Main scorecard, Oct 2026' })
     expect((await screen.findByText(/is locked/)).textContent).toBe(
       'Oct 2026 is locked. Changes you save are recorded as revisions.',
@@ -141,7 +152,7 @@ describe('EntryPage with a locked month', () => {
   it('an admin locks the month with a reason', async () => {
     const fake = lockHandlers()
     server.use(...fake.handlers)
-    const { user } = setup(ROUTE)
+    const { user } = setup(ROUTE, undefined, { locks: fake.locks })
     await user.click(await screen.findByRole('button', { name: 'Lock month' }))
     const dialog = screen.getByRole('alertdialog', { name: 'Lock Oct 2026?' })
     expect(within(dialog).getByRole('textbox', { name: 'Reason (optional)' })).toBeTruthy()
@@ -157,7 +168,7 @@ describe('EntryPage with a locked month', () => {
   it('keeps the Lock confirmation, its button disabled, until the month has refreshed', async () => {
     const fake = lockHandlers()
     server.use(...fake.handlers)
-    const { user } = setup(ROUTE)
+    const { user } = setup(ROUTE, undefined, { locks: fake.locks })
     await screen.findByRole('table', { name: 'Main scorecard, Oct 2026' })
     const held = deferred()
     let entryHeld = false
@@ -165,7 +176,7 @@ describe('EntryPage with a locked month', () => {
       http.get(`${API}/v1/scorecards/:sc/entry`, async () => {
         entryHeld = true
         await held.promise
-        return HttpResponse.json({ period: '2026-M10', rows: entryRows('2026-M10', 'Unit A') })
+        return entryResponse('2026-M10', 'Unit A', fake.locks)
       }),
     )
 
@@ -179,6 +190,7 @@ describe('EntryPage with a locked month', () => {
     const submit = within(dialog).getAllByRole('button').at(-1) as HTMLButtonElement
     expect(submit.textContent).toBe('Locking…')
     expect(submit.disabled).toBe(true)
+    expect((await axe(document.body)).violations).toEqual([])
     await user.click(submit)
 
     held.release()
@@ -189,8 +201,9 @@ describe('EntryPage with a locked month', () => {
   })
 
   it('announces a lock and an unlock in the same status region', async () => {
-    server.use(...lockHandlers().handlers)
-    const { container, user } = setup(ROUTE)
+    const fake = lockHandlers()
+    server.use(...fake.handlers)
+    const { container, user } = setup(ROUTE, undefined, { locks: fake.locks })
     const lockButton = await screen.findByRole('button', { name: 'Lock month' })
     await screen.findByRole('table', { name: 'Main scorecard, Oct 2026' })
     const emptyBefore = screen.getAllByRole('status').filter((n) => n.textContent === '')

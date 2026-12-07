@@ -117,7 +117,7 @@ function setup({ rows }: { rows?: EntryRow[] } = {}) {
     ...viewHandlers(),
     http.get(`${API}/v1/scorecards/sc-main/entry`, () => {
       h.entryGets += 1
-      return HttpResponse.json({ period: PERIOD, rows: h.rows })
+      return HttpResponse.json({ period: PERIOD, rows: h.rows, lock: null })
     }),
     http.post(`${API}/v1/scorecards/sc-main/preview`, () => HttpResponse.json({ cells: [] })),
     http.get(`${API}/v1/scorecards/sc-main/entry/template`, ({ request }) => {

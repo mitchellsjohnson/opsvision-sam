@@ -48,7 +48,7 @@ describe('queries', () => {
         HttpResponse.json({ periods: ['2026-M10'], ytd: [], categories: [], rows: [], versionByPeriod: {} }),
       ),
       http.get(`${API}/v1/scorecards/sc/entry`, () =>
-        HttpResponse.json({ period: '2026-M10', rows: [] }),
+        HttpResponse.json({ period: '2026-M10', rows: [], lock: null }),
       ),
       http.post(`${API}/v1/scorecards/sc/data:batch`, () => HttpResponse.json({ saved: [] })),
     )
@@ -106,7 +106,7 @@ describe('queries', () => {
       http.get(`${API}/v1/scorecards/sc/view`, () =>
         HttpResponse.json({ periods: ['2026-M10'], ytd: [], categories: [], rows: [], versionByPeriod: {} }),
       ),
-      http.get(`${API}/v1/scorecards/sc/entry`, () => HttpResponse.json({ period: '2026-M10', rows: [] })),
+      http.get(`${API}/v1/scorecards/sc/entry`, () => HttpResponse.json({ period: '2026-M10', rows: [], lock: null })),
       http.get(`${API}/v1/scorecards/sc/versions`, () => HttpResponse.json({ versions: [] })),
     )
     return { client, wrapper }

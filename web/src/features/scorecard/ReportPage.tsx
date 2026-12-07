@@ -14,6 +14,7 @@ import {
   useMembers,
   useMetricSummaries,
   useOrgUnits,
+  usePeriodLock,
   usePeriodLocks,
   usePublishReport,
   usePutReportSummary,
@@ -687,6 +688,7 @@ export function ReportPage() {
   const months = useReportMonths(isMonth ? scorecardId : undefined)
   const locks = usePeriodLocks(isMonth ? scorecardId : undefined)
   const lockedMonths = useMemo(() => new Set(locks.data?.locks.map((l) => l.period)), [locks.data])
+  const monthLock = usePeriodLock(isMonth ? scorecardId : undefined, period.period)
   const doc = useReportDocument(isMonth && period.ready ? scorecardId : undefined, period.period, revision)
   const summary = useReportSummary(scorecardId, period.period, isAdmin && isMonth && companyScope)
   const members = useMembers({ enabled: isAdmin })
@@ -925,7 +927,7 @@ export function ReportPage() {
   )
   const monthLabel = parsed ? periodLabel(parsed, fy) : period.period
   const subtitle = [scorecardName, monthLabel, companyScope ? `All of ${companyName}` : scopeName]
-  const lockProps = { scorecardId, period: period.period, periodLabel: monthLabel }
+  const lockProps = { scorecardId, period: period.period, periodLabel: monthLabel, lock: monthLock }
 
   return (
     <div className="min-w-0">

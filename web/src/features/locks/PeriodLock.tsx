@@ -2,7 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import clsx from 'clsx'
 import { Lock } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { useLockPeriod, useMe, usePeriodLock, useUnlockPeriod, type PeriodLock } from '../../api/queries'
+import { useLockPeriod, useMe, useUnlockPeriod, type PeriodLock } from '../../api/queries'
 import { FormError, TextAreaField, primaryButton, secondaryButton } from '../admin/formUi'
 
 const MAX_REASON_LENGTH = 280
@@ -16,6 +16,8 @@ export interface PeriodLockProps {
   period: string
   /** Human label for the month, e.g. `Oct 2026`. */
   periodLabel: string
+  /** The month's lock: `null` when it is open, `undefined` while it loads. */
+  lock: PeriodLock | null | undefined
 }
 
 /** What a locked month means for the reader, with its reason when one was given. */
@@ -26,13 +28,12 @@ function lockSentence(lock: PeriodLock, isAdmin: boolean, periodLabel: string, f
 }
 
 /**
- * The month's lock on Enter data. Its status node stays mounted, even while the locks
- * load, so a lock or unlock made while the page is open is announced. Empty, it takes
+ * The month's lock on Enter data. Its status node stays mounted, even while the month
+ * loads, so a lock or unlock made while the page is open is announced. Empty, it takes
  * no layout space.
  */
-export function EntryLockStatus({ scorecardId, period, periodLabel }: PeriodLockProps) {
+export function EntryLockStatus({ scorecardId, period, periodLabel, lock }: PeriodLockProps) {
   const me = useMe()
-  const lock = usePeriodLock(scorecardId, period)
   const month = `${scorecardId}|${period}`
   const [lockedMonth, setLockedMonth] = useState('')
   if (lock && lockedMonth !== month) setLockedMonth(month)
@@ -63,9 +64,8 @@ export function EntryLockStatus({ scorecardId, period, periodLabel }: PeriodLock
  * The month's lock on the report, for every viewer. Admins are also told when the month
  * is open. Renders nothing while the locks load.
  */
-export function ReportLockStatus({ scorecardId, period, periodLabel, id }: PeriodLockProps & { id?: string }) {
+export function ReportLockStatus({ periodLabel, lock, id }: PeriodLockProps & { id?: string }) {
   const me = useMe()
-  const lock = usePeriodLock(scorecardId, period)
   if (lock === undefined || me.data === undefined) return null
   const isAdmin = me.data.role === 'admin'
   if (!lock && !isAdmin) return null
@@ -97,9 +97,8 @@ const DIRECTIONS: Record<Direction, { title: string; description: string; label:
 }
 
 /** Lock month or Unlock month, each behind a confirmation. Admins only; renders nothing for others. */
-export function PeriodLockControl({ scorecardId, period, periodLabel }: PeriodLockProps) {
+export function PeriodLockControl({ scorecardId, period, periodLabel, lock }: PeriodLockProps) {
   const me = useMe()
-  const lock = usePeriodLock(scorecardId, period)
   const lockMonth = useLockPeriod(scorecardId)
   const unlockMonth = useUnlockPeriod(scorecardId)
   // The direction is fixed when the dialog opens: the lock can change under an open

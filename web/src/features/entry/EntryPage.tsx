@@ -1,8 +1,8 @@
 import { useSearchParams } from 'react-router'
-import { useScorecards } from '../../api/queries'
+import { useEntry, useScorecards } from '../../api/queries'
 import { endMonth, parsePeriod, periodLabel } from '../../lib/period'
 import { usePeriodState } from '../../shell/usePeriodState'
-import { EntryLockStatus, PeriodLockControl } from '../locks/PeriodLock'
+import { EntryLockStatus, PeriodLockControl, type PeriodLockProps } from '../locks/PeriodLock'
 import { EntryGrid } from './EntryGrid'
 
 /** The URL parameter that remembers which scorecard is being entered. */
@@ -59,10 +59,7 @@ export function EntryPage() {
             Entering <strong className="font-semibold text-ink">{label}</strong>. Type a value, paste from a
             spreadsheet, or use the arrow keys and Enter to move between rows.
           </p>
-          <div className="flex flex-wrap items-start gap-2 has-[>:not(:empty)]:mt-2">
-            <EntryLockStatus scorecardId={chosen.id} period={month} periodLabel={label} />
-            <PeriodLockControl scorecardId={chosen.id} period={month} periodLabel={label} />
-          </div>
+          <EntryLock scorecardId={chosen.id} period={month} periodLabel={label} />
           <div className="mt-2">
             <EntryGrid
               key={`${chosen.id}|${month}`}
@@ -82,5 +79,16 @@ export function EntryPage() {
       <h1 className="text-2xl font-semibold text-accent-deep">Enter data</h1>
       {body}
     </section>
+  )
+}
+
+/** The month's lock, read from the entry month so it always matches the rows' canEdit. */
+function EntryLock(props: Omit<PeriodLockProps, 'lock'>) {
+  const lock = useEntry(props.scorecardId, props.period).data?.lock
+  return (
+    <div className="flex flex-wrap items-start gap-2 has-[>:not(:empty)]:mt-2">
+      <EntryLockStatus {...props} lock={lock} />
+      <PeriodLockControl {...props} lock={lock} />
+    </div>
   )
 }

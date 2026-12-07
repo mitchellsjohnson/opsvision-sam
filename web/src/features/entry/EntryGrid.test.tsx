@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { focusManager } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
-import { delay, http, HttpResponse } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { Link, useLocation } from 'react-router'
 import { axe } from 'vitest-axe'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -15,6 +15,7 @@ import { EntryGrid, PREVIEW_DEBOUNCE_MS } from './EntryGrid'
 type EntryRow = components['schemas']['EntryRow']
 type DataWrite = components['schemas']['DataWrite']
 type Cell = components['schemas']['Cell']
+type PeriodLock = components['schemas']['PeriodLock']
 
 const PERIOD = '2026-M10'
 
@@ -77,6 +78,8 @@ const previewCell: Cell = {
 interface Harness {
   /** The server's rows: edit them to simulate someone else saving. */
   rows: EntryRow[]
+  /** The month's lock the entry response carries. */
+  lock: PeriodLock | null
   counts: { entry: number; view: number }
   previews: DataWrite[][]
   saves: DataWrite[][]
@@ -85,6 +88,8 @@ interface Harness {
   /** Makes the next save fail with this response (once). */
   failNextSave?: () => Response
   externalChange(measureKey: string, subjectId: string, value: number): void
+  /** An admin locks the month: the next entry read carries the lock and read-only rows. */
+  lockMonth(): void
 }
 
 function LocationProbe() {
@@ -97,9 +102,10 @@ function LocationProbe() {
   )
 }
 
-function setup(rows: EntryRow[] = baseRows()) {
+function setup(rows: EntryRow[] = baseRows(), lock: PeriodLock | null = null) {
   const h: Harness = {
     rows,
+    lock,
     counts: { entry: 0, view: 0 },
     previews: [],
     saves: [],
@@ -108,12 +114,16 @@ function setup(rows: EntryRow[] = baseRows()) {
       r.value = value
       r.revision += 1
     },
+    lockMonth() {
+      h.lock = periodLock(PERIOD)
+      for (const r of h.rows) r.canEdit = false
+    },
   }
   server.use(
     ...viewHandlers({ onView: () => (h.counts.view += 1) }),
     http.get(`${API}/v1/scorecards/sc-main/entry`, () => {
       h.counts.entry += 1
-      return HttpResponse.json({ period: PERIOD, rows: h.rows })
+      return HttpResponse.json({ period: PERIOD, rows: h.rows, lock: h.lock })
     }),
     http.post(`${API}/v1/scorecards/sc-main/preview`, async ({ request }) => {
       const body = (await request.json()) as { writes: DataWrite[] }
@@ -792,15 +802,12 @@ describe('save failures', () => {
 describe('a month locked while editing', () => {
   it('says nothing was saved, offers no Retry, and turns the rows read-only', async () => {
     state.role = 'contributor'
-    const fake = lockHandlers()
-    server.use(...fake.handlers)
     const { h, user } = setup()
     await ready()
     await typeInto(user, value('Closed items', 'Unit A'), '45')
     await user.tab()
     h.failNextSave = () => {
-      fake.locks.push(periodLock(PERIOD))
-      for (const r of h.rows) r.canEdit = false
+      h.lockMonth()
       return periodLockedResponse([PERIOD])
     }
     await user.click(saveButton())
@@ -814,15 +821,12 @@ describe('a month locked while editing', () => {
 
   it('moves focus to the refusal, not the page, so the keyboard user hears why', async () => {
     state.role = 'contributor'
-    const fake = lockHandlers()
-    server.use(...fake.handlers)
     const { h, user, container } = setup()
     await ready()
     await typeInto(user, value('Closed items', 'Unit A'), '45')
     await user.tab()
     h.failNextSave = () => {
-      fake.locks.push(periodLock(PERIOD))
-      for (const r of h.rows) r.canEdit = false
+      h.lockMonth()
       return periodLockedResponse([PERIOD])
     }
     saveButton().focus()
@@ -837,15 +841,12 @@ describe('a month locked while editing', () => {
 
   it('leaves nothing unsaved once the rows come back read-only', async () => {
     state.role = 'contributor'
-    const fake = lockHandlers()
-    server.use(...fake.handlers)
     const { h, user } = setup()
     await ready()
     await typeInto(user, value('Closed items', 'Unit A'), '45')
     await user.tab()
     h.failNextSave = () => {
-      fake.locks.push(periodLock(PERIOD))
-      for (const r of h.rows) r.canEdit = false
+      h.lockMonth()
       return periodLockedResponse([PERIOD])
     }
     await user.click(saveButton())
@@ -865,15 +866,12 @@ describe('a month locked while editing', () => {
 
   it('says the edits were discarded when the rows come back read-only without a save', async () => {
     state.role = 'contributor'
-    const fake = lockHandlers()
-    server.use(...fake.handlers)
     const { h, user, container } = setup()
     await ready()
     await typeInto(user, value('Closed items', 'Unit A'), '45')
     await user.tab()
     const focused = document.activeElement
-    fake.locks.push(periodLock(PERIOD))
-    for (const r of h.rows) r.canEdit = false
+    h.lockMonth()
     const entryFetches = h.counts.entry
     act(() => {
       focusManager.setFocused(false)
@@ -924,6 +922,21 @@ describe('rows that turn read-only on an open month', () => {
     expect(saveButton().textContent).toBe('Save changes (0)')
   })
 
+  it('takes the reason from the entry month, not from the lock list', async () => {
+    state.role = 'contributor'
+    server.use(...lockHandlers([periodLock(PERIOD)]).handlers)
+    const { h, user, container } = setup()
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    await refetchReadOnly(h)
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Some rows can no longer be edited, so your unsaved changes to them were discarded.',
+    )
+    expect((await axe(container)).violations).toEqual([])
+  })
+
   it('says nothing when the edit was typed back to the stored value', async () => {
     state.role = 'contributor'
     const { h, user } = setup()
@@ -941,21 +954,15 @@ describe('a grid with no editable rows', () => {
   const readOnlyRows = () => baseRows().map((r) => ({ ...r, canEdit: false }))
   const viewOnly = 'You can view these values but not change them.'
 
-  it('says the values can only be viewed once the month is known to be open', async () => {
+  it('says the values can only be viewed in an open month', async () => {
     state.role = 'contributor'
     setup(readOnlyRows())
     expect(await screen.findByText(viewOnly)).toBeTruthy()
   })
 
-  it('does not say it while the lock is still loading', async () => {
+  it('does not say it in a locked month, where the lock says why', async () => {
     state.role = 'contributor'
-    server.use(
-      http.get(`${API}/v1/scorecards/sc-main/locks`, async () => {
-        await delay('infinite')
-        return HttpResponse.json({ locks: [] })
-      }),
-    )
-    setup(readOnlyRows())
+    setup(readOnlyRows(), periodLock(PERIOD))
     await ready()
     expect(screen.queryByText(viewOnly)).toBeNull()
   })

@@ -15,7 +15,7 @@ import {
 } from 'react'
 import { useBlocker } from 'react-router'
 import { ApiError, isPeriodLocked } from '../../api/errors'
-import { useEntry, useMe, usePeriodLock, usePreview, useSaveData, useView } from '../../api/queries'
+import { useEntry, useMe, usePreview, useSaveData, useView, type PeriodLock } from '../../api/queries'
 import type { components } from '../../api/schema'
 import { StatusBadge } from '../../ui/StatusBadge'
 import { plainNumber } from '../scorecard/viewHelpers'
@@ -51,7 +51,12 @@ export const PREVIEW_DEBOUNCE_MS = 400
 
 const READ_ONLY_DISCARDED = 'Some rows can no longer be edited, so your unsaved changes to them were discarded.'
 
-type Banner = { retry: boolean; focus?: boolean } & ({ message: string } | { rowsReadOnly: true })
+/** `locked`: the month was locked under the person's edits. `rowsReadOnly`: rows turned read-only for another reason. */
+type Banner = { retry: boolean; focus?: boolean } & (
+  | { kind: 'message'; message: string }
+  | { kind: 'locked' }
+  | { kind: 'rowsReadOnly' }
+)
 
 export interface EntryGridProps {
   scorecardId: string
@@ -159,6 +164,7 @@ export function EntryGrid({ scorecardId, scorecardName, period, periodLabel }: E
       period={period}
       periodLabel={periodLabel}
       rows={entry.data.rows}
+      lock={entry.data.lock}
     />
   )
 }
@@ -169,14 +175,14 @@ function GridBody({
   period,
   periodLabel,
   rows,
-}: EntryGridProps & { rows: EntryRow[] }) {
+  lock,
+}: EntryGridProps & { rows: EntryRow[]; lock: PeriodLock | null }) {
   const uid = useId()
   const tableRef = useRef<HTMLTableElement>(null)
   const me = useMe()
   const view = useView(scorecardId, { periods: [period] })
   const save = useSaveData(scorecardId)
   const preview = usePreview(scorecardId)
-  const lock = usePeriodLock(scorecardId, period)
 
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [bases, setBases] = useState<Record<string, Base>>({})
@@ -224,12 +230,8 @@ function GridBody({
   )
 
   // A row that comes back read-only cannot take the edit, so the edit is dropped rather
-  // than left as an unsaved change no Save can send. A row turns read-only for a lock, a
-  // narrowed write scope or a derived measure, so the lock is named only once the lock
-  // query reports it; the refetched rows can land before the lock does. A refused save
-  // shows the same lock text, so whichever lands second changes no text and is not
-  // announced twice.
-  const lockedDiscarded = `${periodLabel} was locked while you were editing. Nothing was saved and your edits were discarded.`
+  // than left as an unsaved change no Save can send. A refused save has already shown the
+  // lock banner, so it is kept and not announced twice.
   const [prevRows, setPrevRows] = useState(rows)
   if (prevRows !== rows) {
     setPrevRows(rows)
@@ -238,12 +240,17 @@ function GridBody({
       setDrafts(Object.fromEntries(Object.entries(drafts).filter(([k]) => !readOnly.has(k))))
       const discardedEdits = items.some((i) => readOnly.has(i.key) && (i.analysis.dirty || i.analysis.issue))
       if (discardedEdits) {
-        setBanner((prev) => (prev && 'message' in prev && prev.message === lockedDiscarded ? prev : { rowsReadOnly: true, retry: false }))
+        setBanner((prev) => (prev?.kind === 'locked' ? prev : { kind: lock ? 'locked' : 'rowsReadOnly', retry: false }))
       }
     }
   }
   const bannerMessage =
-    banner && ('message' in banner ? banner.message : lock ? lockedDiscarded : READ_ONLY_DISCARDED)
+    banner &&
+    (banner.kind === 'message'
+      ? banner.message
+      : banner.kind === 'locked'
+        ? `${periodLabel} was locked while you were editing. Nothing was saved and your edits were discarded.`
+        : READ_ONLY_DISCARDED)
 
   const dirtyItems = items.filter((i) => i.analysis.dirty)
   const writes = dirtyItems.map((i) => toWrite(i.row, i.draft, i.analysis) as DataWrite)
@@ -524,6 +531,7 @@ function GridBody({
           const conflicting = error instanceof ApiError ? conflictsOf(error) : null
           if (conflicting) setConflicts((prev) => ({ ...prev, ...conflicting }))
           setBanner({
+            kind: 'message',
             message: isPeriodLocked(error)
               ? `${periodLabel} was locked while you were editing. Nothing was changed.`
               : conflicting
@@ -590,19 +598,21 @@ function GridBody({
         onError: (error) => {
           const conflicting = error instanceof ApiError ? conflictsOf(error) : null
           if (isPeriodLocked(error)) {
-            setBanner({ message: lockedDiscarded, retry: false, focus: true })
+            setBanner({ kind: 'locked', retry: false, focus: true })
           } else if (conflicting) {
             setConflicts(conflicting)
             const n = Object.keys(conflicting).length
             setBanner({
+              kind: 'message',
               message: `Nothing was saved. ${n} ${n === 1 ? 'value was' : 'values were'} changed by someone else; choose Use theirs or Keep mine for each.`,
               retry: false,
             })
           } else if (error instanceof ApiError && (error.status === 403 || error.status === 400)) {
             setServerMessages(rowMessages(error, sentKeys))
-            setBanner({ message: `Nothing was saved. ${error.message}`, retry: false })
+            setBanner({ kind: 'message', message: `Nothing was saved. ${error.message}`, retry: false })
           } else {
             setBanner({
+              kind: 'message',
               message: `Nothing was saved. ${error instanceof Error ? error.message : 'Something went wrong.'}`,
               retry: true,
             })

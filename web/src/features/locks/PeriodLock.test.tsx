@@ -6,17 +6,18 @@ import { axe } from 'vitest-axe'
 import { lockHandlers, periodLock } from '../../test/lockFixtures'
 import { API, server, state } from '../../test/server'
 import { renderApp } from '../../test/utils'
+import type { PeriodLock } from '../../api/queries'
 import { EntryLockStatus, PeriodLockControl, ReportLockStatus } from './PeriodLock'
 
 const MONTH = { scorecardId: 'sc-main', period: '2026-M10', periodLabel: 'Oct 2026' }
 
-function setup(locks = [periodLock('2026-M10')]) {
-  const fake = lockHandlers(locks)
+function setup(lock: PeriodLock | null = periodLock('2026-M10')) {
+  const fake = lockHandlers(lock ? [lock] : [])
   server.use(...fake.handlers)
   const view = renderApp(
     <main>
-      <EntryLockStatus {...MONTH} />
-      <PeriodLockControl {...MONTH} />
+      <EntryLockStatus {...MONTH} lock={lock} />
+      <PeriodLockControl {...MONTH} lock={lock} />
     </main>,
   )
   return { ...fake, ...view, user: userEvent.setup() }
@@ -25,7 +26,7 @@ function setup(locks = [periodLock('2026-M10')]) {
 describe('PeriodLock', () => {
   it('tells a contributor only an admin can change a locked month, with the reason, and offers no control', async () => {
     state.role = 'contributor'
-    const { container } = setup([periodLock('2026-M10', { reason: 'Board pack sent' })])
+    const { container } = setup(periodLock('2026-M10', { reason: 'Board pack sent' }))
     await waitFor(() =>
       expect(screen.getByRole('status').textContent).toBe(
         'Oct 2026 is locked. Only an admin can change its values. Reason: Board pack sent',
@@ -38,15 +39,14 @@ describe('PeriodLock', () => {
   describe('on an open month', () => {
     const OPEN = 'This month is not locked.'
 
-    /** September is locked, so its notice shows once the locks have loaded, whatever the role. */
+    /** September is locked, so its notice shows once the role has loaded, whatever the role. */
     async function setupOpen(where: 'entry' | 'report') {
-      server.use(...lockHandlers([periodLock('2026-M09')]).handlers)
       const Status = where === 'entry' ? EntryLockStatus : ReportLockStatus
       renderApp(
         <main>
-          <Status {...MONTH} />
-          <Status scorecardId="sc-main" period="2026-M09" periodLabel="Sep 2026" />
-          <PeriodLockControl {...MONTH} />
+          <Status {...MONTH} lock={null} />
+          <Status scorecardId="sc-main" period="2026-M09" periodLabel="Sep 2026" lock={periodLock('2026-M09')} />
+          <PeriodLockControl {...MONTH} lock={null} />
         </main>,
       )
       const sep = (await screen.findByText(/^Sep 2026 is locked\./)).closest('[role="status"]')
@@ -81,7 +81,7 @@ describe('PeriodLock', () => {
   })
 
   it('keeps the dialog open and says why when the lock is refused', async () => {
-    const { user } = setup([])
+    const { user } = setup(null)
     server.use(
       http.put(`${API}/v1/scorecards/sc-main/locks/:period`, () =>
         HttpResponse.json({ error: { code: 'forbidden', message: 'Only an admin can lock a month.' } }, { status: 403 }),
