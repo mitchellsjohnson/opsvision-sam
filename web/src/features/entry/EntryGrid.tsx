@@ -641,7 +641,7 @@ function GridBody({
         {blockedReason !== '' && (writes.length > 0 || issues.length > 0 || conflictCount > 0) && (
           <p className="text-sm text-ink/80">{blockedReason}</p>
         )}
-        {!canEditAny && !lock && (
+        {!canEditAny && lock === null && (
           <p className="text-sm text-ink/80">
             <Lock aria-hidden="true" size={14} className="mr-1 inline" />
             You can view these values but not change them.

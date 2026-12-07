@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { http, HttpResponse } from 'msw'
+import { delay, http, HttpResponse } from 'msw'
 import { Link, useLocation } from 'react-router'
 import { axe } from 'vitest-axe'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -836,6 +836,30 @@ describe('a month locked while editing', () => {
     await user.click(screen.getByRole('link', { name: 'Go elsewhere' }))
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/elsewhere'))
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('a grid with no editable rows', () => {
+  const readOnlyRows = () => baseRows().map((r) => ({ ...r, canEdit: false }))
+  const viewOnly = 'You can view these values but not change them.'
+
+  it('says the values can only be viewed once the month is known to be open', async () => {
+    state.role = 'contributor'
+    setup(readOnlyRows())
+    expect(await screen.findByText(viewOnly)).toBeTruthy()
+  })
+
+  it('does not say it while the lock is still loading', async () => {
+    state.role = 'contributor'
+    server.use(
+      http.get(`${API}/v1/scorecards/sc-main/locks`, async () => {
+        await delay('infinite')
+        return HttpResponse.json({ locks: [] })
+      }),
+    )
+    setup(readOnlyRows())
+    await ready()
+    expect(screen.queryByText(viewOnly)).toBeNull()
   })
 })
 
