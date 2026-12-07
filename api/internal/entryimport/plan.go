@@ -47,6 +47,8 @@ type Board struct {
 	Stored map[Key]domain.DataPoint
 	// Readable reports whether the caller may read a key's stored value.
 	Readable func(Key) bool
+	// Denial is whether the caller may write a key, in any period.
+	Denial func(Key) Denial
 	// Subjects maps every org unit and tracked item ID to its name.
 	Subjects map[string]string
 	// Measures maps every measure key of the scorecard to its name.
@@ -111,8 +113,8 @@ type Plan struct {
 //  1. Problem: a key the offer already gave, an unknown subject or measure,
 //     or a reason longer than MaxNAReasonRunes.
 //  2. A period that does not end in b.Month: a Skip when the caller cannot
-//     read the key, else an OtherMonth when it differs from what is stored.
-//     An equal value is dropped.
+//     read the key or may not write it, else an OtherMonth when it differs
+//     from what is stored. An equal value is dropped.
 //  3. Problem: a period that ends in b.Month but has no slot.
 //  4. Skip: a slot the caller may not write.
 //  5. Unchanged: the slot already holds the value.
@@ -141,8 +143,12 @@ func Classify(o Offer, b Board, planID string) Plan {
 		first[c.Key] = c.Origin
 
 		if !b.Periods[c.Key.Period] {
+			d := b.Denial(c.Key)
 			if !b.Readable(c.Key) {
-				pl.Skipped = append(pl.Skipped, Skip{Key: c.Key, Origin: c.Origin, To: c.Reading, Reason: DeniedScope})
+				d = DeniedScope
+			}
+			if d != Allowed {
+				pl.Skipped = append(pl.Skipped, Skip{Key: c.Key, Origin: c.Origin, To: c.Reading, Reason: d})
 				continue
 			}
 			cur, ok := b.Stored[c.Key]

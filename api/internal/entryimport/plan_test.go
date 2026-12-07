@@ -42,8 +42,36 @@ func board() Board {
 			key("done", "prod-9", sep): *stored(1, 1),
 		},
 		Readable: func(k Key) bool { return k.Subject != "prod-9" },
+		Denial: func(k Key) Denial {
+			switch {
+			case k.Subject == "prod-2":
+				return DeniedScope
+			case k.Measure == "points":
+				return DeniedDerived
+			}
+			return Allowed
+		},
 		Subjects: map[string]string{"prod-1": "Product One", "prod-2": "Product Two", "prod-9": "Product Nine"},
 		Measures: map[string]string{"done": "Done", "total": "Total", "points": "Points"},
+	}
+}
+
+func TestClassifyChangesEveryPeriodThatEndsInTheMonth(t *testing.T) {
+	dec := period.Period{Grain: period.Month, FY: 2026, Index: 12}
+	q3 := period.Period{Grain: period.Quarter, FY: 2026, Index: 3}
+	b := board()
+	b.Month = dec
+	b.Periods = map[period.Period]bool{dec: true, q4: true}
+	b.Slots = map[Key]Slot{key("done", "prod-1", q4): {Key: key("done", "prod-1", q4)}}
+	pl := Classify(Offer{Format: FormatMetricSheet, Cells: []Cell{
+		cell(key("done", "prod-1", q4), Number(3), "S!F4"),
+		cell(key("done", "prod-1", q3), Number(2), "S!E4"),
+	}}, b, "plan-1")
+	if len(pl.Changes) != 1 || pl.Changes[0].Key.Period != q4 {
+		t.Errorf("changes = %+v, want the Q4 cell", pl.Changes)
+	}
+	if len(pl.OtherMonths) != 1 || pl.OtherMonths[0].Key.Period != q3 {
+		t.Errorf("other months = %+v, want the Q3 cell", pl.OtherMonths)
 	}
 }
 
@@ -66,7 +94,9 @@ func TestClassifyPrecedence(t *testing.T) {
 		{"outside scope, even when equal", []Cell{cell(key("done", "prod-2", oct), Number(7), "S!C5")}, want{skipped: 1, reason: DeniedScope}},
 		{"derived", []Cell{cell(key("points", "prod-1", oct), Number(1), "S!E4")}, want{skipped: 1, reason: DeniedDerived}},
 		{"other month that differs", []Cell{cell(key("done", "prod-1", sep), Number(8), "S!B4")}, want{other: 1}},
-		{"other month with nothing stored", []Cell{cell(key("done", "prod-2", oct5), Number(8), "")}, want{other: 1}},
+		{"other month with nothing stored", []Cell{cell(key("done", "prod-1", oct5), Number(8), "")}, want{other: 1}},
+		{"other month outside the write scope", []Cell{cell(key("done", "prod-2", sep), Number(8), "S!B5")}, want{skipped: 1, reason: DeniedScope}},
+		{"other month of a derived measure", []Cell{cell(key("points", "prod-1", sep), Number(2), "S!E4")}, want{skipped: 1, reason: DeniedDerived}},
 		{"other month that is equal", []Cell{cell(key("done", "prod-1", sep), Number(4), "S!B4")}, want{}},
 		{"coarser period not ending in the month", []Cell{cell(key("done", "prod-1", q4), Number(4), "")}, want{other: 1}},
 		{"other month the caller cannot read", []Cell{cell(key("done", "prod-9", sep), Number(1), "S!B9")}, want{skipped: 1, reason: DeniedScope}},

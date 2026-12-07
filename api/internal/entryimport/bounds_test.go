@@ -40,6 +40,7 @@ func openBoard() Board {
 		Periods:  map[period.Period]bool{month(1): true},
 		Slots:    map[Key]Slot{k: {Key: k}},
 		Readable: func(Key) bool { return true },
+		Denial:   func(Key) Denial { return Allowed },
 		Subjects: map[string]string{"prod-1": "Product One"},
 		Measures: map[string]string{"on_time": "On time", "committed": "Committed"},
 	}

@@ -184,5 +184,17 @@ func (em *entryMonth) board() entryimport.Board {
 		month, ok := lastMonth(cal, k.Period)
 		return ok && em.acc.canRead(k.Subject, vi.uses[k.Measure], month)
 	}
+	admin := em.acc.p.Membership.Role == domain.RoleAdmin
+	b.Denial = func(k entryimport.Key) entryimport.Denial {
+		vi, ok := vers.at(k.Period)
+		if !ok {
+			return entryimport.DeniedScope
+		}
+		month, ok := lastMonth(cal, k.Period)
+		if !ok {
+			return entryimport.DeniedScope
+		}
+		return writeDenial(em.acc, vi, admin, k.Subject, k.Measure, month)
+	}
 	return b
 }

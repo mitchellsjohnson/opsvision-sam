@@ -505,7 +505,7 @@ func legacyEntryWorkbook(t *testing.T) []byte {
 		{Name: "FY2026", Rows: [][]any{
 			{"Metric", "Sep", "Oct"},
 			{"Product One", "5|6", "8|10"},
-			{"Product Three", nil, "1|2"},
+			{"Product Three", "2|3", "1|2"},
 			{"Product One defects", nil, "7"},
 			{"Product Two", nil, "about 12"},
 		}},
@@ -524,12 +524,13 @@ func TestEntryImportLegacyWorkbook(t *testing.T) {
 	if pv.Format != "legacy_workbook" || pv.Template == nil || pv.Template.ID != "ops-workbook" || pv.Template.Name != "Operations workbook" || pv.Period != "2026-M10" {
 		t.Errorf("preview header = %+v", pv)
 	}
-	if pv.counts() != "2/0/3/3/1" {
-		t.Fatalf("counts = %s, want 2 changes, 3 skipped, 3 other months, 1 problem", pv.counts())
+	if pv.counts() != "2/0/5/3/1" {
+		t.Fatalf("counts = %s, want 2 changes, 5 skipped, 3 other months, 1 problem", pv.counts())
 	}
 	wantEntries(t, "changes", pv.Changes, "on_time/prod-1/2026-M10 -->8", "committed/prod-1/2026-M10 -->10")
 	wantEntries(t, "skipped", pv.Skipped,
-		"on_time/prod-3/2026-M10 outside_scope->1", "committed/prod-3/2026-M10 outside_scope->2", "defects/prod-1/2026-M10 derived->7")
+		"on_time/prod-3/2026-M10 outside_scope->1", "committed/prod-3/2026-M10 outside_scope->2", "defects/prod-1/2026-M10 derived->7",
+		"on_time/prod-3/2026-M09 outside_scope->2", "committed/prod-3/2026-M09 outside_scope->3")
 	wantEntries(t, "other months", pv.OtherMonths,
 		"on_time/prod-1/2026-M09 4->5", "on_time/prod-1/2025-M10 -->3", "committed/prod-1/2025-M10 -->4")
 	if p := pv.Problems[0]; p.Origin != "FY2026!C5" {
@@ -555,7 +556,7 @@ func TestEntryImportLegacyWorkbook(t *testing.T) {
 	t.Run("uploading the same file again changes nothing", func(t *testing.T) {
 		before, _ := e.stored(t, "on_time", "prod-1", "2026-M10")
 		again := e.preview(t, contributor, e.upload(t, contributor, legacyEntryWorkbook(t)), "2026-M10")
-		if again.counts() != "0/2/3/3/1" || len(again.Changes) != 0 {
+		if again.counts() != "0/2/5/3/1" || len(again.Changes) != 0 {
 			t.Errorf("re-upload counts = %s, want no changes and the two values unchanged", again.counts())
 		}
 		audits := auditCount(t, e)
