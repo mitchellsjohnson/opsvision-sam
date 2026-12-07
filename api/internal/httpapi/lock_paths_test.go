@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -96,6 +97,65 @@ func contributorOctoberFile(t *testing.T, e *testEnv) []byte {
 	t.Helper()
 	wb, _, _ := e.template(t, e.tokens["t1-contributor"], "on_time_pct", 2026)
 	return edit(t, wb, map[string]any{findCell(t, wb, "On time", "Oct 2026", "prod-1"): 8.0})
+}
+
+type entryLockJSON struct {
+	ScorecardID string `json:"scorecardId"`
+	Period      string `json:"period"`
+}
+
+type entryGridJSON struct {
+	Rows []entryRowJSON  `json:"rows"`
+	Lock json.RawMessage `json:"lock"`
+}
+
+func entryGet(t *testing.T, e *testEnv, token, month string) entryGridJSON {
+	t.Helper()
+	var g entryGridJSON
+	e.expect(t, 200, e.tokens[token], "GET", "/scorecards/ops/entry?period="+month, nil, &g)
+	return g
+}
+
+func (g entryGridJSON) editableRows() int {
+	n := 0
+	for _, r := range g.Rows {
+		if r.CanEdit {
+			n++
+		}
+	}
+	return n
+}
+
+// wantLockObject checks that lock is present as an object or as null, as
+// wantLock says, and returns the object.
+func (g entryGridJSON) wantLockObject(t *testing.T, what string, wantLock bool) *entryLockJSON {
+	t.Helper()
+	var lock *entryLockJSON
+	if err := json.Unmarshal(g.Lock, &lock); err != nil || g.Lock == nil {
+		t.Fatalf("%s: lock = %s, want an object or null (%v)", what, g.Lock, err)
+	}
+	if (lock != nil) != wantLock {
+		t.Fatalf("%s: lock = %s, want locked %v", what, g.Lock, wantLock)
+	}
+	return lock
+}
+
+// lockAfterListing locks the month right after the next ListPeriodLocks
+// returns, so a handler that reads the locks twice sees two different states.
+type lockAfterListing struct {
+	store.Store
+	month period.Period
+	armed *bool
+}
+
+func (l lockAfterListing) ListPeriodLocks(ctx context.Context, tenantID, scorecardID string) ([]domain.PeriodLock, error) {
+	locks, err := l.Store.ListPeriodLocks(ctx, tenantID, scorecardID)
+	if err != nil || !*l.armed {
+		return locks, err
+	}
+	*l.armed = false
+	_, _, err = l.Store.PutPeriodLock(ctx, tenantID, domain.PeriodLock{ScorecardID: scorecardID, Period: l.month, LockedBy: "u-t1-admin", LockedAt: testNow})
+	return locks, err
 }
 
 var lockCases = []struct {
@@ -238,43 +298,57 @@ var lockCases = []struct {
 
 	{"entry/lock and canEdit come from one read", func(t *testing.T) {
 		e := lockedOps(t)
-		for _, c := range []struct {
-			month    string
-			wantLock bool
-		}{{"2026-M10", true}, {"2026-M11", false}} {
-			var g struct {
-				Rows []entryRowJSON  `json:"rows"`
-				Lock json.RawMessage `json:"lock"`
-			}
-			e.expect(t, 200, e.tokens["t1-contributor"], "GET", "/scorecards/ops/entry?period="+c.month, nil, &g)
-			if len(g.Rows) == 0 {
-				t.Fatalf("%s: no entry rows", c.month)
-			}
-			var lock *struct {
-				ScorecardID string `json:"scorecardId"`
-				Period      string `json:"period"`
-			}
-			if err := json.Unmarshal(g.Lock, &lock); err != nil || g.Lock == nil {
-				t.Fatalf("%s: lock = %s, want an object or null (%v)", c.month, g.Lock, err)
-			}
-			if (lock != nil) != c.wantLock {
-				t.Fatalf("%s: lock = %s, want locked %v", c.month, g.Lock, c.wantLock)
-			}
-			if lock != nil && (lock.ScorecardID != "ops" || lock.Period != c.month) {
-				t.Errorf("%s: lock = %s, want ops %s", c.month, g.Lock, c.month)
-			}
-			editable := 0
-			for _, r := range g.Rows {
-				if r.CanEdit {
-					editable++
+		for _, token := range []string{"t1-contributor", "t1-admin"} {
+			for _, c := range []struct {
+				month    string
+				wantLock bool
+			}{{"2026-M10", true}, {"2026-M11", false}} {
+				g := entryGet(t, e, token, c.month)
+				if len(g.Rows) == 0 {
+					t.Fatalf("%s %s: no entry rows", token, c.month)
+				}
+				lock := g.wantLockObject(t, token+" "+c.month, c.wantLock)
+				if lock != nil && (lock.ScorecardID != "ops" || lock.Period != c.month) {
+					t.Errorf("%s %s: lock = %s, want ops %s", token, c.month, g.Lock, c.month)
+				}
+				editable := g.editableRows()
+				switch {
+				case token == "t1-admin" && editable != len(g.Rows):
+					t.Errorf("%s %s: %d of %d rows editable, want all", token, c.month, editable, len(g.Rows))
+				case token == "t1-contributor" && c.wantLock && editable != 0:
+					t.Errorf("%s %s: %d rows editable in a locked month, want none", token, c.month, editable)
+				case token == "t1-contributor" && !c.wantLock && editable == 0:
+					t.Errorf("%s %s: no row editable in an open month", token, c.month)
 				}
 			}
-			if c.wantLock && editable != 0 {
-				t.Errorf("%s: %d rows editable in a locked month, want none", c.month, editable)
+		}
+	}},
+
+	{"entry/lock and canEdit agree when the month locks between two reads", func(t *testing.T) {
+		oct := period.Period{Grain: period.Month, FY: 2026, Index: 10}
+		armed := new(bool)
+		e := newTestEnvWith(t, func(st store.Store) store.Store { return lockAfterListing{Store: st, month: oct, armed: armed} })
+		seedEntry(t, e)
+		for i, wantLock := range []bool{false, true} {
+			*armed = i == 0
+			g := entryGet(t, e, "t1-contributor", "2026-M10")
+			g.wantLockObject(t, "read "+strconv.Itoa(i+1), wantLock)
+			if editable := g.editableRows(); (editable == 0) != wantLock {
+				t.Errorf("read %d: lock = %s but %d rows are editable", i+1, g.Lock, editable)
 			}
-			if !c.wantLock && editable == 0 {
-				t.Errorf("%s: no row editable in an open month", c.month)
+		}
+	}},
+
+	{"entry/locked month with no version in force still reports its lock", func(t *testing.T) {
+		e := newTestEnv(t)
+		seedEntry(t, e)
+		lockMonth(t, e, "ops", "2024-M12")
+		for _, token := range []string{"t1-contributor", "t1-admin"} {
+			g := entryGet(t, e, token, "2024-M12")
+			if len(g.Rows) != 0 {
+				t.Errorf("%s: %d rows before the first version, want none", token, len(g.Rows))
 			}
+			g.wantLockObject(t, token, true)
 		}
 	}},
 
