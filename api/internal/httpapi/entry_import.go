@@ -127,8 +127,8 @@ func (s *Server) GetEntryTemplate(ctx context.Context, req GetEntryTemplateReque
 		return nil, badRequest("request validation failed", detail{Path: "metric", Message: fmt.Sprintf("metric %q has %d columns in FY%d; a sheet takes at most %d", l.MetricKey, len(l.Columns), fy, entryimport.MaxColumns)})
 	}
 	sheets := entryimport.BuildSheet(l)
-	if most, total := sheetCells(sheets); most > entryImportLimits.MaxCells || total > entryImportLimits.MaxWbCells {
-		return nil, badRequest("request validation failed", detail{Path: "metric", Message: fmt.Sprintf("the sheet for metric %q in FY%d would have %d cells, more than an import from Enter data takes (%d); enter these values on the page", l.MetricKey, fy, most, min(entryImportLimits.MaxCells, entryImportLimits.MaxWbCells))})
+	if n := mostSheetCells(sheets); n > entryImportLimits.MaxCells {
+		return nil, badRequest("request validation failed", detail{Path: "metric", Message: fmt.Sprintf("the sheet for metric %q in FY%d would have %d cells, more than an import from Enter data takes (%d); enter these values on the page", l.MetricKey, fy, n, entryImportLimits.MaxCells)})
 	}
 	var buf bytes.Buffer
 	if err := xlsx.Write(&buf, sheets); err != nil {
@@ -143,10 +143,10 @@ func (s *Server) GetEntryTemplate(ctx context.Context, req GetEntryTemplateReque
 	}, nil
 }
 
-// sheetCells counts the cells xlsx.Write writes for sheets, which is what
-// the reader's MaxCells and MaxWbCells count: the most in one sheet and the
-// total.
-func sheetCells(sheets []xlsx.OutSheet) (most, total int) {
+// mostSheetCells is the most cells xlsx.Write writes in one of sheets, which
+// is what the reader's MaxCells counts.
+func mostSheetCells(sheets []xlsx.OutSheet) int {
+	most := 0
 	for _, sh := range sheets {
 		n := 0
 		for _, row := range sh.Rows {
@@ -156,9 +156,9 @@ func sheetCells(sheets []xlsx.OutSheet) (most, total int) {
 				}
 			}
 		}
-		most, total = max(most, n), total+n
+		most = max(most, n)
 	}
-	return most, total
+	return most
 }
 
 func templateLayout(p auth.Principal, in *engine.Input, scorecardID, metric string, fy int) (entryimport.Layout, bool) {

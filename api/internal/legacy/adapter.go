@@ -302,11 +302,6 @@ type rowLabels struct {
 
 func labelIndex(rows []RowMap) rowLabels {
 	l := rowLabels{headers: map[string]int{}, scoped: map[[2]string]int{}, unscoped: map[string]int{}}
-	first := func(m map[string]int, k string, i int) {
-		if _, ok := m[k]; !ok {
-			m[k] = i
-		}
-	}
 	for i, rm := range rows {
 		if rm.Row != 0 {
 			continue
@@ -316,15 +311,18 @@ func labelIndex(rows []RowMap) rowLabels {
 		case rm.Metric == "":
 			first(l.headers, label, i)
 		case rm.Section != "":
-			k := [2]string{norm(rm.Section), label}
-			if _, ok := l.scoped[k]; !ok {
-				l.scoped[k] = i
-			}
+			first(l.scoped, [2]string{norm(rm.Section), label}, i)
 		default:
 			first(l.unscoped, label, i)
 		}
 	}
 	return l
+}
+
+func first[K comparable](m map[K]int, k K, i int) {
+	if _, ok := m[k]; !ok {
+		m[k] = i
+	}
 }
 
 // row returns the row mapping for a label inside the current section: one
