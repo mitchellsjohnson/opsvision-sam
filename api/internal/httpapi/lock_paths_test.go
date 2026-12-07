@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -95,31 +96,36 @@ func contributorOctoberFile(t *testing.T, e *testEnv) []byte {
 	return edit(t, wb, map[string]any{findCell(t, wb, "On time", "Oct 2026", "prod-1"): 8.0})
 }
 
-func TestPeriodLockWritePaths(t *testing.T) {
-	t.Run("batch/contributor/month row", func(t *testing.T) {
+// lockCases drive every write channel against a locked month. Each case
+// reads stored data, the response, or the audit log back.
+var lockCases = []struct {
+	name string
+	run  func(t *testing.T)
+}{
+	{"batch/contributor/month row", func(t *testing.T) {
 		e := lockedOps(t)
 		got := e.expectError(t, 409, "period_locked", e.tokens["t1-contributor"], "POST", batchPath, batchBody(wr("on_time", "prod-1", "2026-M10", 5, 0)))
 		wantLocked(t, got, "2026-M10")
 		wantDetailPaths(t, got, "writes[0]")
 		e.wantNotStored(t, "on_time", "prod-1", "2026-M10")
-	})
+	}},
 
-	t.Run("batch/contributor/quarter ending in a locked month", func(t *testing.T) {
+	{"batch/contributor/quarter ending in a locked month", func(t *testing.T) {
 		e := newTestEnv(t)
 		seedEntry(t, e)
 		lockMonth(t, e, "ops", "2026-M12")
 		got := e.expectError(t, 409, "period_locked", e.tokens["t1-contributor"], "POST", batchPath, batchBody(wr("reviews", "prod-1", "2026-Q4", 3, 0)))
 		wantLocked(t, got, "2026-M12")
 		e.wantNotStored(t, "reviews", "prod-1", "2026-Q4")
-	})
+	}},
 
-	t.Run("batch/contributor/quarter with only an earlier month locked", func(t *testing.T) {
+	{"batch/contributor/quarter with only an earlier month locked", func(t *testing.T) {
 		e := lockedOps(t)
 		e.expect(t, 200, e.tokens["t1-contributor"], "POST", batchPath, batchBody(wr("reviews", "prod-1", "2026-Q4", 3, 0)), nil)
 		e.wantStored(t, "reviews", "prod-1", "2026-Q4", 3, domain.SourceGrid)
-	})
+	}},
 
-	t.Run("batch/contributor/open row and locked row", func(t *testing.T) {
+	{"batch/contributor/open row and locked row", func(t *testing.T) {
 		e := lockedOps(t)
 		got := e.expectError(t, 409, "period_locked", e.tokens["t1-contributor"], "POST", batchPath, batchBody(
 			wr("on_time", "prod-1", "2026-M11", 4, 0), wr("on_time", "prod-1", "2026-M10", 5, 0),
@@ -128,9 +134,9 @@ func TestPeriodLockWritePaths(t *testing.T) {
 		wantDetailPaths(t, got, "writes[1]")
 		e.wantNotStored(t, "on_time", "prod-1", "2026-M11")
 		e.wantNotStored(t, "on_time", "prod-1", "2026-M10")
-	})
+	}},
 
-	t.Run("batch/contributor/out-of-scope row in a locked month", func(t *testing.T) {
+	{"batch/contributor/out-of-scope row in a locked month", func(t *testing.T) {
 		e := lockedOps(t)
 		got := e.expectError(t, 409, "period_locked", e.tokens["t1-contributor"], "POST", batchPath, batchBody(
 			wr("on_time", "prod-3", "2026-M10", 5, 0), wr("on_time", "prod-3", "2026-M11", 5, 0),
@@ -138,9 +144,9 @@ func TestPeriodLockWritePaths(t *testing.T) {
 		wantLocked(t, got, "2026-M10")
 		wantDetailPaths(t, got, "writes[0]")
 		e.wantNotStored(t, "on_time", "prod-3", "2026-M11")
-	})
+	}},
 
-	t.Run("batch/contributor/clear in a locked month", func(t *testing.T) {
+	{"batch/contributor/clear in a locked month", func(t *testing.T) {
 		e := newTestEnv(t)
 		seedEntry(t, e)
 		e.save(t, wr("on_time", "prod-1", "2026-M10", 5, 0))
@@ -148,31 +154,31 @@ func TestPeriodLockWritePaths(t *testing.T) {
 		clear := map[string]any{"measureKey": "on_time", "subjectId": "prod-1", "period": "2026-M10", "clear": true, "expectedRevision": 1}
 		e.expectError(t, 409, "period_locked", e.tokens["t1-contributor"], "POST", batchPath, batchBody(clear))
 		e.wantStored(t, "on_time", "prod-1", "2026-M10", 5, domain.SourceGrid)
-	})
+	}},
 
-	t.Run("batch/precedence/viewer and validation before the lock", func(t *testing.T) {
+	{"batch/precedence/viewer and validation before the lock", func(t *testing.T) {
 		e := lockedOps(t)
 		e.expectError(t, 403, "forbidden", e.tokens["t1-viewer"], "POST", batchPath, batchBody(wr("on_time", "prod-1", "2026-M10", 5, 0)))
 		e.expectError(t, 400, "invalid", e.tokens["t1-contributor"], "POST", batchPath, batchBody(
 			wr("on_time", "prod-1", "2026-M10", 5, 0), wr("nope", "prod-1", "2026-M11", 5, 0),
 		))
-	})
+	}},
 
-	t.Run("preview/contributor", func(t *testing.T) {
+	{"preview/contributor", func(t *testing.T) {
 		e := lockedOps(t)
 		got := e.expectError(t, 409, "period_locked", e.tokens["t1-contributor"], "POST", "/scorecards/ops/preview", batchBody(wr("on_time", "prod-1", "2026-M10", 5, 0)))
 		wantLocked(t, got, "2026-M10")
-	})
+	}},
 
-	t.Run("batch/contributor PAT", func(t *testing.T) {
+	{"batch/contributor PAT", func(t *testing.T) {
 		e := lockedOps(t)
 		tok := e.createToken(t, e.tokens["t1-contributor"], "Script")
 		got := e.expectError(t, 409, "period_locked", tok.Token, "POST", batchPath, batchBody(wr("on_time", "prod-1", "2026-M10", 5, 0)))
 		wantLocked(t, got, "2026-M10")
 		e.wantNotStored(t, "on_time", "prod-1", "2026-M10")
-	})
+	}},
 
-	t.Run("batch/contributor MCP", func(t *testing.T) {
+	{"batch/contributor MCP", func(t *testing.T) {
 		e := lockedOps(t)
 		out := mcpToolCall(t, e, e.tokens["t1-contributor"], "batch_save_data", map[string]any{
 			"sc": "ops", "body": batchBody(wr("on_time", "prod-1", "2026-M10", 5, 0)),
@@ -181,9 +187,9 @@ func TestPeriodLockWritePaths(t *testing.T) {
 			t.Errorf("MCP batch_save_data = %+v, want a period_locked error naming 2026-M10", out)
 		}
 		e.wantNotStored(t, "on_time", "prod-1", "2026-M10")
-	})
+	}},
 
-	t.Run("batch/admin/month row", func(t *testing.T) {
+	{"batch/admin/month row", func(t *testing.T) {
 		e := lockedOps(t)
 		e.expect(t, 200, e.tokens["t1-admin"], "POST", batchPath, batchBody(
 			wr("on_time", "prod-1", "2026-M10", 5, 0), wr("on_time", "prod-1", "2026-M11", 6, 0),
@@ -193,26 +199,26 @@ func TestPeriodLockWritePaths(t *testing.T) {
 		if !slices.Equal(r.Keys, []string{"on_time/prod-1/2026-M10"}) {
 			t.Errorf("revision keys = %v, want only the locked month's write", r.Keys)
 		}
-	})
+	}},
 
-	t.Run("batch/admin/open month only", func(t *testing.T) {
+	{"batch/admin/open month only", func(t *testing.T) {
 		e := lockedOps(t)
 		e.save(t, wr("on_time", "prod-1", "2026-M11", 6, 0))
 		if rs := revisions(t, e, "ops"); len(rs) != 0 {
 			t.Errorf("period.revise entries = %+v, want none for an open month", rs)
 		}
-	})
+	}},
 
-	t.Run("batch/contributor/after unlock", func(t *testing.T) {
+	{"batch/contributor/after unlock", func(t *testing.T) {
 		e := lockedOps(t)
 		contributor := e.tokens["t1-contributor"]
 		e.expectError(t, 409, "period_locked", contributor, "POST", batchPath, batchBody(wr("on_time", "prod-1", "2026-M10", 5, 0)))
 		unlockMonth(t, e, "ops", "2026-M10")
 		e.expect(t, 200, contributor, "POST", batchPath, batchBody(wr("on_time", "prod-1", "2026-M10", 5, 0)), nil)
 		e.wantStored(t, "on_time", "prod-1", "2026-M10", 5, domain.SourceGrid)
-	})
+	}},
 
-	t.Run("entry/contributor rows are read only", func(t *testing.T) {
+	{"entry/contributor rows are read only", func(t *testing.T) {
 		e := lockedOps(t)
 		for token, want := range map[string]bool{"t1-contributor": false, "t1-admin": true} {
 			var g struct {
@@ -228,9 +234,9 @@ func TestPeriodLockWritePaths(t *testing.T) {
 				}
 			}
 		}
-	})
+	}},
 
-	t.Run("entry template/contributor leaves out the locked month", func(t *testing.T) {
+	{"entry template/contributor leaves out the locked month", func(t *testing.T) {
 		e := lockedOps(t)
 		wb, _, _ := e.template(t, e.tokens["t1-contributor"], "on_time_pct", 2026)
 		labels := map[string]bool{}
@@ -240,9 +246,9 @@ func TestPeriodLockWritePaths(t *testing.T) {
 		if labels["Oct 2026"] || !labels["Nov 2026"] {
 			t.Errorf("contributor template has Oct 2026 = %v and Nov 2026 = %v, want only Nov", labels["Oct 2026"], labels["Nov 2026"])
 		}
-	})
+	}},
 
-	t.Run("entry import/contributor/locked after the preview", func(t *testing.T) {
+	{"entry import/contributor/locked after the preview", func(t *testing.T) {
 		e := newTestEnv(t)
 		seedEntry(t, e)
 		contributor := e.tokens["t1-contributor"]
@@ -264,9 +270,9 @@ func TestPeriodLockWritePaths(t *testing.T) {
 			t.Errorf("written after unlock = %d, want 1", n)
 		}
 		e.wantStored(t, "on_time", "prod-1", "2026-M10", 8, domain.SourceImport)
-	})
+	}},
 
-	t.Run("entry import/contributor/preview of a locked month", func(t *testing.T) {
+	{"entry import/contributor/preview of a locked month", func(t *testing.T) {
 		e := newTestEnv(t)
 		seedEntry(t, e)
 		contributor := e.tokens["t1-contributor"]
@@ -277,9 +283,9 @@ func TestPeriodLockWritePaths(t *testing.T) {
 			t.Fatalf("preview counts = %s, want the one cell skipped", pv.counts())
 		}
 		wantEntries(t, "skipped", pv.Skipped, "on_time/prod-1/2026-M10 locked->8")
-	})
+	}},
 
-	t.Run("entry import/admin/apply", func(t *testing.T) {
+	{"entry import/admin/apply", func(t *testing.T) {
 		e := lockedOps(t)
 		admin := e.tokens["t1-admin"]
 		wb, _, _ := e.template(t, admin, "on_time_pct", 2026)
@@ -293,9 +299,9 @@ func TestPeriodLockWritePaths(t *testing.T) {
 		if r.ImportID != id || !slices.Equal(r.Keys, []string{"on_time/prod-1/2026-M10"}) {
 			t.Errorf("revision = %+v, want import %s and its one key", r, id)
 		}
-	})
+	}},
 
-	t.Run("workbook import/admin", func(t *testing.T) {
+	{"workbook import/admin", func(t *testing.T) {
 		e := newTestEnv(t)
 		seedLegacy(t, e)
 		admin := e.tokens["t1-admin"]
@@ -317,9 +323,9 @@ func TestPeriodLockWritePaths(t *testing.T) {
 		if r.ImportID != up.ImportID || !slices.Contains(r.Keys, "epics_done/north/2025-M02") || slices.Contains(r.Keys, "epics_done/north/2025-M01") {
 			t.Errorf("revision = %+v, want import %s and only 2025-M02 keys", r, up.ImportID)
 		}
-	})
+	}},
 
-	t.Run("records import/admin/preview and apply per scorecard", func(t *testing.T) {
+	{"records import/admin/preview and apply per scorecard", func(t *testing.T) {
 		e := newTestEnv(t)
 		seedRecords(t, e)
 		addQualityScorecard(t, e, "sc2")
@@ -351,9 +357,9 @@ func TestPeriodLockWritePaths(t *testing.T) {
 		if v := derivedValue(t, e, "sc2", "defect_days", "checkout", "2026-M09"); v != 30 {
 			t.Errorf("sc2's open September defect days = %v, want 30: only sc locks it", v)
 		}
-	})
+	}},
 
-	t.Run("methodology publish/admin", func(t *testing.T) {
+	{"methodology publish/admin", func(t *testing.T) {
 		e := newTestEnv(t)
 		seedRecords(t, e)
 		applyDefects(t, e)
@@ -371,9 +377,9 @@ func TestPeriodLockWritePaths(t *testing.T) {
 		if got := derivedValue(t, e, "sc", "defect_points_sum", "checkout", "2026-M10"); got == oct {
 			t.Errorf("open October after publish = %v, want it recalculated from %v", got, oct)
 		}
-	})
+	}},
 
-	t.Run("batch/admin/clear derived in a locked month", func(t *testing.T) {
+	{"batch/admin/clear derived in a locked month", func(t *testing.T) {
 		e := newTestEnv(t)
 		seedRecords(t, e)
 		applyDefects(t, e)
@@ -397,7 +403,25 @@ func TestPeriodLockWritePaths(t *testing.T) {
 			t.Errorf("the clear recalculated locked October too: %+v", pts)
 		}
 		wantOneRevision(t, e, "sc", "data.batch", "2026-M09")
-	})
+	}},
+	{"override/admin on a locked month", func(t *testing.T) {
+		e := lockedOps(t)
+		body := map[string]any{"metricKey": "on_time_pct", "subjectId": "prod-1", "period": "2026-M10", "status": "R", "reason": "Restated by finance"}
+		e.expect(t, 200, e.tokens["t1-admin"], "PUT", "/scorecards/ops/overrides", body, nil)
+		_, ovs, err := e.store.ListData(context.Background(), "t1", "ops", []int{2026})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ovs) != 1 || ovs[0].Period.String() != "2026-M10" || ovs[0].Status != "R" {
+			t.Errorf("overrides = %+v, want the admin's override on the locked month", ovs)
+		}
+	}},
+}
+
+func TestPeriodLockWritePaths(t *testing.T) {
+	for _, c := range lockCases {
+		t.Run(c.name, c.run)
+	}
 }
 
 type storyLineJSON struct {
@@ -472,4 +496,104 @@ func derivedValue(t *testing.T, e *testEnv, sc, measure, subject, per string) fl
 	}
 	t.Fatalf("no %s/%s/%s on %s", measure, subject, per, sc)
 	return 0
+}
+
+// lockDecision is how a write operation treats a locked month: a lockCases
+// case that proves it, or why the operation writes no scorecard data.
+type lockDecision struct {
+	lockCase string
+	reason   string
+}
+
+// lockCoverage classifies every non-GET operation of the API. A new write
+// operation fails TestEveryWriteOperationHasALockDecision until it is
+// classified here.
+var lockCoverage = map[string]lockDecision{
+	"batchSaveData":        {lockCase: "batch/contributor/month row"},
+	"previewData":          {lockCase: "preview/contributor"},
+	"previewEntryImport":   {lockCase: "entry import/contributor/preview of a locked month"},
+	"applyEntryImport":     {lockCase: "entry import/contributor/locked after the preview"},
+	"applyImport":          {lockCase: "workbook import/admin"},
+	"previewRecordsImport": {lockCase: "records import/admin/preview and apply per scorecard"},
+	"publishVersion":       {lockCase: "methodology publish/admin"},
+	"putOverride":          {lockCase: "override/admin on a locked month"},
+	"deleteOverride":       {reason: "admin only, and overrides stay allowed on locked months"},
+
+	"lockPeriod":                  {reason: "writes the lock itself"},
+	"unlockPeriod":                {reason: "writes the lock itself"},
+	"publishReport":               {reason: "freezes a report snapshot; writes no data points"},
+	"putReportSummary":            {reason: "report text, not data"},
+	"draftReportSummary":          {reason: "a private draft, not data"},
+	"putMetricSummary":            {reason: "exec summary text, not data"},
+	"deleteMetricSummary":         {reason: "exec summary text, not data"},
+	"draftMetricSummary":          {reason: "a private draft, not data"},
+	"createVersion":               {reason: "a draft methodology; publishing it is the write"},
+	"putVersion":                  {reason: "a draft methodology; publishing it is the write"},
+	"validateVersion":             {reason: "writes nothing"},
+	"createEntryImport":           {reason: "creates an upload; previewing and applying it are covered"},
+	"createImportUpload":          {reason: "creates an upload; applying it is covered"},
+	"parseImport":                 {reason: "stores a parsed change set; applying it is covered"},
+	"inspectImport":               {reason: "reads the upload"},
+	"sampleRecords":               {reason: "reads records"},
+	"putRecordType":               {reason: "record type settings, not data"},
+	"replaceImportTemplates":      {reason: "import templates, not data"},
+	"putImportTemplate":           {reason: "import templates, not data"},
+	"createScorecard":             {reason: "a new scorecard has no data"},
+	"putDefaultLayout":            {reason: "layout, not data"},
+	"putMyLayout":                 {reason: "layout, not data"},
+	"putMyPreferences":            {reason: "preferences, not data"},
+	"createMyToken":               {reason: "access tokens, not data"},
+	"deleteMyToken":               {reason: "access tokens, not data"},
+	"putMyAssistantCredential":    {reason: "assistant settings, not data"},
+	"deleteMyAssistantCredential": {reason: "assistant settings, not data"},
+	"putAssistantSettings":        {reason: "assistant settings, not data"},
+	"createAssistantThread":       {reason: "assistant threads, not data"},
+	"deleteAssistantThread":       {reason: "assistant threads, not data"},
+	"postAssistantMessage":        {reason: "the assistant channel cannot write data"},
+	"createOperatorTenant":        {reason: "a new tenant has no data"},
+	"inviteMember":                {reason: "membership, not data"},
+	"updateMember":                {reason: "membership, not data"},
+	"putOrgLevels":                {reason: "org structure, not data"},
+	"createOrgUnit":               {reason: "org structure, not data"},
+	"updateOrgUnit":               {reason: "org structure, not data"},
+	"createOrgMove":               {reason: "org structure, not data"},
+	"createItemKind":              {reason: "tracked items, not data"},
+	"createItem":                  {reason: "tracked items, not data"},
+	"updateItem":                  {reason: "tracked items, not data"},
+}
+
+func TestEveryWriteOperationHasALockDecision(t *testing.T) {
+	spec, err := GetSwagger()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]bool{}
+	for _, c := range lockCases {
+		cases[c.name] = true
+	}
+	seen := map[string]bool{}
+	for path, item := range spec.Paths.Map() {
+		for method, op := range item.Operations() {
+			if method == http.MethodGet {
+				continue
+			}
+			// The embedded spec capitalizes operation IDs.
+			id := strings.ToLower(op.OperationID[:1]) + op.OperationID[1:]
+			seen[id] = true
+			d, ok := lockCoverage[id]
+			switch {
+			case !ok:
+				t.Errorf("%s %s (%s) has no lock decision in lockCoverage", method, path, id)
+			case d.lockCase != "" && !cases[d.lockCase]:
+				t.Errorf("%s: lock case %q is not in lockCases", id, d.lockCase)
+			case d.lockCase == "" && d.reason == "":
+				t.Errorf("%s: a lock decision needs a lock case or a reason", id)
+			}
+		}
+	}
+	for id := range lockCoverage {
+		if !seen[id] {
+			t.Errorf("lockCoverage lists %s, which is not a write operation of the API", id)
+		}
+	}
 }
