@@ -35,9 +35,9 @@ type attributionCursors struct {
 }
 
 // attribution is one cell's card (spec §9.2): its gap, evidence and remainder,
-// at the first page (5 incidents, 10 records, the worst 3 children and the
-// metric's summary as context) or a later page of 50 incidents or records,
-// either list cut short at attributionPageBytes.
+// at the first page (5 incidents and 10 records, plus at depthFull the worst
+// 3 children and the metric's summary as context) or a later page of 50
+// incidents or records, either list cut short at attributionPageBytes.
 func (e *explainer) attribution(metric, subject string, per period.Period, d explainDepth, c attributionCursors) (CellAttribution, error) {
 	month, ok := lastMonth(e.in.Cal, per)
 	v, vok := engine.VersionFor(e.in.Versions, per, e.in.Cal)
@@ -56,9 +56,14 @@ func (e *explainer) attribution(metric, subject string, per period.Period, d exp
 		return CellAttribution{}, forbidden("you may not read this cell")
 	}
 	first := c.incidents == nil && c.records == nil
-	out, err := e.core(v, m, subject, per, first && d == depthFull)
+	out, below, err := e.own(v, m, subject, per)
 	if err != nil {
 		return CellAttribution{}, err
+	}
+	if first && d == depthFull && len(below) > 0 {
+		if err := e.addChildren(&out, v, m, below, per); err != nil {
+			return CellAttribution{}, err
+		}
 	}
 	incs, recs := out.Incidents, out.Records
 	out.IncidentsTotal, out.RecordsTotal = len(incs), len(recs)
@@ -143,23 +148,9 @@ func (e *explainer) cardSummary(v domain.MethodologyVersion, m domain.Metric, pe
 	return &s, nil
 }
 
-// core computes a cell's attribution with every incident and record (not
-// paged), and, when children is set, its worst three readable children.
-func (e *explainer) core(v domain.MethodologyVersion, m domain.Metric, subject string, per period.Period, children bool) (CellAttribution, error) {
-	out, below, err := e.own(v, m, subject, per)
-	if err != nil {
-		return CellAttribution{}, err
-	}
-	if children && len(below) > 0 {
-		if err := e.addChildren(&out, v, m, below, per); err != nil {
-			return CellAttribution{}, err
-		}
-	}
-	return out, nil
-}
-
-// own is a cell's attribution without its children, and the reporting
-// subjects below it.
+// own computes a cell's attribution with every incident and record (not
+// paged) but without its children, and returns the reporting subjects
+// below it for addChildren.
 func (e *explainer) own(v domain.MethodologyVersion, m domain.Metric, subject string, per period.Period) (CellAttribution, []rca.SubjectFacts, error) {
 	month, _ := lastMonth(e.in.Cal, per)
 	ref, err := e.column(per)
@@ -429,7 +420,7 @@ func (e *explainer) addChildren(out *CellAttribution, v domain.MethodologyVersio
 	ranked := rankSubjects(mm, scale, cands, impact)
 	out.ChildrenTotal = len(ranked)
 	for _, s := range ranked[:min(len(ranked), maxChildren)] {
-		a, err := e.core(v, m, s.ID, per, false)
+		a, _, err := e.own(v, m, s.ID, per)
 		if err != nil {
 			slog.Error("httpapi: a child's attribution failed", "tenant", e.tenant.ID, "metric", m.Key, "parent", out.SubjectId,
 				"subject", s.ID, "period", per.String(), "err", err)

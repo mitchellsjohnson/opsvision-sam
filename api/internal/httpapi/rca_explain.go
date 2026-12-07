@@ -486,7 +486,7 @@ func (e *explainer) addEvidence(out *MetricSummary, it metricItem) error {
 	if !e.acc.canRead(subject, []string{it.m.Key}, it.month) {
 		return nil
 	}
-	a, err := e.core(it.v, it.m, subject, it.per, false)
+	a, _, err := e.own(it.v, it.m, subject, it.per)
 	if err != nil || a.Attribution != CellAttributionAttributionAvailable {
 		return err
 	}
@@ -505,7 +505,7 @@ func (e *explainer) addEvidence(out *MetricSummary, it metricItem) error {
 		if r.ImpactDisplay != nil {
 			points = *r.ImpactDisplay
 		}
-		ev = append(ev, RcaEvidenceKey{Key: r.Contribution.ExternalId, Title: r.Contribution.Title, Url: httpsOnly(r.Contribution.Url), PointsDisplay: points})
+		ev = append(ev, RcaEvidenceKey{Key: r.Contribution.ExternalId, Title: r.Contribution.Title, Url: r.Contribution.Url, PointsDisplay: points})
 	}
 	if len(ev) > 0 {
 		out.Evidence = &ev
