@@ -545,33 +545,17 @@ func (e *explainer) staleReasons(f summaryFacts, r domain.CellRCA) ([]string, er
 	return e.reasons(f, r.Basis, f.basis(incidents)), nil
 }
 
-// incidentEvidence is Server.incidentEvidence over the incidents the
-// explainer loaded.
+// incidentEvidence is incidentKeys over the incidents the explainer loaded.
 func (e *explainer) incidentEvidence(f summaryFacts) ([]string, error) {
-	out := []string{}
 	if len(e.base.links[f.metric.Key]) == 0 {
-		return out, nil
+		return []string{}, nil
 	}
 	incs, err := e.incidentsOf(f.metric.Key)
 	if err != nil {
 		return nil, err
 	}
 	linked, _ := e.base.links.downtime(f.metric.Key)
-	w := rca.PeriodWindow(e.in.Cal, f.period, time.UTC)
-	seen := map[string]bool{}
-	for id := range f.rowSubjects {
-		for _, c := range rca.CountDowntime(w, w.Minutes(), 0, incs[id]).Items {
-			if linked && c.Minutes <= 0 {
-				continue
-			}
-			seen[c.Incident.Source+":"+c.Incident.ExternalID] = true
-		}
-	}
-	for k := range seen {
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out, nil
+	return incidentKeys(e.in.Cal, f.period, f.rowSubjects, incs, linked), nil
 }
 
 // reasons are the stale sentences of spec §8.4, in order: the value, the
