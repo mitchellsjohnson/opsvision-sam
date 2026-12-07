@@ -28,7 +28,9 @@ type Values struct {
 // rules as ParseWorkbook: no methodology text, no "as reported" overrides,
 // no comparison with what the methodology computes, and no notes. base
 // needs the calendar, org tree, tracked items and methodology versions; its
-// data is not read.
+// data is not read. A finding quotes at most xlsx.EchoRunes runes of any text
+// read from the workbook, so a workbook cannot make a finding larger than
+// its cells are many.
 func ParseValues(wb *xlsx.Workbook, t Template, base *engine.Input) Values {
 	t.Methodology = nil
 	out := Values{Cells: []ValueCell{}, Findings: []changeset.Finding{}}
@@ -38,6 +40,7 @@ func ParseValues(wb *xlsx.Workbook, t Template, base *engine.Input) Values {
 	}
 	cs := changeset.ChangeSet{Findings: []changeset.Finding{}}
 	p := newParser(wb, t, base, &cs)
+	p.echo = true
 	for _, sm := range t.Sheets {
 		p.dataSheet(sm)
 	}

@@ -117,3 +117,40 @@ func TestTemplateCovers(t *testing.T) {
 		t.Error("a template with no sheets covers a workbook")
 	}
 }
+
+func TestParseValuesQuotesWorkbookTextWithinTheEchoLimit(t *testing.T) {
+	bad := strings.Repeat("x", 5000) + " 1"
+	sheets := sampleSheets()
+	sheets[0].Rows[2][5] = bad
+	sheets[0].Rows[3][0] = bad
+
+	quoted := func(fs []changeset.Finding) (long, short int) {
+		for _, f := range fs {
+			if f.Severity == changeset.SeverityInfo || !strings.Contains(f.Message, "xxxx") {
+				continue
+			}
+			long += len(f.Message) + len(f.Sheet) + len(f.Cell)
+			short++
+		}
+		return
+	}
+
+	vals := ParseValues(openSheets(t, sheets[:1]), sampleTemplate(), sampleBase(t))
+	size, n := quoted(vals.Findings)
+	if n == 0 {
+		t.Fatalf("no finding quotes the bad cell: %+v", vals.Findings)
+	}
+	if size > n*400 {
+		t.Errorf("%d findings that quote the cell are %d bytes together, want at most %d", n, size, n*400)
+	}
+	for _, f := range vals.Findings {
+		if strings.Contains(f.Message, "xxxx") && !strings.Contains(f.Message, "…") {
+			t.Errorf("finding %q quotes the text without marking the cut", f.Message)
+		}
+	}
+
+	whole := ParseWorkbook(openSheets(t, sheets[:1]), sampleTemplate(), sampleBase(t))
+	if size, _ := quoted(whole.Findings); size < 5000 {
+		t.Errorf("Admin > Import findings are %d bytes; they were not meant to change", size)
+	}
+}

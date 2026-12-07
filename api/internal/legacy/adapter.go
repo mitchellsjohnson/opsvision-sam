@@ -102,6 +102,10 @@ type parser struct {
 
 	imported []importedCell
 	ytd      []ytdCheck
+
+	// echo cuts text read from the workbook, such as a cell or a sheet name,
+	// to xlsx.EchoRunes where a finding quotes it.
+	echo bool
 }
 
 func newParser(wb *xlsx.Workbook, t Template, base *engine.Input, cs *changeset.ChangeSet) *parser {
@@ -120,7 +124,16 @@ func newParser(wb *xlsx.Workbook, t Template, base *engine.Input, cs *changeset.
 	return p
 }
 
+// file is text read from the workbook, for a finding to quote.
+func (p *parser) file(s string) string {
+	if p.echo {
+		return xlsx.Echo(s)
+	}
+	return s
+}
+
 func (p *parser) find(severity, sheet, cell, format string, a ...any) {
+	sheet = p.file(sheet)
 	msg := fmt.Sprintf(format, a...)
 	if sheet != "" && cell != "" {
 		msg = sheet + "!" + cell + ": " + msg
@@ -322,7 +335,7 @@ func (p *parser) explicitRow(sh *xlsx.Sheet, sm SheetMap, rm RowMap, r int, cols
 		cref := ref(sm.LabelColumn, r)
 		got := strings.TrimSpace(cellNormalizer.Replace(sh.Cells[cref].Text))
 		if norm(got) != norm(want) {
-			p.find(changeset.SeverityError, sh.Name, cref, "row %d label is %q, expected %q: row not imported", r, got, want)
+			p.find(changeset.SeverityError, sh.Name, cref, "row %d label is %q, expected %q: row not imported", r, p.file(got), want)
 			return
 		}
 	}
@@ -442,7 +455,7 @@ func (p *parser) importCell(sheet string, rm RowMap, cp colPeriod, cref string, 
 	}
 	out, err := p.convert(rm, parsed, cp.p)
 	if err != nil {
-		p.find(changeset.SeverityWarn, sheet, cref, "cannot import %q with converter %s: %v", strings.TrimSpace(cell.Text), rm.Convert, err)
+		p.find(changeset.SeverityWarn, sheet, cref, "cannot import %q with converter %s: %v", p.file(strings.TrimSpace(cell.Text)), rm.Convert, p.file(err.Error()))
 		return importedCell{}, false
 	}
 
@@ -505,7 +518,7 @@ func (p *parser) ytdCell(sh *xlsx.Sheet, sm SheetMap, rm RowMap, r int, last row
 	through := period.Period{Grain: period.Month, FY: last.fy, Index: last.month}
 	out, err := p.convert(rm, parsed, through)
 	if err != nil {
-		p.find(changeset.SeverityWarn, sh.Name, yref, "cannot read the YTD value %q with converter %s: %v", strings.TrimSpace(cell.Text), rm.Convert, err)
+		p.find(changeset.SeverityWarn, sh.Name, yref, "cannot read the YTD value %q with converter %s: %v", p.file(strings.TrimSpace(cell.Text)), rm.Convert, p.file(err.Error()))
 		return
 	}
 	if out.reported == nil { // a derived value, such as a ratio's percent, is not compared
