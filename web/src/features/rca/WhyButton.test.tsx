@@ -138,7 +138,7 @@ describe('WhyButton: WCAG 2.5.3 label in name', () => {
   const cases = variants.flatMap((v) => states.map(([state, summary]) => ({ ...v, state, summary })))
   const ignoringPunctuation = (s: string) => s.toLowerCase().replace(/[?:.,]/g, ' ').replace(/\s+/g, ' ').trim()
 
-  it.each(cases)('prefix $prefix, compact $compact, $state: the name holds each visible label, in order', ({ prefix, compact, summary }) => {
+  it.each(cases)('prefix $prefix, compact $compact, $state: the name holds each visible label but the excerpt, in order', ({ prefix, compact, summary }) => {
     renderButton({ prefix, compact, summary })
     let name = ''
     const button = screen.getByRole('button', {

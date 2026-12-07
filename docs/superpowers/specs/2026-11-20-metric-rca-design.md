@@ -638,9 +638,12 @@ One component, `WhyButton` (`web/src/features/rca/WhyButton.tsx`). Text 12/16, 5
 | summary written | company-standing surfaces | `Why:` + the summary's first line, `truncate` (12, `ink/80`) | `Why {metric} is {display} in {period}: exec summary by {author}` (excerpt as description) |
 | summary missing, **admin** | company-standing surfaces | `Why?` + tag `Exec summary needed` (11/16 600, `text-status-r`, 1px `status-r` border, `rounded px-1.5`) | `… exec summary needed` |
 | summary missing, others | company-standing surfaces | `Why?` + tag `No exec summary yet` (11/16 600, `ink/70`, 1px dashed `ink/40` border) | `… no exec summary yet` |
-| stale | company-standing surfaces | as written + tag `Review` for admins | `… exec summary may be out of date` |
+| stale | company-standing surfaces | as written + tag `Review` for admins | admins: `… Review: exec summary may be out of date`; others: as written |
+| compact, summary missing | Monthly values | `Needed`, or `Why` when another month needs it | `… exec summary needed`, for everyone |
 
 Unlike the earlier design, the missing tag shows to **everyone** on company-standing surfaces (the summary is required for the whole company and blocks the report); only admins get the call to action. `{subject}` is dropped when the surface names it.
+
+Every word the button shows, except the summary excerpt, is in its accessible name, so voice-control users can say what they see (WCAG 2.5.3). The excerpt is the summary's content, not the control's label, and is read as the description.
 
 Placement:
 
