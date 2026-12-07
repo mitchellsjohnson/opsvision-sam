@@ -7,7 +7,7 @@ Every scorecard value is **live**: it is computed when you look, from the data, 
 
 An admin can **lock** a month of a scorecard, with an optional reason, and unlock it again. Every member can see which months are locked. While a month is locked:
 
-- Only admins can change its data. A contributor's save, Excel import or API call that would write the month is refused, and nothing in it is saved. The rows show as read only, and an import preview lists the month's values as skipped because the month is locked.
+- Only admins can change its data. A contributor's save, Excel import or API call that would write the month is refused, and nothing in it is saved. The rows show as read only, and Import from Excel is not offered on the month. A contributor's downloaded sheet leaves out locked months. An import preview skips, with the reason `locked`, every value of a locked month the contributor can see, including one outside their write scope, and a value for another month that falls in a locked month is skipped the same way instead of being listed among the differences in other months.
 - A quarter, half or fiscal year counts as locked when its last month is locked.
 - An admin's change is saved and recorded in the audit log as a revision of the locked month.
 - Automatic recalculation leaves the month alone. A records upload or a methodology publish does not change its derived values; the record import preview lists those changes as waiting for locked months, and they are made after the month is unlocked and records are recalculated again.

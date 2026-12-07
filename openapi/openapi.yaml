@@ -1691,7 +1691,11 @@ paths:
         rather than listed in `otherMonths`. A workbook over the read limits
         of an import from Enter data, which are tighter than those of
         Admin > Import, is refused with 400. A cell that cannot be read is a problem
-        and blocks only itself. Previewing again replaces the plan and
+        and blocks only itself. For a non-admin, every value the caller can
+        read in a locked month is skipped with reason `locked`, including one
+        outside their write scope, and a value for another month that falls
+        in a locked month is skipped as `locked` instead of being listed
+        under `otherMonths`. Previewing again replaces the plan and
         returns a new `planId`. Lists hold at most 200 entries; counts are
         exact.
       requestBody:
