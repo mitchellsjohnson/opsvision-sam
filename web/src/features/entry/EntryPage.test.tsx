@@ -154,6 +154,25 @@ describe('EntryPage with a locked month', () => {
     expect(fake.requests).toEqual([{ method: 'PUT', period: '2026-M10', body: { reason: 'Board pack sent' } }])
   })
 
+  it('announces a lock and an unlock in the same status region', async () => {
+    server.use(...lockHandlers().handlers)
+    const { container, user } = setup(ROUTE)
+    await user.click(await screen.findByRole('button', { name: 'Lock month' }))
+    await user.click(
+      within(screen.getByRole('alertdialog', { name: 'Lock Oct 2026?' })).getByRole('button', { name: 'Lock month' }),
+    )
+    const region = (await screen.findByText(/^Oct 2026 is locked\./)).closest('[role="status"]')
+    expect(region?.textContent).toBe('Oct 2026 is locked. Changes you save are recorded as revisions.')
+
+    await user.click(await screen.findByRole('button', { name: 'Unlock month' }))
+    await user.click(
+      within(screen.getByRole('alertdialog', { name: 'Unlock Oct 2026?' })).getByRole('button', { name: 'Unlock month' }),
+    )
+    await waitFor(() => expect(region?.textContent).toBe('Oct 2026 is unlocked.'))
+    expect(region?.isConnected).toBe(true)
+    expect((await axe(container)).violations).toEqual([])
+  })
+
   it('an open month shows no lock notice', async () => {
     const { container } = setup(ROUTE)
     await screen.findByRole('button', { name: 'Lock month' })

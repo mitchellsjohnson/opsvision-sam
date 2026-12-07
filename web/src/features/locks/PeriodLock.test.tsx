@@ -26,8 +26,10 @@ describe('PeriodLock', () => {
   it('tells a contributor only an admin can change a locked month, with the reason, and offers no control', async () => {
     state.role = 'contributor'
     const { container } = setup([periodLock('2026-M10', { reason: 'Board pack sent' })])
-    expect((await screen.findByRole('status')).textContent).toBe(
-      'Oct 2026 is locked. Only an admin can change its values. Reason: Board pack sent',
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toBe(
+        'Oct 2026 is locked. Only an admin can change its values. Reason: Board pack sent',
+      ),
     )
     expect(screen.queryByRole('button', { name: /lock month/i })).toBeNull()
     expect((await axe(container)).violations).toEqual([])

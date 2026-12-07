@@ -23,41 +23,55 @@ export interface PeriodLockNoticeProps extends PeriodLockProps {
   id?: string
 }
 
-/** What the month's lock means for the person reading it. Renders nothing while the locks load. */
+/**
+ * What the month's lock means for the person reading it. On the report it renders
+ * nothing while the locks load. On Enter data its status node stays mounted, so a
+ * lock or unlock made while the page is open is announced.
+ */
 export function PeriodLockNotice({ scorecardId, period, periodLabel, where, id }: PeriodLockNoticeProps) {
   const me = useMe()
   const lock = usePeriodLock(scorecardId, period)
+  const month = `${scorecardId}|${period}`
+  const [lockedMonth, setLockedMonth] = useState('')
+  if (lock && lockedMonth !== month) setLockedMonth(month)
   const isAdmin = me.data?.role === 'admin'
-  if (lock === undefined || !me.data) return null
+  const loaded = lock !== undefined && me.data !== undefined
   const inline = where === 'report'
-  const className = inline
-    ? 'rounded-md border border-amber bg-cream px-2 py-1 text-sm'
-    : 'flex items-start gap-1.5 rounded-md border border-status-y bg-status-y-bg p-3 text-sm'
 
-  if (lock === null) {
-    if (!inline || !isAdmin) return null
+  let text = ''
+  if (loaded && lock) {
+    const reason = lock.reason.trim()
+    text = isAdmin
+      ? inline
+        ? `${periodLabel} is locked. Data changes are recorded as revisions.`
+        : `${periodLabel} is locked. Changes you save are recorded as revisions.`
+      : `${periodLabel} is locked. Only an admin can change its values.`
+    if (reason !== '') text += ` Reason: ${reason}`
+  } else if (loaded && inline && isAdmin) {
+    text = 'This month is not locked.'
+  } else if (loaded && !inline && lockedMonth === month) {
+    text = `${periodLabel} is unlocked.`
+  }
+
+  if (inline) {
+    if (text === '') return null
     return (
-      <span id={id} role="status" className={className}>
-        This month is not locked.
+      <span id={id} role="status" className="rounded-md border border-amber bg-cream px-2 py-1 text-sm">
+        {text}
       </span>
     )
   }
-
-  const text = isAdmin
-    ? inline
-      ? `${periodLabel} is locked. Data changes are recorded as revisions.`
-      : `${periodLabel} is locked. Changes you save are recorded as revisions.`
-    : `${periodLabel} is locked. Only an admin can change its values.`
-  const reason = lock.reason.trim()
-  const Tag = inline ? 'span' : 'p'
   return (
-    <Tag id={id} role="status" className={className}>
-      {!inline && <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />}
-      <span>
-        {text}
-        {reason !== '' && ` Reason: ${reason}`}
-      </span>
-    </Tag>
+    <p
+      id={id}
+      role="status"
+      className={clsx(
+        text !== '' && 'flex items-start gap-1.5 rounded-md border border-status-y bg-status-y-bg p-3 text-sm',
+      )}
+    >
+      {loaded && lock && <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />}
+      {text !== '' && <span>{text}</span>}
+    </p>
   )
 }
 
