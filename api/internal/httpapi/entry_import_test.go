@@ -403,7 +403,12 @@ func TestEntryImportMetricSheetRoundTrip(t *testing.T) {
 		t.Errorf("unchanged upload previews %s (%+v), want nothing changed and the one saved October value unchanged", unchanged.counts(), unchanged)
 	}
 
+	octCol, _ := refOf(findCell(t, wb, "On time", "Oct 2026", "prod-1"))
+	outRow := strconv.Itoa(4 + len(subjects))
 	edited := edit(t, wb, map[string]any{
+		"A" + outRow:                   "Product Three",
+		"B" + outRow:                   "prod-3",
+		columnLetters(octCol) + outRow: 7.0,
 		findCell(t, wb, "On time", "Oct 2026", "prod-1"):   8.0,
 		findCell(t, wb, "Committed", "Oct 2026", "prod-2"): "123,456,789.5",
 		findCell(t, wb, "On time", "Oct 2026", "prod-2"):   "NA: Product paused",
@@ -412,9 +417,10 @@ func TestEntryImportMetricSheetRoundTrip(t *testing.T) {
 	})
 	id := e.upload(t, contributor, edited)
 	pv := e.preview(t, contributor, id, "2026-M10")
-	if pv.counts() != "3/1/0/1/1" {
-		t.Fatalf("preview counts = %s, want 3 changes, 1 unchanged, 1 other month, 1 problem", pv.counts())
+	if pv.counts() != "3/1/1/1/1" {
+		t.Fatalf("preview counts = %s, want 3 changes, 1 unchanged, 1 skipped, 1 other month, 1 problem", pv.counts())
 	}
+	wantEntries(t, "skipped", pv.Skipped, "on_time/prod-3/2026-M10 outside_scope->7")
 	wantEntries(t, "changes", pv.Changes,
 		"on_time/prod-1/2026-M10 -->8", "committed/prod-2/2026-M10 -->1.234567895e+08", "on_time/prod-2/2026-M10 -->NA(Product paused)")
 	wantEntries(t, "other months", pv.OtherMonths, "on_time/prod-1/2026-M09 4->5")
@@ -437,6 +443,7 @@ func TestEntryImportMetricSheetRoundTrip(t *testing.T) {
 	}
 	e.wantStored(t, "on_time", "prod-1", "2026-M09", 4, domain.SourceGrid)
 	e.wantStored(t, "committed", "prod-1", "2026-M10", 10, domain.SourceGrid)
+	e.wantStored(t, "on_time", "prod-3", "2026-M10", 9, domain.SourceGrid)
 
 	audits := importApplyAudits(t, e)
 	if len(audits) != 1 {
@@ -445,6 +452,37 @@ func TestEntryImportMetricSheetRoundTrip(t *testing.T) {
 	if a := audits[0]; a.TargetType != "change_set" || a.TargetID != id || a.Channel != "import" || a.ActorID != "u-t1-contributor" {
 		t.Errorf("audit = %+v, want change_set %s on channel import by the contributor", a, id)
 	}
+
+	again := e.preview(t, contributor, e.upload(t, contributor, edited), "2026-M10")
+	if again.counts() != "0/4/1/1/1" {
+		t.Errorf("re-upload counts = %s, want no changes and the three applied values unchanged", again.counts())
+	}
+	before := auditCount(t, e)
+	if n := e.apply(t, contributor, again); n != 0 {
+		t.Errorf("re-upload wrote %d", n)
+	}
+	if got := auditCount(t, e); got != before {
+		t.Errorf("applying no changes added %d audit entries", got-before)
+	}
+}
+
+func TestEntryImportQuarterInItsLastMonth(t *testing.T) {
+	e := newTestEnv(t)
+	seedEntry(t, e)
+	contributor := e.tokens["t1-contributor"]
+	wb, _, _ := e.template(t, contributor, "reviews_held", 2026)
+	file := edit(t, wb, map[string]any{
+		findCell(t, wb, "Reviews", "Q4 (Oct-Dec 2026)", "prod-1"): 3.0,
+		findCell(t, wb, "Reviews", "Q3 (Jul-Sep 2026)", "prod-1"): 2.0,
+	})
+	pv := e.preview(t, contributor, e.upload(t, contributor, file), "2026-M12")
+	wantEntries(t, "changes", pv.Changes, "reviews/prod-1/2026-Q4 -->3")
+	wantEntries(t, "other months", pv.OtherMonths, "reviews/prod-1/2026-Q3 -->2")
+	if n := e.apply(t, contributor, pv); n != 1 {
+		t.Errorf("written = %d, want 1", n)
+	}
+	e.wantStored(t, "reviews", "prod-1", "2026-Q4", 3, domain.SourceImport)
+	e.wantNotStored(t, "reviews", "prod-1", "2026-Q3")
 }
 
 func TestEntryTemplateLeavesOutWhatTheCallerCannotEdit(t *testing.T) {
