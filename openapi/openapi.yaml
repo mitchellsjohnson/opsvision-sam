@@ -4074,8 +4074,9 @@ components:
         What an import changes on the scorecard, worst status changes first;
         `more` counts lines beyond the first 50. `lockedWaiting` lists the
         changes applying would skip because their month is locked; they stay
-        waiting until an admin unlocks the month.
-      required: [nothingChanged, sameRecords, lines, more, typed, lockedWaiting, warnings]
+        waiting until an admin unlocks the month. `lockedWaitingMore` counts
+        those beyond the first 50.
+      required: [nothingChanged, sameRecords, lines, more, typed, lockedWaiting, lockedWaitingMore, warnings]
       properties:
         nothingChanged:
           type: boolean
@@ -4105,6 +4106,7 @@ components:
         lockedWaiting:
           type: array
           items: { $ref: '#/components/schemas/RecordStoryLine' }
+        lockedWaitingMore: { type: integer, minimum: 0 }
     RecordRowProblem:
       type: object
       description: One thing wrong with one row; `row` is 0 for a problem with the file's columns.

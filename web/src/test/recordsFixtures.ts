@@ -134,7 +134,7 @@ export function emptyPreview(over: Partial<RecordsPreview> = {}): RecordsPreview
   return {
     planId: 'plan-0',
     counts: { ...NO_COUNTS },
-    story: { nothingChanged: false, sameRecords: false, warnings: [], lines: [], more: 0, typed: [], lockedWaiting: [] },
+    story: { nothingChanged: false, sameRecords: false, warnings: [], lines: [], more: 0, typed: [], lockedWaiting: [], lockedWaitingMore: 0 },
     problems: [],
     unmatched: [],
     parents: [],
@@ -169,6 +169,7 @@ export function defectsPreview(): RecordsPreview {
       more: 0,
       typed: [],
       lockedWaiting: [],
+      lockedWaitingMore: 0,
     },
     problems: [
       {
@@ -226,6 +227,7 @@ export function epicsPreview(): RecordsPreview {
         },
       ],
       lockedWaiting: [],
+      lockedWaitingMore: 0,
     },
     missing: ['BIL-3', 'BIL-9'],
   })

@@ -73,7 +73,8 @@ type IncidentLine struct {
 // those beyond the first 50. Typed lists, for each subject and period where a
 // typed value disagrees with records, every typed derived measure there.
 // LockedWaiting lists, the same way as Lines, what applying would change in
-// locked months but leaves alone until they are unlocked.
+// locked months but leaves alone until they are unlocked; LockedWaitingMore
+// counts those beyond the first 50.
 //
 // NothingChanged is true only when applying would change nothing at all,
 // not even how far the data runs. SameRecords is true when the upload has
@@ -82,16 +83,17 @@ type IncidentLine struct {
 // language, what derivation worked around (a priority with no weight) or
 // could not derive. Rows still waiting for an answer rule out SameRecords.
 type Story struct {
-	NothingChanged bool
-	SameRecords    bool
-	PreviousAsOf   *domain.Date
-	Lines          []StoryLine
-	More           int
-	Incidents      []IncidentLine
-	IncidentsMore  int
-	Typed          []TypedVsRecords
-	LockedWaiting  []StoryLine
-	Warnings       []string
+	NothingChanged    bool
+	SameRecords       bool
+	PreviousAsOf      *domain.Date
+	Lines             []StoryLine
+	More              int
+	Incidents         []IncidentLine
+	IncidentsMore     int
+	Typed             []TypedVsRecords
+	LockedWaiting     []StoryLine
+	LockedWaitingMore int
+	Warnings          []string
 }
 
 type storyInput struct {
@@ -127,7 +129,7 @@ func buildStory(in storyInput) (Story, error) {
 	if s.Lines, s.More, err = in.lines(in.writes); err != nil {
 		return s, err
 	}
-	s.LockedWaiting, _, err = in.lines(in.waiting)
+	s.LockedWaiting, s.LockedWaitingMore, err = in.lines(in.waiting)
 	return s, err
 }
 

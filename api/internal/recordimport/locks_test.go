@@ -1,6 +1,7 @@
 package recordimport
 
 import (
+	"fmt"
 	"testing"
 
 	"opsvision/internal/domain"
@@ -70,6 +71,30 @@ func TestBuildLeavesLockedMonthsWaiting(t *testing.T) {
 	f.unlock(oct)
 	if ws := f.recalc(nil); len(ws) == 0 {
 		t.Errorf("after the unlock recalculation writes nothing, want the waiting October values")
+	}
+}
+
+func TestLockedWaitingCountsTheLinesBeyondTheList(t *testing.T) {
+	f := newFixture(t)
+	var rows []epic
+	for i := range maxStoryLines + 10 {
+		name := fmt.Sprintf("P%02d", i)
+		u := domain.OrgUnit{ID: fmt.Sprintf("p%02d", i), Name: name, LevelID: "product", ParentID: "commerce", SourceKeys: []string{name}}
+		if err := f.st.PutOrgUnit(f.ctx, acme.ID, u); err != nil {
+			t.Fatal(err)
+		}
+		rows = append(rows, doneEpic(name+"-1", name, "2026-10-10", "2026-10-08"))
+	}
+	open := f.build(epicTable(rows...), "2026-10-31", Answers{})
+	total := len(open.Story.Lines) + open.Story.More
+	if total <= maxStoryLines {
+		t.Fatalf("unlocked preview has %d lines, want more than %d", total, maxStoryLines)
+	}
+
+	f.lock(oct)
+	p := f.build(epicTable(rows...), "2026-10-31", Answers{})
+	if len(p.Story.LockedWaiting) != maxStoryLines || p.Story.LockedWaitingMore != total-maxStoryLines {
+		t.Errorf("locked waiting = %d lines and %d more, want %d and %d", len(p.Story.LockedWaiting), p.Story.LockedWaitingMore, maxStoryLines, total-maxStoryLines)
 	}
 }
 

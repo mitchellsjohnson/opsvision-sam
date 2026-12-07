@@ -192,6 +192,7 @@ export function setupPreview(): RecordsPreview {
       more: 10,
       typed: [],
       lockedWaiting: [],
+      lockedWaitingMore: 0,
     },
   })
 }

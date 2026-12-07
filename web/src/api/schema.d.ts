@@ -2777,7 +2777,8 @@ export interface components {
          * @description What an import changes on the scorecard, worst status changes first;
          *     `more` counts lines beyond the first 50. `lockedWaiting` lists the
          *     changes applying would skip because their month is locked; they stay
-         *     waiting until an admin unlocks the month.
+         *     waiting until an admin unlocks the month. `lockedWaitingMore` counts
+         *     those beyond the first 50.
          */
         RecordStory: {
             /** @description True only when applying would change nothing, not even how far the data runs. */
@@ -2798,6 +2799,7 @@ export interface components {
             more: number;
             typed: components["schemas"]["TypedVsRecords"][];
             lockedWaiting: components["schemas"]["RecordStoryLine"][];
+            lockedWaitingMore: number;
         };
         /** @description One thing wrong with one row; `row` is 0 for a problem with the file's columns. */
         RecordRowProblem: {
