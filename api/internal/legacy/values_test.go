@@ -331,3 +331,27 @@ func TestParseValuesSkipsLabelsLongerThanTheTemplateCanMatchUnread(t *testing.T)
 			vals.FindingsTotal, len(vals.Cells), base.FindingsTotal, len(base.Cells))
 	}
 }
+
+func TestOnlyAValuesParseSkipsALongLabelThatNormalizesToATemplateLabel(t *testing.T) {
+	tpl, in := sampleTemplate(), sampleBase(t)
+	readsNorthEpics := func(wb *xlsx.Workbook) bool {
+		for _, c := range ParseValues(wb, tpl, in).Cells {
+			if c.Origin == "Scorecard!F3" {
+				return true
+			}
+		}
+		return false
+	}
+	sheets := sampleSheets()
+	if !readsNorthEpics(openSheets(t, sheets)) {
+		t.Fatal("a values parse does not read Scorecard!F3 even with its label as the template has it")
+	}
+	padded := "North" + strings.Repeat(" ", 2*maxValueCellBytes) + "Segment"
+	sheets[0].Rows[2][0] = padded
+	wb := openSheets(t, sheets)
+
+	wantValue(t, ParseWorkbook(wb, tpl, in), "epics_done", "north", mon(1), 48)
+	if readsNorthEpics(wb) {
+		t.Errorf("a values parse read Scorecard!F3 under a %d-byte label", len(padded))
+	}
+}
