@@ -23,17 +23,24 @@ Never commit real company data, customer names, or confidential figures. Use
 synthetic fixtures with fictional names (for example, "Contoso Widgets").
 
 `make denylist` scans tracked files for terms listed in `$OPSVISION_DENYLIST`
-or an untracked `.denylist` file. Run it before opening a pull request.
+or an untracked `.denylist` file. Run it before each push.
 
 The Name guard workflow runs the same check on every push. It reads the
 `OPSVISION_DENYLIST` repository secret, one term per line. In CI it prints only
 a generic failure, so run `make denylist` locally to see the matches. Until the
-secret exists, the scan job shows as skipped, not passed. The Name guard runs
-only on pushes to this repository, so it never scans a fork's branch. Run
-`make denylist` on a fork's branch before you merge it. Do not make this check
-required while you accept pull requests from forks, because they never get
-it. A required check also treats a skipped scan as passed, so add the secret
-first.
+secret exists, the run page shows the scan job as skipped, not passed.
+
+The Name guard runs after the push, so a red result means the term is already
+public in that commit, and a follow-up commit does not remove it. Running
+`make denylist` before each push is the main control; the Name guard is the
+backstop.
+
+The Name guard runs only on pushes to this repository, so it never scans a
+fork's branch. Run `make denylist` on a fork's branch before you merge it.
+
+Do not make this check required while you accept pull requests from forks,
+because they never get it. Branch protection also counts a skipped required
+check as passed, so add the secret first.
 
 ## Conduct
 
