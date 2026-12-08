@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
 	"sort"
 	"strings"
@@ -542,8 +543,13 @@ func loadEntryPlan(ctx context.Context, objs objects.Store, tenantID, importID s
 	}
 	// A plan over the limit, or one stored by a build with another plan
 	// shape, cannot be applied, but previewing again replaces it.
+	if int64(len(raw)) > maxEntryPlanBytes {
+		slog.Warn("httpapi: entry import plan is over the read limit", "tenant", tenantID, "import", importID, "limit", maxEntryPlanBytes)
+		return entryimport.Plan{}, false, nil
+	}
 	var plan entryimport.Plan
-	if int64(len(raw)) > maxEntryPlanBytes || json.Unmarshal(raw, &plan) != nil {
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		slog.Warn("httpapi: entry import plan does not decode", "tenant", tenantID, "import", importID, "bytes", len(raw), "err", err)
 		return entryimport.Plan{}, false, nil
 	}
 	return plan, true, nil

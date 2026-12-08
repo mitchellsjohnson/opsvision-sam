@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
+	"strings"
 	"testing"
 
 	"opsvision/internal/domain"
@@ -74,6 +77,8 @@ func TestEntryImportApplyAsksForANewPreviewOfAPlanItCannotRead(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		spoil func(t *testing.T, raw []byte) []byte
+		// log is the warning the apply writes, with what it adds after the import ID.
+		log, logged string
 	}{
 		{"a plan stored before skips were capped", func(t *testing.T, raw []byte) []byte {
 			var m map[string]any
@@ -86,15 +91,20 @@ func TestEntryImportApplyAsksForANewPreviewOfAPlanItCannotRead(t *testing.T) {
 				t.Fatal(err)
 			}
 			return out
-		}},
+		}, "entry import plan does not decode", " bytes="},
 		{"a plan over the read limit", func(t *testing.T, raw []byte) []byte {
 			old := maxEntryPlanBytes
 			maxEntryPlanBytes = int64(len(raw)) - 1
 			t.Cleanup(func() { maxEntryPlanBytes = old })
 			return raw
-		}},
+		}, "entry import plan is over the read limit", " limit="},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
 			e := newTestEnv(t)
 			seedEntry(t, e)
 			contributor := e.tokens["t1-contributor"]
@@ -116,6 +126,19 @@ func TestEntryImportApplyAsksForANewPreviewOfAPlanItCannotRead(t *testing.T) {
 			}
 			e.expectError(t, 409, "preview_out_of_date", contributor, "POST", "/scorecards/ops/entry/imports/"+pv.ImportID+"/apply", map[string]string{"planId": pv.PlanID})
 			e.wantNotStored(t, "on_time", "prod-1", "2026-M10")
+			var line string
+			for _, l := range strings.Split(logs.String(), "\n") {
+				if strings.Contains(l, tc.log) {
+					line = l
+				}
+			}
+			want := "level=WARN msg=\"httpapi: " + tc.log + "\" tenant=t1 import=" + pv.ImportID + tc.logged
+			if !strings.Contains(line, want) {
+				t.Errorf("log = %q, want a line with %q", logs.String(), want)
+			}
+			if tc.logged == " bytes=" && !strings.Contains(line, " err=") {
+				t.Errorf("log line %q does not say why the plan does not decode", line)
+			}
 		})
 	}
 }
