@@ -106,7 +106,8 @@ type parser struct {
 	// values is set by ParseValues. A finding then quotes at most
 	// xlsx.EchoRunes runes of text read from the workbook, such as a cell or
 	// a sheet name; a cell longer than any value is refused unread, and a
-	// label cell that long is skipped; the YTD column is not read; and only
+	// label cell longer than rowLabels.maxCellBytes counts as unmapped,
+	// unread; the YTD column is not read; and only
 	// the first MaxValueFindings findings that are not info are kept, while
 	// found counts them all.
 	values bool
@@ -260,8 +261,8 @@ func (p *parser) dataSheet(sm SheetMap) {
 			continue
 		}
 		text := sh.Cells[ref(sm.LabelColumn, r)].Text
-		if p.values && len(text) > maxValueCellBytes {
-			continue // norm costs as much as the text is long, and no label is that long
+		if p.values && len(text) > labels.maxCellBytes {
+			continue
 		}
 		label := norm(text)
 		if label == "" {
@@ -303,14 +304,22 @@ type rowLabels struct {
 	headers  map[string]int
 	scoped   map[[2]string]int // section and label
 	unscoped map[string]int
+	// maxCellBytes is the longest label cell a values parse reads. norm costs
+	// as much as the text is long, so a longer cell counts as unmapped unread,
+	// even one that normalizes to a label. The bound leaves room for each
+	// character of the longest label to take a wider case or dash variant
+	// (at most 3 bytes for 1) and for extra whitespace.
+	maxCellBytes int
 }
 
 func labelIndex(rows []RowMap) rowLabels {
 	l := rowLabels{headers: map[string]int{}, scoped: map[[2]string]int{}, unscoped: map[string]int{}}
+	longest := 0
 	for i, rm := range rows {
 		if rm.Row != 0 {
 			continue
 		}
+		longest = max(longest, len(rm.Label))
 		label := norm(rm.Label)
 		switch {
 		case rm.Metric == "":
@@ -321,6 +330,7 @@ func labelIndex(rows []RowMap) rowLabels {
 			first(l.unscoped, label, i)
 		}
 	}
+	l.maxCellBytes = min(4*longest+64, maxValueCellBytes)
 	return l
 }
 

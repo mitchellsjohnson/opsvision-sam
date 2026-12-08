@@ -306,3 +306,28 @@ func TestParseValuesSkipsLabelsLongerThanAnyValueUnread(t *testing.T) {
 			vals.FindingsTotal, len(vals.Cells), base.FindingsTotal, len(base.Cells))
 	}
 }
+
+func TestParseValuesSkipsLabelsLongerThanTheTemplateCanMatchUnread(t *testing.T) {
+	const longRows = 2000
+	sheets := sampleSheets()[:1]
+	base := ParseValues(openSheets(t, sheets), sampleTemplate(), sampleBase(t))
+	long := strings.Repeat("A ", maxValueCellBytes/2)
+	for i := 0; i < longRows; i++ {
+		sheets[0].Rows = append(sheets[0].Rows, scRow(long, nil, nil, "1", "2", "3"))
+	}
+	wb, tpl, in := openSheets(t, sheets), sampleTemplate(), sampleBase(t)
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	vals := ParseValues(wb, tpl, in)
+	runtime.ReadMemStats(&after)
+	// Normalizing one such label allocates about 13 KiB, so reading them all
+	// allocates about 26 MiB.
+	if alloc, limit := after.TotalAlloc-before.TotalAlloc, uint64(2<<20); alloc > limit {
+		t.Errorf("ParseValues allocated %d KiB for %d labels of %d bytes, want at most %d KiB", alloc>>10, longRows, len(long), limit>>10)
+	}
+	if vals.FindingsTotal != base.FindingsTotal || len(vals.Cells) != len(base.Cells) {
+		t.Errorf("%d findings and %d values, want the %d and %d of the sheet without the long labels",
+			vals.FindingsTotal, len(vals.Cells), base.FindingsTotal, len(base.Cells))
+	}
+}
