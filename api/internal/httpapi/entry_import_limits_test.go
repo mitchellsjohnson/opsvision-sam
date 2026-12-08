@@ -44,6 +44,19 @@ func TestEntryImportOpensWorkbooksWithinTheEnterDataLimits(t *testing.T) {
 		}
 	})
 
+	t.Run("a long cell on a sheet with a long name", func(t *testing.T) {
+		long := strings.Repeat("S", 3*xlsx.EchoRunes)
+		file := rewritePart(t, edit(t, wb, map[string]any{"C4": strings.Repeat("x", 20<<10)}), "xl/workbook.xml", func(s string) string {
+			return strings.Replace(s, `name="`+wb.Sheets[0].Name+`"`, `name="`+long+`"`, 1)
+		})
+		id := e.upload(t, c, file)
+		got := e.expectError(t, 400, "invalid", c, "POST", "/scorecards/ops/entry/imports/"+id+"/preview", map[string]string{"period": "2026-M10"})
+		want := "Cell " + strings.Repeat("S", xlsx.EchoRunes) + "…!C4 holds more text than an import from Enter data takes. Shorten it and choose the file again."
+		if got.Error.Message != want {
+			t.Errorf("message = %q, want %q", got.Error.Message, want)
+		}
+	})
+
 	t.Run("a file the reader refuses for what it quotes", func(t *testing.T) {
 		bad := strings.Repeat("Q", 100<<10)
 		file := rewritePart(t, edit(t, wb, nil), "xl/worksheets/sheet1.xml", func(s string) string {
