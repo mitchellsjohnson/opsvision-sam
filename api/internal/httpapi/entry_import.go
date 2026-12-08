@@ -300,6 +300,9 @@ func (s *Server) PreviewEntryImport(ctx context.Context, req PreviewEntryImportR
 	if err != nil {
 		return nil, err
 	}
+	if int64(len(raw)) > maxEntryPlanBytes {
+		return nil, badRequest("The file changes more values than one import from Enter data takes. Import fewer rows or sheets at a time.")
+	}
 	if err := objs.Put(ctx, entryPlanKey(p.Tenant.ID, im.ID), "application/json", raw); err != nil {
 		return nil, err
 	}
