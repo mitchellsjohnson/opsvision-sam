@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"opsvision/internal/changeset"
+	"opsvision/internal/domain"
 	"opsvision/internal/period"
 	"opsvision/internal/xlsx"
 )
@@ -243,6 +244,40 @@ func TestDataSheetPrefersTheMappingScopedToTheSection(t *testing.T) {
 	}
 	if subjects["Scorecard!F4"] != "south" || subjects["Scorecard!F7"] != "south" {
 		t.Errorf("subjects by cell = %v, want south for F4 and F7: a mapping scoped to the section wins over an earlier unscoped one", subjects)
+	}
+}
+
+func TestParseValuesRaisesNoFindingForTheYTDColumn(t *testing.T) {
+	base := baseInput(t, versions(allMeasures, []domain.Metric{valueMetric("m")}))
+	meas := map[string]string{"value": "val"}
+	tpl := dataTemplate(row("Note", "m", "north", "value", meas), row("Long", "m", "south", "value", meas))
+	wb := openSheets(t, dataSheet(
+		[]any{"Note", "10", "20", nil, "about 30 so far"},
+		[]any{"Long", "10", "20", nil, "30 " + strings.Repeat("x", 2*maxValueCellBytes)},
+	))
+	noYTD := dataTemplate(tpl.Rows...)
+	noYTD.Sheets[0].YTDColumn = ""
+
+	without := ParseValues(wb, noYTD, base)
+	vals := ParseValues(wb, tpl, base)
+	if vals.FindingsTotal != without.FindingsTotal || len(vals.Cells) != len(without.Cells) {
+		t.Errorf("with a YTD column: %d findings and %d values, want the %d and %d without one; findings %+v",
+			vals.FindingsTotal, len(vals.Cells), without.FindingsTotal, len(without.Cells), vals.Findings)
+	}
+	for _, f := range vals.Findings {
+		if strings.HasPrefix(f.Cell, "E") {
+			t.Errorf("finding on the YTD column: %+v", f)
+		}
+	}
+
+	ytd := 0
+	for _, f := range ParseWorkbook(wb, tpl, base).Findings {
+		if f.Cell == "E2" || f.Cell == "E3" {
+			ytd++
+		}
+	}
+	if ytd != 2 {
+		t.Errorf("Admin > Import raised %d findings on E2 and E3, want 2", ytd)
 	}
 }
 

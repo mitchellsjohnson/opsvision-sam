@@ -106,7 +106,7 @@ type parser struct {
 	// values is set by ParseValues. A finding then quotes at most
 	// xlsx.EchoRunes runes of text read from the workbook, such as a cell or
 	// a sheet name; a cell longer than any value is refused unread, and a
-	// label cell that long is skipped; and only
+	// label cell that long is skipped; the YTD column is not read; and only
 	// the first MaxValueFindings findings that are not info are kept, while
 	// found counts them all.
 	values bool
@@ -388,8 +388,8 @@ func (p *parser) importRow(sh *xlsx.Sheet, sm SheetMap, rm RowMap, r int, cols [
 			last = rowYTD{ok: true, fy: cp.p.FY, month: cp.p.Index, ic: ic}
 		}
 	}
-	if sm.YTDColumn == "" || !last.ok {
-		return
+	if p.values || sm.YTDColumn == "" || !last.ok {
+		return // a values parse never compares YTD
 	}
 	p.ytdCell(sh, sm, rm, r, last)
 }
