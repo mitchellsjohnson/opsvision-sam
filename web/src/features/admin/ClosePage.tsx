@@ -63,6 +63,10 @@ function sameDays(a: Record<string, number>, b: Record<string, number>): boolean
   return [...keys].every((k) => (a[k] ?? 0) === (b[k] ?? 0))
 }
 
+function sameRules(c: CloseConfig, days: number, perMetric: Record<string, number>): boolean {
+  return (c.dueRule?.days ?? 0) === days && sameDays(metricDaysOf(c), perMetric)
+}
+
 const DAY_CHOICES = Array.from({ length: MAX_DUE_DAYS }, (_, i) => ({ value: String(i + 1), label: daysLabel(i + 1) }))
 
 function GroupedTable({
@@ -120,7 +124,7 @@ function DueDatesForm({
   sc: string
   config: CloseConfig
   groups: readonly CategoryGroup[]
-  onSaved: () => void
+  onSaved: (notice: string) => void
   onConflict: () => void
 }) {
   const put = usePutCloseConfig(sc)
@@ -134,8 +138,6 @@ function DueDatesForm({
   // Edits survive a newer config, such as one an owner assignment wrote. They keep the revision they
   // started from unless its due rules are unchanged, so a real concurrent change still gets the 409.
   if (config.revision !== base.revision) {
-    const sameRules = (c: CloseConfig, days: number, perMetric: Record<string, number>) =>
-      (c.dueRule?.days ?? 0) === days && sameDays(metricDaysOf(c), perMetric)
     const edited = !sameRules(base, defaultDays, metricDays)
     if (!edited || sameRules(config, defaultDays, metricDays)) {
       setBase(config)
@@ -148,6 +150,10 @@ function DueDatesForm({
 
   async function submit(e: FormEvent) {
     e.preventDefault()
+    if (sameRules(base, defaultDays, metricDays)) {
+      onSaved('Nothing changed. The due dates are already saved.')
+      return
+    }
     const unshownOverrides = base.metrics.filter((m) => m.dueRule && !shown.has(m.metricKey)).map((m) => m.metricKey)
     const keys = [...shown, ...unshownOverrides]
     try {
@@ -156,7 +162,7 @@ function DueDatesForm({
         metricDueRules: keys.flatMap((k) => (metricDays[k] ? [{ metricKey: k, dueRule: ruleOf(metricDays[k]) }] : [])),
         expectedRevision: base.revision,
       })
-      onSaved()
+      onSaved('Saved the due dates.')
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         onConflict()
@@ -478,7 +484,7 @@ export function ClosePage() {
                   sc={sc}
                   config={config.data}
                   groups={groups}
-                  onSaved={() => setNotice({ text: 'Saved the due dates.', ok: true })}
+                  onSaved={(text) => setNotice({ text, ok: true })}
                   onConflict={() => void conflict()}
                 />
               </section>

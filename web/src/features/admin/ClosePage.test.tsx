@@ -174,6 +174,18 @@ describe('ClosePage', () => {
     expect(screen.getByRole('status').textContent).not.toMatch(/Someone else/)
   })
 
+  it('sends nothing and says so when the due dates are unchanged', async () => {
+    const { user } = await setup()
+    await user.selectOptions(screen.getByLabelText('Due date for Defect rate'), '3')
+    await user.selectOptions(screen.getByLabelText('Due date for Defect rate'), '10')
+    await user.click(screen.getByRole('button', { name: 'Save due dates' }))
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toBe('Nothing changed. The due dates are already saved.'),
+    )
+    expect(h.puts).toEqual([])
+    expect(h.config.revision).toBe(4)
+  })
+
   it('locks the due date selects and Save while a save is in flight', async () => {
     let release = () => {}
     h.putGate = new Promise((resolve) => (release = resolve))
@@ -207,11 +219,12 @@ describe('ClosePage', () => {
     h.config.dueRule = undefined
     h.config.metrics.push({ metricKey: 'retired_metric', dueRule: rule(2), subjectOwners: [] })
     const { user } = await setup()
+    await user.selectOptions(screen.getByLabelText('Due date for Defect rate'), '3')
     await user.click(screen.getByRole('button', { name: 'Save due dates' }))
     await waitFor(() => expect(h.puts).toHaveLength(1))
     expect(h.puts[0]).toEqual({
       metricDueRules: [
-        { metricKey: 'defect_rate', dueRule: rule(10) },
+        { metricKey: 'defect_rate', dueRule: rule(3) },
         { metricKey: 'retired_metric', dueRule: rule(2) },
       ],
       expectedRevision: 4,
@@ -227,6 +240,7 @@ describe('ClosePage', () => {
     await waitFor(() => expect((screen.getByLabelText(/^Default due date/) as HTMLSelectElement).value).toBe('12'))
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Due dates' }))
 
+    await user.selectOptions(screen.getByLabelText(/^Default due date/), '6')
     await user.click(screen.getByRole('button', { name: 'Save due dates' }))
     await waitFor(() => expect(h.puts).toHaveLength(2))
     expect((h.puts[1] as { expectedRevision: number }).expectedRevision).toBe(5)
