@@ -681,8 +681,9 @@ describe('saving', () => {
   it('blocks a save of more than 500 changes', async () => {
     const many = Array.from({ length: 501 }, (_, i) => row('closed', `unit-${i}`, { subjectName: `Unit ${i}` }))
     setup(many)
-    await ready()
-    fireEvent.paste(screen.getAllByRole('textbox')[0] as HTMLElement, {
+    // Role queries compute accessible names across all 501 rows, which takes seconds; a label query does not.
+    const first = await screen.findByLabelText('Value, Closed items, Unit 0')
+    fireEvent.paste(first, {
       clipboardData: { getData: () => Array.from({ length: 501 }, (_, i) => String(i + 1)).join('\n') },
     })
     await waitFor(() => expect(saveButton().textContent).toBe('Save changes (501)'))
