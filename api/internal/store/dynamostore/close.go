@@ -19,8 +19,6 @@ type closeConfigItem struct {
 	Body        string    `dynamodbav:"Body"`
 }
 
-// newCloseConfigItem expects c to have passed Validate, which bounds the
-// body to fit one item.
 func newCloseConfigItem(tid string, c domain.CloseConfig, revision int) closeConfigItem {
 	return closeConfigItem{
 		keys:        keys{PK: tenantPK(tid), SK: closeConfigSK(c.ScorecardID)},

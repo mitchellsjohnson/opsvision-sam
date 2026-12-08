@@ -173,7 +173,6 @@ function DueDatesForm({
     }
   }
 
-  // An edit made during a save would keep the revision that save replaces, so the next save would be a false 409.
   const saving = put.isPending
   const defaultLabel = defaultDays > 0 ? `Use default (${defaultDays} business days)` : 'Use default (no due date)'
   return (

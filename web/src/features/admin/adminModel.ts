@@ -256,10 +256,8 @@ export function scopeSummary(
   ].join(' · ')
 }
 
-/** The name of a member with neither a name nor an email, as the API names owners. */
 const UNNAMED_MEMBER = 'Unnamed member'
 
-/** What to call a member on an admin page: their name, else their email, else UNNAMED_MEMBER. Never the user ID. */
 export function displayName(m: Membership): string {
   return m.name.trim() || m.email || UNNAMED_MEMBER
 }

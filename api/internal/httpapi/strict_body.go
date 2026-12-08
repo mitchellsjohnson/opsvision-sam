@@ -55,10 +55,6 @@ var strictBodySchemas = sync.OnceValues(func() (map[string]*openapi3.Schema, err
 
 type strictBodyKey struct{}
 
-// strictBody is a generated-router middleware that checks the body of a
-// strict body operation: one JSON value whose keys match its schema. It
-// records a refusal for strictBodyError instead of answering, so the
-// handler can authorize the caller first.
 func strictBody(schemas map[string]*openapi3.Schema) MiddlewareFunc {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -81,9 +77,6 @@ func strictBody(schemas map[string]*openapi3.Schema) MiddlewareFunc {
 	}
 }
 
-// strictBodyError returns strictBody's refusal of this request's body, or
-// nil. A strict body operation calls it once the caller may act on the
-// resource, so an unauthorized caller learns nothing about the schema.
 func strictBodyError(ctx context.Context) error {
 	if refusal, ok := ctx.Value(strictBodyKey{}).(*apiError); ok {
 		return refusal

@@ -89,15 +89,20 @@ func apiDueRule(r domain.DueRule) *DueRule {
 }
 
 type closeFilter struct {
-	metric  func(key string) bool
-	subject func(subjectID, key string) bool
+	metric        func(key string) bool
+	subject       func(subjectID, key string) bool
+	showUpdatedBy bool
 }
 
-// apiCloseConfig maps cfg for an admin when f is nil, else for a non-admin,
-// who sees only what f lets through and not who last changed it.
-func apiCloseConfig(cfg domain.CloseConfig, dir closing.Directory, f *closeFilter) CloseConfig {
+var adminCloseView = closeFilter{
+	metric:        func(string) bool { return true },
+	subject:       func(string, string) bool { return true },
+	showUpdatedBy: true,
+}
+
+func apiCloseConfig(cfg domain.CloseConfig, dir closing.Directory, f closeFilter) CloseConfig {
 	out := CloseConfig{DueRule: apiDueRule(cfg.Due), Metrics: []MetricCloseConfig{}, Revision: cfg.Revision}
-	if cfg.UpdatedBy != "" && f == nil {
+	if cfg.UpdatedBy != "" && f.showUpdatedBy {
 		by := cfg.UpdatedBy
 		out.UpdatedBy = &by
 	}
@@ -113,7 +118,7 @@ func apiCloseConfig(cfg domain.CloseConfig, dir closing.Directory, f *closeFilte
 	for _, k := range keys {
 		mc := cfg.Metrics[k]
 		row := MetricCloseConfig{MetricKey: k, SubjectOwners: []SubjectOwner{}}
-		if f == nil || f.metric(k) {
+		if f.metric(k) {
 			row.DueRule = apiDueRule(mc.Due)
 			if mc.Owner != "" {
 				o := apiOwner(dir.Owner(mc.Owner))
@@ -122,7 +127,7 @@ func apiCloseConfig(cfg domain.CloseConfig, dir closing.Directory, f *closeFilte
 		}
 		subjects := make([]string, 0, len(mc.BySubject))
 		for sub := range mc.BySubject {
-			if f == nil || f.subject(sub, k) {
+			if f.subject(sub, k) {
 				subjects = append(subjects, sub)
 			}
 		}
@@ -138,13 +143,7 @@ func apiCloseConfig(cfg domain.CloseConfig, dir closing.Directory, f *closeFilte
 	return out
 }
 
-// readFilter shows a non-admin a metric's settings only when they may read
-// the metric at one or more subjects it is reported at, and its subject
-// owners only at subjects they may read.
-func readFilter(p auth.Principal, in *engine.Input, month period.Period) *closeFilter {
-	if p.Membership.Role == domain.RoleAdmin {
-		return nil
-	}
+func readFilter(p auth.Principal, in *engine.Input, month period.Period) closeFilter {
 	acc := newAccess(p, in)
 	readable := map[string]bool{}
 	if vi, ok := newVersionLookup(in).at(month); ok {
@@ -155,7 +154,7 @@ func readFilter(p auth.Principal, in *engine.Input, month period.Period) *closeF
 			})
 		}
 	}
-	return &closeFilter{
+	return closeFilter{
 		metric:  func(k string) bool { return readable[k] },
 		subject: func(sub, k string) bool { return readable[k] && acc.canRead(sub, []string{k}, month) },
 	}
@@ -183,7 +182,7 @@ func (s *Server) GetCloseConfig(ctx context.Context, req GetCloseConfigRequestOb
 	if err != nil {
 		return nil, err
 	}
-	var f *closeFilter
+	f := adminCloseView
 	if in != nil {
 		f = readFilter(p, in, ci.cal.MonthOf(s.now()))
 	}
@@ -323,7 +322,7 @@ func (s *Server) PutCloseConfig(ctx context.Context, req PutCloseConfigRequestOb
 	if err != nil {
 		return nil, err
 	}
-	return PutCloseConfig200JSONResponse(apiCloseConfig(stored, closing.NewDirectory(ms, true), nil)), nil
+	return PutCloseConfig200JSONResponse(apiCloseConfig(stored, closing.NewDirectory(ms, true), adminCloseView)), nil
 }
 
 type closeAssignAudit struct {
@@ -469,7 +468,7 @@ func (s *Server) AssignCloseOwners(ctx context.Context, req AssignCloseOwnersReq
 			return nil, err
 		}
 	}
-	return AssignCloseOwners200JSONResponse{Config: apiCloseConfig(stored, dir, nil), Changed: changed}, nil
+	return AssignCloseOwners200JSONResponse{Config: apiCloseConfig(stored, dir, adminCloseView), Changed: changed}, nil
 }
 
 func subtreeSubjects(in *engine.Input, unitID string, month period.Period, includeItems bool, metrics []domain.Metric) map[string][]string {
@@ -504,9 +503,6 @@ func subtreeSubjects(in *engine.Input, unitID string, month period.Period, inclu
 	return out
 }
 
-// entryClose sets each row's owners and due date from the row's metrics
-// that acc may read at the row's subject, as GET close-config filters them.
-// The due date depends only on the metric, so it is resolved once per key.
 func (ci closeIndex) entryClose(rows []EntryRow, metrics map[string]domain.Metric, month period.Period, acc *access) {
 	type metricDue struct {
 		due closing.Due
