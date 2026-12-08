@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
 	"opsvision/internal/domain"
@@ -320,12 +319,14 @@ func (s *Server) scorecardView(ctx context.Context, req GetScorecardViewRequestO
 		return acc.canRead(r.SubjectID, []string{r.MetricKey}, asOf)
 	}, cutoffs)
 	setRcaIdeal(&out, in, vr)
-	if ci, err := waitClose(); err != nil {
-		slog.Warn("httpapi: owners and due dates could not be loaded", "tenant", p.Tenant.ID, "scorecard", sc.ID, "err", err)
-		unavailable := true
-		out.CloseUnavailable = &unavailable
-	} else {
+	ci, ok, err := awaitCloseIndex(ctx, waitClose, p, sc.ID)
+	if err != nil {
+		return ScorecardView{}, err
+	}
+	if ok {
 		ci.viewClose(&out, asOf)
+	} else {
+		out.CloseUnavailable = new(true)
 	}
 	if !summaries || !hasCompanyRows(out, in, vr.Periods) {
 		return out, nil

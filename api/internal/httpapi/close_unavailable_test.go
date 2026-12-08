@@ -12,33 +12,64 @@ import (
 
 type closeOutageStore struct {
 	store.Store
-	down *atomic.Bool
+	configDown, membersDown *atomic.Bool
 }
 
 func (s closeOutageStore) GetCloseConfig(ctx context.Context, tenantID, scorecardID string) (domain.CloseConfig, error) {
-	if s.down.Load() {
+	if s.configDown.Load() {
 		return domain.CloseConfig{}, errors.New("close config read failed")
 	}
 	return s.Store.GetCloseConfig(ctx, tenantID, scorecardID)
 }
 
+func (s closeOutageStore) ListMemberships(ctx context.Context, tenantID string) ([]domain.Membership, error) {
+	if s.membersDown.Load() {
+		return nil, errors.New("member list read failed")
+	}
+	return s.Store.ListMemberships(ctx, tenantID)
+}
+
+var closeOutages = []struct {
+	name string
+	down func(closeOutageStore) *atomic.Bool
+}{
+	{"close config read fails", func(s closeOutageStore) *atomic.Bool { return s.configDown }},
+	{"member list read fails", func(s closeOutageStore) *atomic.Bool { return s.membersDown }},
+}
+
 // seedCloseOutage seeds an owner, a due rule and September numbers for
-// prod-1, and returns the switch that makes close config reads fail.
-func seedCloseOutage(t *testing.T) (*testEnv, *atomic.Bool) {
+// prod-1, and returns the store whose switches make close reads fail.
+func seedCloseOutage(t *testing.T) (*testEnv, closeOutageStore) {
 	t.Helper()
-	down := &atomic.Bool{}
-	e := newTestEnvWith(t, func(st store.Store) store.Store { return closeOutageStore{st, down} })
+	var outage closeOutageStore
+	e := newTestEnvWith(t, func(st store.Store) store.Store {
+		outage = closeOutageStore{st, &atomic.Bool{}, &atomic.Bool{}}
+		return outage
+	})
 	seedDelivery(t, e)
 	assign(t, e, map[string]any{"ownerUserId": "u-t1-contributor", "metricKeys": []string{"on_time_pct"}})
 	putDue(t, e, rule(8), nil, 1)
 	e.expect(t, 200, e.tokens["t1-admin"], "POST", "/scorecards/delivery/data:batch", batchBody(
 		wr("on_time", "prod-1", "2026-M09", 45, 0), wr("committed", "prod-1", "2026-M09", 50, 0),
 	), nil)
-	return e, down
+	return e, outage
+}
+
+func expectCloseConfigFails(t *testing.T, e *testEnv) {
+	t.Helper()
+	if status, raw := e.call(t, e.tokens["t1-admin"], "GET", closePath, nil); status != 500 {
+		t.Errorf("GET close-config during the outage = %d %s, want 500", status, raw)
+	}
 }
 
 func TestScorecardViewWithoutCloseConfig(t *testing.T) {
-	e, down := seedCloseOutage(t)
+	for _, o := range closeOutages {
+		t.Run(o.name, func(t *testing.T) { testScorecardViewOutage(t, o.down) })
+	}
+}
+
+func testScorecardViewOutage(t *testing.T, which func(closeOutageStore) *atomic.Bool) {
+	e, outage := seedCloseOutage(t)
 	const path = "/scorecards/delivery/view?periods=2026-M09"
 	row := func(v ScorecardView) ViewRow {
 		t.Helper()
@@ -60,7 +91,8 @@ func TestScorecardViewWithoutCloseConfig(t *testing.T) {
 		t.Fatalf("fixture: healthy row owner %v, due %v; want both", r.Owner, r.Cells[0].DueDate)
 	}
 
-	down.Store(true)
+	which(outage).Store(true)
+	expectCloseConfigFails(t, e)
 	var v ScorecardView
 	e.expect(t, 200, e.tokens["t1-admin"], "GET", path, nil, &v)
 	if v.CloseUnavailable == nil || !*v.CloseUnavailable {
@@ -81,7 +113,13 @@ func TestScorecardViewWithoutCloseConfig(t *testing.T) {
 }
 
 func TestDataEntryWithoutCloseConfig(t *testing.T) {
-	e, down := seedCloseOutage(t)
+	for _, o := range closeOutages {
+		t.Run(o.name, func(t *testing.T) { testDataEntryOutage(t, o.down) })
+	}
+}
+
+func testDataEntryOutage(t *testing.T, which func(closeOutageStore) *atomic.Bool) {
+	e, outage := seedCloseOutage(t)
 	const path = "/scorecards/delivery/entry?period=2026-M09"
 
 	var healthy EntryGrid
@@ -93,7 +131,8 @@ func TestDataEntryWithoutCloseConfig(t *testing.T) {
 		t.Fatalf("fixture: healthy row owners %v, due %v; want both", r.Owners, r.DueDate)
 	}
 
-	down.Store(true)
+	which(outage).Store(true)
+	expectCloseConfigFails(t, e)
 	var g EntryGrid
 	e.expect(t, 200, e.tokens["t1-admin"], "GET", path, nil, &g)
 	if g.CloseUnavailable == nil || !*g.CloseUnavailable {

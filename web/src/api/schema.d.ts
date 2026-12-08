@@ -2125,7 +2125,8 @@ export interface components {
             summary?: components["schemas"]["MetricSummaryState"];
             /**
              * @description When the cell's data is due, on cells whose period is one the
-             *     metric is reported for. Never on year-to-date cells.
+             *     metric is reported for. Never on year-to-date cells, and never
+             *     when the view's `closeUnavailable` is true.
              */
             dueDate?: components["schemas"]["Date"];
         };
@@ -2154,7 +2155,10 @@ export interface components {
              *     value, or not at its best status, has attribution.
              */
             rcaIdeal?: number;
-            /** @description Who owns this metric at this subject. Absent when unassigned. */
+            /**
+             * @description Who owns this metric at this subject. Absent when unassigned, or
+             *     when the view's `closeUnavailable` is true.
+             */
             owner?: components["schemas"]["OwnerRef"];
             cells: components["schemas"]["Cell"][];
         };
@@ -2235,12 +2239,14 @@ export interface components {
             /**
              * @description The distinct owners of the row's metrics that the caller may
              *     read at this subject, in `metricKeys` order. Unassigned metrics
-             *     and metrics the caller may not read add nothing.
+             *     and metrics the caller may not read add nothing. Empty when the
+             *     grid's `closeUnavailable` is true.
              */
             owners: components["schemas"]["OwnerRef"][];
             /**
              * @description The earliest due date among the row's metrics that the caller may
-             *     read at this subject. Absent when none of them has a due rule.
+             *     read at this subject. Absent when none of them has a due rule, or
+             *     when the grid's `closeUnavailable` is true.
              */
             dueDate?: components["schemas"]["Date"];
         };

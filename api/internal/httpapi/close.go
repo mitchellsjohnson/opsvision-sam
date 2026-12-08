@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"sort"
 	"sync"
@@ -68,6 +69,21 @@ func (s *Server) startCloseIndex(ctx context.Context, p auth.Principal, scorecar
 		r := <-ch
 		return r.ci, r.err
 	})
+}
+
+// awaitCloseIndex waits for wait. A failed load is logged and reported as
+// not ok, so the caller serves its page without owners and due dates; only
+// the caller's own cancellation is an error.
+func awaitCloseIndex(ctx context.Context, wait func() (closeIndex, error), p auth.Principal, scorecardID string) (closeIndex, bool, error) {
+	ci, err := wait()
+	if err == nil {
+		return ci, true, nil
+	}
+	if ctx.Err() != nil {
+		return closeIndex{}, false, ctx.Err()
+	}
+	slog.Warn("httpapi: owners and due dates could not be loaded", "tenant", p.Tenant.ID, "scorecard", scorecardID, "err", err)
+	return closeIndex{}, false, nil
 }
 
 func (ci closeIndex) resolve(m domain.Metric, subjectID string, month period.Period) (closing.Assignment, bool) {
@@ -171,9 +187,10 @@ func (s *Server) GetCloseConfig(ctx context.Context, req GetCloseConfigRequestOb
 	if err != nil {
 		return nil, err
 	}
+	admin := p.Membership.Role == domain.RoleAdmin
 	waitClose := s.startCloseIndex(ctx, p, sc.ID)
 	var in *engine.Input
-	if p.Membership.Role != domain.RoleAdmin {
+	if !admin {
 		if in, err = s.loadInput(ctx, *p.Tenant, sc.ID, nil); err != nil {
 			return nil, err
 		}
@@ -183,7 +200,7 @@ func (s *Server) GetCloseConfig(ctx context.Context, req GetCloseConfigRequestOb
 		return nil, err
 	}
 	f := adminCloseView
-	if in != nil {
+	if !admin {
 		f = readFilter(p, in, ci.cal.MonthOf(s.now()))
 	}
 	return GetCloseConfig200JSONResponse(apiCloseConfig(ci.cfg, ci.dir, f)), nil

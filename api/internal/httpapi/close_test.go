@@ -850,13 +850,41 @@ func TestCloseReadFilteringHidesUnreadableMetrics(t *testing.T) {
 				t.Fatal(err)
 			}
 			setScope(t, e, domain.RoleViewer, c.scope)
-			status, raw := e.call(t, e.tokens["t1-viewer"], "GET", closePath, nil)
-			if status != 200 {
-				t.Fatalf("status = %d: %s", status, raw)
+			viewer := e.tokens["t1-viewer"]
+			bodies := map[string]string{}
+			for _, path := range []string{closePath, "/scorecards/delivery/entry?period=2026-M09", "/scorecards/delivery/view?periods=2026-M09"} {
+				status, raw := e.call(t, viewer, "GET", path, nil)
+				if status != 200 {
+					t.Fatalf("GET %s = %d: %s", path, status, raw)
+				}
+				bodies["GET "+path] = string(raw)
 			}
-			for _, leak := range []string{c.metric, "u-t1-contributor", "User u-t1-contributor", `"days":7`, "u-t1-admin"} {
-				if strings.Contains(string(raw), leak) {
-					t.Errorf("response shows %q: %s", leak, raw)
+			for _, tool := range []struct {
+				name string
+				args map[string]any
+			}{
+				{"get_close_config", map[string]any{"sc": "delivery"}},
+				{"get_data_entry", map[string]any{"sc": "delivery", "period": "2026-M09"}},
+				{"get_scorecard_view", map[string]any{"sc": "delivery", "periods": []string{"2026-M09"}}},
+			} {
+				res := mcpToolCall(t, e, viewer, tool.name, tool.args)
+				if res.IsError {
+					t.Fatalf("MCP %s: %s", tool.name, res.Text)
+				}
+				bodies["MCP "+tool.name] = res.Text
+			}
+			for where, body := range bodies {
+				for _, leak := range []string{"u-t1-contributor", "User u-t1-contributor", "u-t1-admin"} {
+					if strings.Contains(body, leak) {
+						t.Errorf("%s shows %q: %s", where, leak, body)
+					}
+				}
+			}
+			for _, where := range []string{"GET " + closePath, "MCP get_close_config"} {
+				for _, leak := range []string{c.metric, `"days":7`} {
+					if strings.Contains(bodies[where], leak) {
+						t.Errorf("%s shows %q: %s", where, leak, bodies[where])
+					}
 				}
 			}
 		})

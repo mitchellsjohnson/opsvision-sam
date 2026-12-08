@@ -35,6 +35,8 @@ export interface DrawerTarget {
   /** Unambiguous column label, e.g. `Oct 2026` or `Year to date through Oct 2026`. */
   columnLabel: string
   fiscalYearStartMonth: number
+  /** The view the row came from had no owners and due dates. */
+  closeUnavailable: boolean
 }
 
 export interface CellDrawerProps {
@@ -48,8 +50,6 @@ export interface CellDrawerProps {
   dockContainer?: HTMLElement | null
   /** Raise overlay above a parent dialog (focus-mode table). */
   elevatedOverlay?: boolean
-  /** The view came back without owners and due dates. */
-  closeUnavailable?: boolean
 }
 
 function errorText(error: unknown): string {
@@ -77,7 +77,6 @@ export function CellDrawer({
   returnFocusTo,
   dockContainer,
   elevatedOverlay = false,
-  closeUnavailable = false,
 }: CellDrawerProps) {
   const docked = dockContainer != null
   const overlayZ = elevatedOverlay ? 'z-[80]' : 'z-40'
@@ -104,12 +103,7 @@ export function CellDrawer({
           }
         >
           {target && (
-            <DrawerBody
-              scorecardId={scorecardId}
-              target={target}
-              onClose={onClose}
-              closeUnavailable={closeUnavailable}
-            />
+            <DrawerBody scorecardId={scorecardId} target={target} onClose={onClose} />
           )}
         </Dialog.Content>
       </Dialog.Portal>
@@ -121,14 +115,12 @@ function DrawerBody({
   scorecardId,
   target,
   onClose,
-  closeUnavailable,
 }: {
   scorecardId: string
   target: DrawerTarget
   onClose: () => void
-  closeUnavailable: boolean
 }) {
-  const { row, cell, columnLabel, fiscalYearStartMonth } = target
+  const { row, cell, columnLabel, fiscalYearStartMonth, closeUnavailable } = target
   const me = useMe()
   const versions = useVersions(scorecardId)
   const scale = me.data?.tenant?.statusScale ?? []

@@ -30,6 +30,7 @@ function targetFor(metricKey: string, subjectId: string, period: string, ytd = f
     cell,
     columnLabel: ytd ? 'Year to date through Oct 2026' : (LABELS[period] ?? period),
     fiscalYearStartMonth: 1,
+    closeUnavailable: false,
   }
 }
 
@@ -423,7 +424,7 @@ describe('CellDrawer records', () => {
     const view = buildView(new URLSearchParams({ periods: '2026-M10' }))
     const row = view.rows.find((r) => r.metricKey === 'on_time_pct' && r.subjectId === 'unit-b') as Row
     openDerived(
-      { row, cell: row.cells[0] as components['schemas']['Cell'], columnLabel: 'Oct 2026', fiscalYearStartMonth: 1 },
+      { row, cell: row.cells[0] as components['schemas']['Cell'], columnLabel: 'Oct 2026', fiscalYearStartMonth: 1, closeUnavailable: false },
       () => new Promise(() => {}),
     )
     const dialog = await screen.findByRole('dialog')

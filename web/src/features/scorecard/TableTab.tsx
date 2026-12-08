@@ -383,7 +383,13 @@ export function TableTab({ scorecardId, scorecardName }: TableTabProps) {
                             footnoteId={id}
                             onOpen={(opened, button) => {
                               opener.current = button
-                              setSelected({ row, cell: opened, columnLabel: c.fullLabel, fiscalYearStartMonth: fy })
+                              setSelected({
+                                row,
+                                cell: opened,
+                                columnLabel: c.fullLabel,
+                                fiscalYearStartMonth: fy,
+                                closeUnavailable: data.closeUnavailable === true,
+                              })
                             }}
                           />
                         )
