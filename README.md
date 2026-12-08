@@ -12,8 +12,10 @@ an AI guide named SAM, a wise owl who helps teams understand their numbers.
 - AI: Ask SAM calls the Anthropic Messages API for Claude. Requests go to
   `https://api.anthropic.com` unless `OPSVISION_ASSISTANT_BASE_URL` sets another
   base URL. Each member saves their own Claude API key. The API encrypts each
-  key with AWS KMS, or with AES-256-GCM when no KMS key is set, as in local
-  development. A tenant admin selects the model. The
+  key with AWS KMS when `OPSVISION_CREDENTIAL_KMS_KEY_ID` is set. Otherwise it
+  uses AES-256-GCM with the local key in `OPSVISION_CREDENTIAL_KEY` (base64 of
+  32 bytes). With neither set, saving a key answers 503 `assistant_unavailable`
+  and Ask SAM is unavailable. A tenant admin selects the model. The
   [assistant variables](docs/deploy/environment.md#assistant) list the settings.
 
 ## Status
