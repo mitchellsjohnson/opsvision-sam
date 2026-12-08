@@ -2,9 +2,7 @@ package dynamostore
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"opsvision/internal/domain"
@@ -21,42 +19,30 @@ type closeConfigItem struct {
 	Body        string    `dynamodbav:"Body"`
 }
 
-type closeBody struct {
-	Due     domain.DueRule                `json:"due,omitzero"`
-	Metrics map[string]domain.MetricClose `json:"metrics,omitempty"`
-}
-
-func newCloseConfigItem(tid string, c domain.CloseConfig, revision int) (closeConfigItem, error) {
-	body, err := json.Marshal(closeBody{Due: c.Due, Metrics: c.Metrics})
-	if err != nil {
-		return closeConfigItem{}, err
-	}
-	if len(body) > domain.MaxCloseConfigSize {
-		return closeConfigItem{}, fmt.Errorf("%w: scorecard %s is %d bytes, over the %d-byte limit", domain.ErrCloseConfigTooLarge, c.ScorecardID, len(body), domain.MaxCloseConfigSize)
-	}
+// newCloseConfigItem expects c to have passed Validate, which bounds the
+// body to fit one item.
+func newCloseConfigItem(tid string, c domain.CloseConfig, revision int) closeConfigItem {
 	return closeConfigItem{
 		keys:        keys{PK: tenantPK(tid), SK: closeConfigSK(c.ScorecardID)},
 		ScorecardID: c.ScorecardID,
 		Revision:    revision,
 		UpdatedBy:   c.UpdatedBy,
 		UpdatedAt:   c.UpdatedAt,
-		Body:        string(body),
-	}, nil
+		Body:        string(c.Body()),
+	}
 }
 
 func (i closeConfigItem) domain() (domain.CloseConfig, error) {
-	var b closeBody
-	if err := json.Unmarshal([]byte(i.Body), &b); err != nil {
-		return domain.CloseConfig{}, err
-	}
-	return domain.CloseConfig{
+	c := domain.CloseConfig{
 		ScorecardID: i.ScorecardID,
-		Due:         b.Due,
-		Metrics:     b.Metrics,
 		Revision:    i.Revision,
 		UpdatedBy:   i.UpdatedBy,
 		UpdatedAt:   i.UpdatedAt,
-	}, nil
+	}
+	if err := c.SetBody([]byte(i.Body)); err != nil {
+		return domain.CloseConfig{}, err
+	}
+	return c, nil
 }
 
 // GetCloseConfig implements store.CloseStore.
@@ -76,10 +62,7 @@ func (s *Store) PutCloseConfig(ctx context.Context, tenantID string, cfg domain.
 	if expectedRevision < 0 {
 		return domain.CloseConfig{}, store.ErrConflict
 	}
-	it, err := newCloseConfigItem(tenantID, cfg, expectedRevision+1)
-	if err != nil {
-		return domain.CloseConfig{}, err
-	}
+	it := newCloseConfigItem(tenantID, cfg, expectedRevision+1)
 	cond, names, values := notExists, map[string]string(nil), avMap(nil)
 	if expectedRevision > 0 {
 		cond = "#r = :r"

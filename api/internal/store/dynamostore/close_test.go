@@ -1,7 +1,6 @@
 package dynamostore
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -22,10 +21,7 @@ func TestCloseConfigItemRoundTrip(t *testing.T) {
 		UpdatedBy: "auth0|admin",
 		UpdatedAt: time.Date(2026, time.October, 5, 12, 30, 15, 0, time.UTC),
 	}
-	it, err := newCloseConfigItem("t1", cfg, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
+	it := newCloseConfigItem("t1", cfg, 2)
 	if it.PK != "T#t1" || it.SK != "CLOSECFG#sc" {
 		t.Errorf("close config keys = %+v", it.keys)
 	}
@@ -36,10 +32,7 @@ func TestCloseConfigItemRoundTrip(t *testing.T) {
 	eq(t, "close config", got, cfg)
 
 	bare := domain.CloseConfig{ScorecardID: "sc", Revision: 1}
-	bi, err := newCloseConfigItem("t1", bare, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	bi := newCloseConfigItem("t1", bare, 1)
 	if bi.Body != "{}" {
 		t.Errorf("bare body = %s, want {}", bi.Body)
 	}
@@ -70,11 +63,10 @@ func TestCloseConfigSizeLimit(t *testing.T) {
 	if len(full.Metrics["metric_00"].BySubject) == 0 || len(full.Metrics["metric_00"].BySubject[fmt.Sprintf("%064d", 0)]) != 40 {
 		t.Fatal("fixture: want 40-character user IDs")
 	}
-	if _, err := newCloseConfigItem("t1", full, 1); err != nil {
+	if err := full.Validate(); err != nil {
 		t.Fatalf("%d overrides: %v", domain.MaxOwnerOverrides, err)
 	}
-	_, err := newCloseConfigItem("t1", overrides(4*domain.MaxOwnerOverrides, 16), 1)
-	if !errors.Is(err, domain.ErrCloseConfigTooLarge) {
-		t.Fatalf("oversized config: err = %v, want a size limit error", err)
+	if n := len(newCloseConfigItem("t1", full, 1).Body); n > domain.MaxCloseConfigSize {
+		t.Fatalf("%d overrides: body is %d bytes, over %d", domain.MaxOwnerOverrides, n, domain.MaxCloseConfigSize)
 	}
 }

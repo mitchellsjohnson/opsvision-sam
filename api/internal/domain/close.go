@@ -123,18 +123,33 @@ func (c CloseConfig) Validate() error {
 	return nil
 }
 
-// Size is the length of the JSON encoding of c's due rules and metrics,
-// the part of c that MaxCloseConfigSize bounds.
-func (c CloseConfig) Size() int {
-	b, err := json.Marshal(struct {
-		Due     DueRule                `json:"due,omitzero"`
-		Metrics map[string]MetricClose `json:"metrics,omitempty"`
-	}{c.Due, c.Metrics})
+type closeBody struct {
+	Due     DueRule                `json:"due,omitzero"`
+	Metrics map[string]MetricClose `json:"metrics,omitempty"`
+}
+
+// Body is the JSON encoding of c's due rules and metrics, the part of c
+// that MaxCloseConfigSize bounds and a store keeps as one value.
+func (c CloseConfig) Body() []byte {
+	b, err := json.Marshal(closeBody{c.Due, c.Metrics})
 	if err != nil {
 		panic("domain: encode a close config: " + err.Error())
 	}
-	return len(b)
+	return b
 }
+
+// SetBody sets c's due rules and metrics from b, an encoding from Body.
+func (c *CloseConfig) SetBody(b []byte) error {
+	var cb closeBody
+	if err := json.Unmarshal(b, &cb); err != nil {
+		return err
+	}
+	c.Due, c.Metrics = cb.Due, cb.Metrics
+	return nil
+}
+
+// Size is the length of Body.
+func (c CloseConfig) Size() int { return len(c.Body()) }
 
 // Normalize returns a deep copy of c without empty entries: subject
 // overrides with no owner and metrics left with nothing set. A value equal
