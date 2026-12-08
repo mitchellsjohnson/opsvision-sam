@@ -44,7 +44,7 @@ func TestEntryImportBoundsTheTextItEchoes(t *testing.T) {
 		cells := map[string]any{}
 		for col := 3; col <= 26; col++ {
 			for row := 4; row <= 5; row++ {
-				cells[fmt.Sprintf("%s%d", columnLetters(col), row)] = huge
+				cells[fmt.Sprintf("%s%d", xlsx.ColumnName(col), row)] = huge
 			}
 		}
 		id := e.upload(t, c, edit(t, wb, cells))
@@ -95,7 +95,7 @@ func TestEntryImportCountsEveryProblemButKeepsOnlySome(t *testing.T) {
 	for row := 6; row < 6+rows; row++ {
 		cells[fmt.Sprintf("B%d", row)] = "prod-1"
 		for col := 3; col < 3+cols; col++ {
-			cells[fmt.Sprintf("%s%d", columnLetters(col), row)] = "oops"
+			cells[fmt.Sprintf("%s%d", xlsx.ColumnName(col), row)] = "oops"
 		}
 	}
 	id := e.upload(t, c, edit(t, wb, cells))

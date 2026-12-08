@@ -10,6 +10,7 @@ import (
 
 	"opsvision/internal/domain"
 	"opsvision/internal/period"
+	"opsvision/internal/xlsx"
 )
 
 func TestEntryTemplateIsNeverCached(t *testing.T) {
@@ -62,14 +63,14 @@ func TestEntryTemplateServesOnlySheetsAnImportTakesBackFilledIn(t *testing.T) {
 	sh := wb.Sheets[0]
 	rowNums := sh.RowNumbers()
 	last, width := rowNums[len(rowNums)-1], 0
-	for sh.Cells[columnLetters(width+1)+"3"].Text != "" {
+	for sh.Cells[xlsx.ColumnName(width+1)+"3"].Text != "" {
 		width++
 	}
 	grid := last * width
 	filled := map[string]any{}
 	for r := 1; r <= last; r++ {
 		for col := 1; col <= width; col++ {
-			ref := columnLetters(col) + strconv.Itoa(r)
+			ref := xlsx.ColumnName(col) + strconv.Itoa(r)
 			if _, ok := sh.Cells[ref]; ok {
 				continue
 			}

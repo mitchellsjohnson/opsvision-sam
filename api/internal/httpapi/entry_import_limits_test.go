@@ -25,7 +25,7 @@ func TestEntryImportOpensWorkbooksWithinTheEnterDataLimits(t *testing.T) {
 		cells := map[string]any{}
 		for row := 6; row < 1006; row++ {
 			for col := 3; col < 153; col++ {
-				cells[fmt.Sprintf("%s%d", columnLetters(col), row)] = 1.0
+				cells[fmt.Sprintf("%s%d", xlsx.ColumnName(col), row)] = 1.0
 			}
 		}
 		id := e.upload(t, c, edit(t, wb, cells))

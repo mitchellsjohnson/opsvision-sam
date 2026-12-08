@@ -292,21 +292,8 @@ func auditCount(t *testing.T, e *testEnv) int {
 }
 
 func refOf(ref string) (col, row int) {
-	i := 0
-	for i < len(ref) && ref[i] >= 'A' && ref[i] <= 'Z' {
-		col = col*26 + int(ref[i]-'A') + 1
-		i++
-	}
-	row, _ = strconv.Atoi(ref[i:])
+	col, row, _ = xlsx.SplitRef(ref)
 	return col, row
-}
-
-func columnLetters(n int) string {
-	s := ""
-	for ; n > 0; n = (n - 1) / 26 {
-		s = string(rune('A'+(n-1)%26)) + s
-	}
-	return s
 }
 
 func findCell(t *testing.T, wb *xlsx.Workbook, measureName, label, subject string) string {
@@ -314,16 +301,16 @@ func findCell(t *testing.T, wb *xlsx.Workbook, measureName, label, subject strin
 	sh := wb.Sheets[0]
 	group, col := "", 0
 	for c := 3; c < 200 && col == 0; c++ {
-		if g := sh.Cells[columnLetters(c)+"2"].Text; g != "" {
+		if g := sh.Cells[xlsx.ColumnName(c)+"2"].Text; g != "" {
 			group = g
 		}
-		if group == measureName && sh.Cells[columnLetters(c)+"3"].Text == label {
+		if group == measureName && sh.Cells[xlsx.ColumnName(c)+"3"].Text == label {
 			col = c
 		}
 	}
 	for r := 4; r < 200; r++ {
 		if col != 0 && sh.Cells["B"+strconv.Itoa(r)].Text == subject {
-			return columnLetters(col) + strconv.Itoa(r)
+			return xlsx.ColumnName(col) + strconv.Itoa(r)
 		}
 	}
 	t.Fatalf("no cell for %s %s %s", measureName, label, subject)
@@ -406,9 +393,9 @@ func TestEntryImportMetricSheetRoundTrip(t *testing.T) {
 	octCol, _ := refOf(findCell(t, wb, "On time", "Oct 2026", "prod-1"))
 	outRow := strconv.Itoa(4 + len(subjects))
 	edited := edit(t, wb, map[string]any{
-		"A" + outRow:                   "Product Three",
-		"B" + outRow:                   "prod-3",
-		columnLetters(octCol) + outRow: 7.0,
+		"A" + outRow:                     "Product Three",
+		"B" + outRow:                     "prod-3",
+		xlsx.ColumnName(octCol) + outRow: 7.0,
 		findCell(t, wb, "On time", "Oct 2026", "prod-1"):   8.0,
 		findCell(t, wb, "Committed", "Oct 2026", "prod-2"): "123,456,789.5",
 		findCell(t, wb, "On time", "Oct 2026", "prod-2"):   "NA: Product paused",
@@ -637,7 +624,7 @@ func TestEntryImportUnrecognizedFiles(t *testing.T) {
 		for r := 1; r <= 40; r++ {
 			row := []any{}
 			for c := 1; c <= 4; c++ {
-				row = append(row, sh.Cells[columnLetters(c)+strconv.Itoa(r)].Text)
+				row = append(row, sh.Cells[xlsx.ColumnName(c)+strconv.Itoa(r)].Text)
 			}
 			rows = append(rows, row)
 		}
@@ -657,7 +644,7 @@ func TestEntryImportUnrecognizedFiles(t *testing.T) {
 	tooManyYears := []xlsx.OutSheet{{Name: "Data", Rows: [][]any{{"Subject", "ID (do not edit)"}, {}, {}, {"Product One", "prod-1"}}}}
 	meta := [][]any{{"format", "1"}, {"scorecardId", "ops"}, {"dataSheet", "Data"}, {"subjectIdColumn", "B"}, {"firstDataRow", "4"}}
 	for i := 0; i <= maxEntryImportYears; i++ {
-		col := columnLetters(3 + i)
+		col := xlsx.ColumnName(3 + i)
 		meta = append(meta, []any{"column", col, "on_time", fmt.Sprintf("%d-M01", 2000+i)})
 		tooManyYears[0].Rows[3] = append(tooManyYears[0].Rows[3], 1.0)
 	}
