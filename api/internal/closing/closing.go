@@ -10,44 +10,47 @@ import (
 	"opsvision/internal/period"
 )
 
-// Directory maps the tenant's active members to display names.
+// Directory holds the tenant's active members for naming owners to one
+// reader. It keeps each member's Name and Email apart; whether the email
+// may stand in for a missing name depends on the reader.
 type Directory struct {
-	names map[string]string
+	members    map[string]directoryEntry
+	showEmails bool
 }
 
-// UnnamedMember is the display name of a member with no Name for a reader
-// who may not see member emails.
+type directoryEntry struct{ name, email string }
+
+// UnnamedMember is the display name of a member with no Name, for a reader
+// who may not see member emails or when the member has no email either.
 const UnnamedMember = "Unnamed member"
 
-// NewDirectory builds a Directory from memberships, skipping pending invitees.
-// A member's name is their Name. Without one it is their Email, else their
-// UserID, when withEmails is set (for readers who may see member emails),
-// and UnnamedMember otherwise.
-func NewDirectory(ms []domain.Membership, withEmails bool) Directory {
-	names := make(map[string]string, len(ms))
+// NewDirectory builds a Directory from memberships, skipping pending
+// invitees, for a reader who may see member emails when showEmails is set
+// (tenant admins).
+func NewDirectory(ms []domain.Membership, showEmails bool) Directory {
+	members := make(map[string]directoryEntry, len(ms))
 	for _, m := range ms {
-		if m.Pending() {
-			continue
+		if !m.Pending() {
+			members[m.UserID] = directoryEntry{name: m.Name, email: m.Email}
 		}
-		name := m.Name
-		switch {
-		case name != "":
-		case !withEmails:
-			name = UnnamedMember
-		case m.Email != "":
-			name = m.Email
-		default:
-			name = m.UserID
-		}
-		names[m.UserID] = name
 	}
-	return Directory{names: names}
+	return Directory{members: members, showEmails: showEmails}
 }
 
-// Name returns an active member's display name; false when userID is not one.
+// Name returns an active member's display name: their Name; without one,
+// their Email when the reader may see emails; else UnnamedMember. It is
+// false when userID is not an active member. A user ID is never a name.
 func (d Directory) Name(userID string) (string, bool) {
-	n, ok := d.names[userID]
-	return n, ok
+	e, ok := d.members[userID]
+	switch {
+	case !ok:
+		return "", false
+	case e.name != "":
+		return e.name, true
+	case d.showEmails && e.email != "":
+		return e.email, true
+	}
+	return UnnamedMember, true
 }
 
 // OwnerState is whether an assigned owner is still a member.

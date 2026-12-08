@@ -2710,8 +2710,8 @@ export interface components {
             userId: components["schemas"]["UserId"];
             /**
              * @description Display name; empty for a former member. A member without one
-             *     shows as their email to tenant admins and as `Unnamed member`
-             *     to everyone else.
+             *     shows as their email to tenant admins, and as `Unnamed member`
+             *     to everyone else or when they have no email. Never the user ID.
              */
             name: string;
             /**

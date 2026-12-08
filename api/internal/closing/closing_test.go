@@ -122,8 +122,8 @@ func TestResolve(t *testing.T) {
 		{"pending invitee is not a member", monthly("pend"), "data", jul, true,
 			Owner{UserID: "pending:dee@example.com", State: OwnerFormer, Source: FromMetric},
 			Due{Date: date(t, "2026-08-12"), Rule: eight, Source: DueFromScorecard}, jul},
-		{"name falls back to user ID", monthly("cy"), "data", jul, true,
-			Owner{UserID: "u-cy", Name: "u-cy", State: OwnerActive, Source: FromMetric},
+		{"no name and no email is unnamed, never the user ID", monthly("cy"), "data", jul, true,
+			Owner{UserID: "u-cy", Name: UnnamedMember, State: OwnerActive, Source: FromMetric},
 			Due{Date: date(t, "2026-08-12"), Rule: eight, Source: DueFromScorecard}, jul},
 		{"unknown metric gets the defaults", monthly("nobody"), "data", jul, true,
 			Owner{},
@@ -228,17 +228,20 @@ func TestNewDirectoryNames(t *testing.T) {
 		{UserID: "u-cy"},
 	}
 	for _, c := range []struct {
-		withEmails bool
+		showEmails bool
 		want       map[string]string
 	}{
-		{true, map[string]string{"u-ann": "Ann", "u-bob": "bob@example.com", "u-cy": "u-cy"}},
+		{true, map[string]string{"u-ann": "Ann", "u-bob": "bob@example.com", "u-cy": UnnamedMember}},
 		{false, map[string]string{"u-ann": "Ann", "u-bob": UnnamedMember, "u-cy": UnnamedMember}},
 	} {
-		dir := NewDirectory(ms, c.withEmails)
+		dir := NewDirectory(ms, c.showEmails)
 		for id, want := range c.want {
 			if got, ok := dir.Name(id); !ok || got != want {
-				t.Errorf("withEmails %v: Name(%s) = %q, %v; want %q", c.withEmails, id, got, ok, want)
+				t.Errorf("showEmails %v: Name(%s) = %q, %v; want %q", c.showEmails, id, got, ok, want)
 			}
+		}
+		if _, ok := dir.Name("u-gone"); ok {
+			t.Errorf("showEmails %v: a non-member has a name", c.showEmails)
 		}
 	}
 }

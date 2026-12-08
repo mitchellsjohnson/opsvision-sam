@@ -687,29 +687,41 @@ func TestCloseOwnerNameFallback(t *testing.T) {
 	e := newTestEnv(t)
 	seedDelivery(t, e)
 	ctx := context.Background()
+	const email = "nameless.owner@example.test"
 	m, err := e.store.GetMembership(ctx, "t1", "u-t1-contributor")
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.Name = ""
+	m.Name, m.Email = "", email
 	if err := e.store.PutMembership(ctx, "t1", m); err != nil {
 		t.Fatal(err)
 	}
 	assign(t, e, map[string]any{"ownerUserId": "u-t1-contributor", "metricKeys": []string{"on_time_pct"}})
 
-	for tok, want := range map[string]string{"t1-admin": "u-t1-contributor@example.test", "t1-viewer": "Unnamed member", "t1-contributor": "Unnamed member"} {
-		cfg := getClose(t, e, e.tokens[tok])
-		if mc, _ := metricClose(cfg, "on_time_pct"); mc.Owner == nil || mc.Owner.Name != want {
-			t.Errorf("%s: close-config owner = %+v, want name %q", tok, mc.Owner, want)
+	urls := []string{closePath, "/scorecards/delivery/entry?period=2026-M09", "/scorecards/delivery/view?periods=2026-M09"}
+	for _, tok := range []string{"t1-viewer", "t1-contributor"} {
+		for _, url := range urls {
+			status, raw := e.call(t, e.tokens[tok], "GET", url, nil)
+			if status != 200 || strings.Contains(string(raw), email) || !strings.Contains(string(raw), `"name":"Unnamed member"`) {
+				t.Errorf("%s GET %s: %d, want 200 naming the owner Unnamed member without their email: %s", tok, url, status, raw)
+			}
 		}
-		var g EntryGrid
-		e.expect(t, 200, e.tokens[tok], "GET", "/scorecards/delivery/entry?period=2026-M09", nil, &g)
-		if os := closeRow(t, g, "on_time", "prod-1").Owners; len(os) != 1 || os[0].Name != want {
-			t.Errorf("%s: entry owners = %+v, want name %q", tok, os, want)
-		}
-		status, raw := e.call(t, e.tokens[tok], "GET", "/scorecards/delivery/view?periods=2026-M09", nil)
-		if tok != "t1-admin" && (status != 200 || strings.Contains(string(raw), "@example.test")) {
-			t.Errorf("%s: view %d leaks a member email: %s", tok, status, raw)
+	}
+
+	admin := e.tokens["t1-admin"]
+	if mc, _ := metricClose(getClose(t, e, admin), "on_time_pct"); mc.Owner == nil || mc.Owner.Name != email {
+		t.Errorf("admin close-config owner = %+v, want name %q", mc.Owner, email)
+	}
+	var g EntryGrid
+	e.expect(t, 200, admin, "GET", urls[1], nil, &g)
+	if os := closeRow(t, g, "on_time", "prod-1").Owners; len(os) != 1 || os[0].Name != email {
+		t.Errorf("admin entry owners = %+v, want name %q", os, email)
+	}
+	var v ScorecardView
+	e.expect(t, 200, admin, "GET", urls[2], nil, &v)
+	for _, r := range v.Rows {
+		if r.MetricKey == "on_time_pct" && r.SubjectId == "prod-1" && (r.Owner == nil || r.Owner.Name != email) {
+			t.Errorf("admin view owner = %+v, want name %q", r.Owner, email)
 		}
 	}
 }
