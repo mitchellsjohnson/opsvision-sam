@@ -3,6 +3,7 @@ import { ApiError } from '../../api/errors'
 import type { OrgTreeNode } from '../../api/queries'
 import standardTypesJSON from '../../../../api/internal/domain/testdata/standard_record_types.json'
 import {
+  displayName,
   addMonths,
   errorsFrom,
   explainsText,
@@ -22,6 +23,7 @@ import {
   unclaimed,
 } from './adminModel'
 import { defaultWeights } from './presets'
+import { member } from '../../test/adminFixtures'
 
 const node = (id: string, children: OrgTreeNode[] = []): OrgTreeNode => ({
   id,
@@ -196,5 +198,14 @@ describe('standard record types', () => {
     expect(missingStandardTypes([edited]).map((t) => t.id)).toEqual(['epic', 'concept'])
     expect(missingStandardTypes(standardRecordTypes())).toEqual([])
     expect(missingStandardTypes([]).map((t) => t.id)).toEqual(['defect', 'epic', 'concept'])
+  })
+})
+
+describe('displayName', () => {
+  const m = member('auth0|abc', '', '', 'viewer')
+  it('prefers the name, then the email, then Unnamed member, never the user ID', () => {
+    expect(displayName({ ...m, name: ' Ann ', email: 'ann@example.test' })).toBe('Ann')
+    expect(displayName({ ...m, name: '  ', email: 'ann@example.test' })).toBe('ann@example.test')
+    expect(displayName(m)).toBe('Unnamed member')
   })
 })
