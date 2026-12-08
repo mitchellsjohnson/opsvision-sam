@@ -673,6 +673,10 @@ type entrySubject struct {
 	order                 int
 }
 
+func (sub entrySubject) reports(m domain.Metric) bool {
+	return (sub.level != "" && m.ReportsAt(domain.SubjectLevel, sub.level)) || (sub.kind != "" && m.ReportsAt(domain.SubjectItemKind, sub.kind))
+}
+
 // entrySubjects lists the org units active at month in tree order, then the
 // tracked items by kind, name, and ID.
 func entrySubjects(in *engine.Input, month period.Period) []entrySubject {
@@ -774,7 +778,7 @@ func (s *Server) GetDataEntry(ctx context.Context, req GetDataEntryRequestObject
 			continue
 		}
 		for _, sub := range subjects {
-			if !(sub.level != "" && m.ReportsAt(domain.SubjectLevel, sub.level)) && !(sub.kind != "" && m.ReportsAt(domain.SubjectItemKind, sub.kind)) {
+			if !sub.reports(m) {
 				continue
 			}
 			for _, measure := range vi.idents[m.Key] {

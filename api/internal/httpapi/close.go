@@ -151,8 +151,7 @@ func readFilter(p auth.Principal, in *engine.Input, month period.Period) *closeF
 		subjects := entrySubjects(in, month)
 		for _, m := range vi.v.Content.Metrics {
 			readable[m.Key] = slices.ContainsFunc(subjects, func(sub entrySubject) bool {
-				reported := (sub.level != "" && m.ReportsAt(domain.SubjectLevel, sub.level)) || (sub.kind != "" && m.ReportsAt(domain.SubjectItemKind, sub.kind))
-				return reported && acc.canRead(sub.id, []string{m.Key}, month)
+				return sub.reports(m) && acc.canRead(sub.id, []string{m.Key}, month)
 			})
 		}
 	}
