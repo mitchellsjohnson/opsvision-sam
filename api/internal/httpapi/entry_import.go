@@ -401,11 +401,12 @@ func (s *Server) readOffer(ctx context.Context, p auth.Principal, scorecardID st
 			Origin:  c.Origin,
 		})
 	}
+	kept := make([]entryimport.Problem, 0, len(vals.Findings))
 	for _, f := range vals.Findings {
 		origin := findingPath(f)
-		o.Problems.Add(entryimport.Problem{Origin: origin, Message: strings.TrimPrefix(f.Message, origin+": ")})
+		kept = append(kept, entryimport.Problem{Origin: origin, Message: strings.TrimPrefix(f.Message, origin+": ")})
 	}
-	o.Problems.Total = vals.FindingsTotal
+	o.Problems = entryimport.List[entryimport.Problem]{Kept: kept, Total: vals.FindingsTotal}
 	return o, nil
 }
 

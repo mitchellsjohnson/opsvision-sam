@@ -167,8 +167,10 @@ func TestEntryImportCountsEveryLegacyProblemButKeepsOnlySome(t *testing.T) {
 	}
 	data := xlsxtest.Build(t, []xlsxtest.Sheet{{Name: "FY2025", Rows: [][]any{{"Metric", "Oct"}}}, {Name: "FY2026", Rows: fy26}})
 	pv := e.preview(t, c, e.upload(t, c, data), "2026-M10")
-	if pv.Counts.Problems < 2*rows {
-		t.Errorf("counts.problems = %d, want at least the %d unreadable cells", pv.Counts.Problems, 2*rows)
+	// Each row's two cells are unreadable, and the template's other four rows
+	// are not in the file.
+	if want := 2*rows + 4; pv.Counts.Problems != want {
+		t.Errorf("counts.problems = %d, want %d", pv.Counts.Problems, want)
 	}
 	if len(pv.Problems) != maxEntryPreviewList {
 		t.Errorf("%d problems listed, want %d", len(pv.Problems), maxEntryPreviewList)
