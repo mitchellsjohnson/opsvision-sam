@@ -8,7 +8,7 @@
 # unchecked, and unknown flags are treated as pathspecs.
 #
 # Terms are newline-separated and come from $OPSVISION_DENYLIST (e.g. a CI
-# secret) or, if that is unset/empty, the untracked file .denylist in the
+# secret) or, if that is unset or blank, the untracked file .denylist in the
 # current directory. Leading and trailing blanks are trimmed from each term.
 # Matching is case-insensitive and fixed-string, over tracked files only
 # (git grep). Binary files are skipped.
@@ -30,8 +30,9 @@ for arg in "$@"; do
 done
 
 terms=""
-if [ -n "${OPSVISION_DENYLIST:-}" ]; then
-  terms="$OPSVISION_DENYLIST"
+env_terms="${OPSVISION_DENYLIST:-}"
+if [ -n "${env_terms//[[:space:]]/}" ]; then
+  terms="$env_terms"
 elif [ -f .denylist ]; then
   terms="$(cat .denylist)"
 fi

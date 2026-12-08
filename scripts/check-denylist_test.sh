@@ -108,6 +108,9 @@ if [ "$out" = "$PERIOD_FILE:1:zz-canary-term-7f3a" ]; then pass ".denylist file 
 OPSVISION_DENYLIST=definitely-absent-term bash "$SCRIPT" "$PERIOD_FILE" >/dev/null 2>&1
 rc=$?
 if [ "$rc" -eq 0 ]; then pass "OPSVISION_DENYLIST wins over .denylist"; else fail "OPSVISION_DENYLIST over .denylist: expected exit 0, got $rc"; fi
+OPSVISION_DENYLIST=$' \t\n' bash "$SCRIPT" "$PERIOD_FILE" >/dev/null 2>&1
+rc=$?
+if [ "$rc" -eq 1 ]; then pass "a blank OPSVISION_DENYLIST falls back to .denylist"; else fail "blank OPSVISION_DENYLIST: expected exit 1 from .denylist, got $rc"; fi
 rm -f .denylist
 
 NO_TERMS_MSG='check-denylist: the denylist has no terms, so nothing was scanned'
