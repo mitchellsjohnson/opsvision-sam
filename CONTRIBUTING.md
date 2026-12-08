@@ -31,9 +31,8 @@ a generic failure, so run `make denylist` locally to see the matches. Until the
 secret exists, the run page shows the scan job as skipped, not passed.
 
 The Name guard runs after the push, so a red result means the term is already
-public in that commit, and a follow-up commit does not remove it. Running
-`make denylist` before each push is the main control; the Name guard is the
-backstop.
+public in that commit, and a follow-up commit does not remove it. The local
+check is the main control; the Name guard is the backstop.
 
 The Name guard runs only on pushes to this repository, so it never scans a
 fork's branch. Run `make denylist` on a fork's branch before you merge it.
