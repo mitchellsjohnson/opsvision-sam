@@ -458,10 +458,10 @@ func apiEntryPreview(plan entryimport.Plan, b entryimport.Board) EntryImportPrev
 	for _, c := range plan.Changes[:min(len(plan.Changes), maxEntryPreviewList)] {
 		pv.Changes = append(pv.Changes, change(c.Key, c.Origin, c.From.Reading, c.To))
 	}
-	for _, c := range plan.OtherMonths.Kept[:min(len(plan.OtherMonths.Kept), maxEntryPreviewList)] {
+	for _, c := range plan.OtherMonths.Kept {
 		pv.OtherMonths = append(pv.OtherMonths, change(c.Key, c.Origin, c.From, c.To))
 	}
-	for _, c := range plan.Skipped.Kept[:min(len(plan.Skipped.Kept), maxEntryPreviewList)] {
+	for _, c := range plan.Skipped.Kept {
 		reason := EntryImportSkipReasonOutsideScope
 		if c.Reason == entryimport.DeniedDerived {
 			reason = EntryImportSkipReasonDerived
@@ -472,7 +472,7 @@ func apiEntryPreview(plan entryimport.Plan, b entryimport.Board) EntryImportPrev
 			Period: c.Key.Period.String(), Origin: optional(c.Origin), To: apiReading(c.To), Reason: reason,
 		})
 	}
-	for _, c := range plan.Problems.Kept[:min(len(plan.Problems.Kept), maxEntryPreviewList)] {
+	for _, c := range plan.Problems.Kept {
 		pv.Problems = append(pv.Problems, EntryImportProblem{Origin: optional(c.Origin), Message: c.Message})
 	}
 	return pv

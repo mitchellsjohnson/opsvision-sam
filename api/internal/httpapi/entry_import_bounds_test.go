@@ -10,6 +10,7 @@ import (
 	"opsvision/internal/auth"
 	"opsvision/internal/domain"
 	"opsvision/internal/entryimport"
+	"opsvision/internal/legacy"
 	"opsvision/internal/period"
 	"opsvision/internal/xlsx"
 	"opsvision/internal/xlsx/xlsxtest"
@@ -228,5 +229,11 @@ func TestEntryImportAppliesTheWidestSheetOfLongReasons(t *testing.T) {
 	}
 	if n := e.apply(t, c, pv); n != 2*units {
 		t.Errorf("written = %d, want %d", n, 2*units)
+	}
+}
+
+func TestALegacyWorkbookKeepsAsManyProblemsAsAPreviewLists(t *testing.T) {
+	if legacy.MaxValueFindings != entryimport.MaxKept {
+		t.Errorf("legacy keeps %d findings, but a preview lists %d problems", legacy.MaxValueFindings, entryimport.MaxKept)
 	}
 }
