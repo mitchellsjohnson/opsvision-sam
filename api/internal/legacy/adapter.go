@@ -47,18 +47,7 @@ func ParseWorkbook(wb *xlsx.Workbook, t Template, base *engine.Input) changeset.
 		cs.Findings = append(cs.Findings, fs...)
 		return cs
 	}
-	if base == nil {
-		base = &engine.Input{}
-	}
-	p := &parser{
-		wb: wb, t: t, base: base, cs: &cs,
-		sheets:   map[string]*xlsx.Sheet{},
-		seen:     map[writeKey]string{},
-		consumed: map[string]map[string]bool{},
-	}
-	for i := range wb.Sheets {
-		p.sheets[norm(wb.Sheets[i].Name)] = &wb.Sheets[i]
-	}
+	p := newParser(wb, t, base, &cs)
 	for _, sm := range t.Sheets {
 		p.dataSheet(sm)
 	}
@@ -113,9 +102,63 @@ type parser struct {
 
 	imported []importedCell
 	ytd      []ytdCheck
+
+	// values is set by ParseValues. A finding then quotes at most
+	// xlsx.EchoRunes runes of text read from the workbook, such as a cell or
+	// a sheet name; a cell longer than any value is refused unread, and a
+	// label cell longer than rowLabels.maxCellBytes counts as unmapped,
+	// unread; the YTD column is not read; and only
+	// the first MaxValueFindings findings that are not info are kept, while
+	// found counts them all.
+	values bool
+	found  int
+}
+
+func newParser(wb *xlsx.Workbook, t Template, base *engine.Input, cs *changeset.ChangeSet) *parser {
+	if base == nil {
+		base = &engine.Input{}
+	}
+	p := &parser{
+		wb: wb, t: t, base: base, cs: cs,
+		sheets:   map[string]*xlsx.Sheet{},
+		seen:     map[writeKey]string{},
+		consumed: map[string]map[string]bool{},
+	}
+	for i := range wb.Sheets {
+		p.sheets[norm(wb.Sheets[i].Name)] = &wb.Sheets[i]
+	}
+	return p
+}
+
+// file is text read from the workbook, for a finding to quote.
+func (p *parser) file(s string) string {
+	if p.values {
+		return xlsx.Echo(s)
+	}
+	return s
+}
+
+// explainRunes bounds a converter's explanation. It is longer than an echo
+// because it says what was wrong, but it can quote part of the cell.
+const explainRunes = 200
+
+func (p *parser) explain(err error) string {
+	if p.values {
+		return xlsx.Cut(err.Error(), explainRunes)
+	}
+	return err.Error()
 }
 
 func (p *parser) find(severity, sheet, cell, format string, a ...any) {
+	if p.values {
+		if severity == changeset.SeverityInfo {
+			return
+		}
+		if p.found++; p.found > MaxValueFindings {
+			return
+		}
+	}
+	sheet = p.file(sheet)
 	msg := fmt.Sprintf(format, a...)
 	if sheet != "" && cell != "" {
 		msg = sheet + "!" + cell + ": " + msg
@@ -182,32 +225,6 @@ func resolveRowColumns(rm RowMap) []colPeriod {
 	return out
 }
 
-// rowOf returns the row number of a canonical cell reference.
-func rowOf(ref string) (int, bool) {
-	i := 0
-	for i < len(ref) && ref[i] >= 'A' && ref[i] <= 'Z' {
-		i++
-	}
-	n, err := strconv.Atoi(ref[i:])
-	return n, i > 0 && err == nil && n > 0
-}
-
-// rowNumbers returns the sheet's non-empty row numbers in ascending order.
-func rowNumbers(sh *xlsx.Sheet) []int {
-	seen := map[int]bool{}
-	for ref := range sh.Cells {
-		if n, ok := rowOf(ref); ok {
-			seen[n] = true
-		}
-	}
-	rows := make([]int, 0, len(seen))
-	for n := range seen {
-		rows = append(rows, n)
-	}
-	sort.Ints(rows)
-	return rows
-}
-
 func ref(col string, row int) string { return strings.ToUpper(col) + strconv.Itoa(row) }
 
 func (p *parser) dataSheet(sm SheetMap) {
@@ -224,6 +241,7 @@ func (p *parser) dataSheet(sm SheetMap) {
 			rows = append(rows, rm)
 		}
 	}
+	labels := labelIndex(rows)
 	matched := make([]bool, len(rows))
 
 	// Explicit row mappings apply to exactly one worksheet row; label mappings
@@ -236,23 +254,27 @@ func (p *parser) dataSheet(sm SheetMap) {
 	}
 
 	section := ""
-	for _, r := range rowNumbers(sh) {
+	for _, r := range sh.RowNumbers() {
 		if i, ok := explicit[r]; ok {
 			matched[i] = true
 			p.explicitRow(sh, sm, rows[i], r, cols)
 			continue
 		}
-		label := norm(sh.Cells[ref(sm.LabelColumn, r)].Text)
+		text := sh.Cells[ref(sm.LabelColumn, r)].Text
+		if p.values && len(text) > labels.maxCellBytes {
+			continue
+		}
+		label := norm(text)
 		if label == "" {
 			continue
 		}
-		if i := sectionHeader(rows, label); i >= 0 {
+		if i, ok := labels.headers[label]; ok {
 			section = label
 			matched[i] = true
 			continue
 		}
-		i := matchRow(rows, label, section)
-		if i < 0 {
+		i, ok := labels.row(label, section)
+		if !ok {
 			continue
 		}
 		matched[i] = true
@@ -275,31 +297,59 @@ func (p *parser) dataSheet(sm SheetMap) {
 	}
 }
 
-// sectionHeader returns the index of the section header row mapping with the
-// normalized label, or -1.
-func sectionHeader(rows []RowMap, label string) int {
-	for i, rm := range rows {
-		if rm.Row == 0 && rm.Metric == "" && norm(rm.Label) == label {
-			return i
-		}
-	}
-	return -1
+// rowLabels finds the row mappings of a sheet's labels by their normalized
+// text, each the first of the sheet's rows that has it, so a sheet row costs
+// one lookup however many rows the template maps.
+type rowLabels struct {
+	headers  map[string]int
+	scoped   map[[2]string]int // section and label
+	unscoped map[string]int
+	// maxCellBytes is the longest label cell a values parse reads. norm costs
+	// as much as the text is long, so a longer cell counts as unmapped unread,
+	// even one that normalizes to a label. The bound leaves room for each
+	// character of the longest label to take a wider case or dash variant
+	// (at most 3 bytes for 1) and for extra whitespace.
+	maxCellBytes int
 }
 
-// matchRow returns the index of the row mapping for a label inside the
-// current section: one scoped to that section wins over an unscoped one.
-func matchRow(rows []RowMap, label, section string) int {
+func labelIndex(rows []RowMap) rowLabels {
+	l := rowLabels{headers: map[string]int{}, scoped: map[[2]string]int{}, unscoped: map[string]int{}}
+	longest := 0
 	for i, rm := range rows {
-		if rm.Row == 0 && rm.Metric != "" && rm.Section != "" && section != "" && norm(rm.Section) == section && norm(rm.Label) == label {
-			return i
+		if rm.Row != 0 {
+			continue
+		}
+		longest = max(longest, len(rm.Label))
+		label := norm(rm.Label)
+		switch {
+		case rm.Metric == "":
+			first(l.headers, label, i)
+		case rm.Section != "":
+			first(l.scoped, [2]string{norm(rm.Section), label}, i)
+		default:
+			first(l.unscoped, label, i)
 		}
 	}
-	for i, rm := range rows {
-		if rm.Row == 0 && rm.Metric != "" && rm.Section == "" && norm(rm.Label) == label {
-			return i
+	l.maxCellBytes = min(4*longest+64, maxValueCellBytes)
+	return l
+}
+
+func first[K comparable](m map[K]int, k K, i int) {
+	if _, ok := m[k]; !ok {
+		m[k] = i
+	}
+}
+
+// row returns the row mapping for a label inside the current section: one
+// scoped to that section wins over an unscoped one.
+func (l rowLabels) row(label, section string) (int, bool) {
+	if section != "" {
+		if i, ok := l.scoped[[2]string{section, label}]; ok {
+			return i, true
 		}
 	}
-	return -1
+	i, ok := l.unscoped[label]
+	return i, ok
 }
 
 // rowYTD tracks the latest month a row imported, for its YTD comparison.
@@ -317,7 +367,7 @@ func (p *parser) explicitRow(sh *xlsx.Sheet, sm SheetMap, rm RowMap, r int, cols
 		cref := ref(sm.LabelColumn, r)
 		got := strings.TrimSpace(cellNormalizer.Replace(sh.Cells[cref].Text))
 		if norm(got) != norm(want) {
-			p.find(changeset.SeverityError, sh.Name, cref, "row %d label is %q, expected %q: row not imported", r, got, want)
+			p.find(changeset.SeverityError, sh.Name, cref, "row %d label is %q, expected %q: row not imported", r, p.file(got), want)
 			return
 		}
 	}
@@ -348,8 +398,8 @@ func (p *parser) importRow(sh *xlsx.Sheet, sm SheetMap, rm RowMap, r int, cols [
 			last = rowYTD{ok: true, fy: cp.p.FY, month: cp.p.Index, ic: ic}
 		}
 	}
-	if sm.YTDColumn == "" || !last.ok {
-		return
+	if p.values || sm.YTDColumn == "" || !last.ok {
+		return // a values parse never compares YTD
 	}
 	p.ytdCell(sh, sm, rm, r, last)
 }
@@ -419,10 +469,25 @@ func (p *parser) convert(rm RowMap, parsed Parsed, per period.Period) (convOut, 
 	return converters[rm.Convert](convIn{p: parsed, cal: p.base.Cal, per: per})
 }
 
+// maxValueCellBytes is the most text a cell holds in a values parse: more
+// than a number, a status or "N/A" with a reason of a sentence. ParseCell
+// copies and scans the whole text, so a longer cell is refused unread.
+const maxValueCellBytes = 1024
+
+// parseCell is ParseCell of a mapped cell, refusing one longer than any value
+// in a values parse.
+func (p *parser) parseCell(sheet, cref string, cell xlsx.Cell) (Parsed, bool) {
+	if p.values && len(cell.Text) > maxValueCellBytes {
+		p.find(changeset.SeverityError, sheet, cref, "the cell holds more than %d bytes of text, more than any value: not imported", maxValueCellBytes)
+		return Parsed{}, false
+	}
+	return ParseCell(cell.Text), true
+}
+
 // importCell imports one cell. The bool is true when it produced writes.
 func (p *parser) importCell(sheet string, rm RowMap, cp colPeriod, cref string, cell xlsx.Cell) (importedCell, bool) {
-	parsed := ParseCell(cell.Text)
-	if parsed.Kind == Empty {
+	parsed, ok := p.parseCell(sheet, cref, cell)
+	if !ok || parsed.Kind == Empty {
 		return importedCell{}, false
 	}
 	ver, m, ok := p.metricOf(sheet, cref, rm.Metric, cp.p)
@@ -437,7 +502,7 @@ func (p *parser) importCell(sheet string, rm RowMap, cp colPeriod, cref string, 
 	}
 	out, err := p.convert(rm, parsed, cp.p)
 	if err != nil {
-		p.find(changeset.SeverityWarn, sheet, cref, "cannot import %q with converter %s: %v", strings.TrimSpace(cell.Text), rm.Convert, err)
+		p.find(changeset.SeverityWarn, sheet, cref, "cannot import %q with converter %s: %v", p.file(strings.TrimSpace(cell.Text)), rm.Convert, p.explain(err))
 		return importedCell{}, false
 	}
 
@@ -472,7 +537,7 @@ func (p *parser) importCell(sheet string, rm RowMap, cp colPeriod, cref string, 
 	if problems > 0 {
 		return importedCell{}, false
 	}
-	loc := sheet + "!" + cref
+	loc := p.file(sheet) + "!" + cref
 	for _, w := range writes {
 		p.seen[writeKey{w.Point.MeasureKey, w.Point.SubjectID, w.Point.Period}] = loc
 		p.cs.Data = append(p.cs.Data, w)
@@ -493,14 +558,14 @@ func (p *parser) ytdCell(sh *xlsx.Sheet, sm SheetMap, rm RowMap, r int, last row
 	if !ok {
 		return
 	}
-	parsed := ParseCell(cell.Text)
-	if parsed.Kind == Empty || parsed.Kind == NotApplicable {
+	parsed, ok := p.parseCell(sh.Name, yref, cell)
+	if !ok || parsed.Kind == Empty || parsed.Kind == NotApplicable {
 		return
 	}
 	through := period.Period{Grain: period.Month, FY: last.fy, Index: last.month}
 	out, err := p.convert(rm, parsed, through)
 	if err != nil {
-		p.find(changeset.SeverityWarn, sh.Name, yref, "cannot read the YTD value %q with converter %s: %v", strings.TrimSpace(cell.Text), rm.Convert, err)
+		p.find(changeset.SeverityWarn, sh.Name, yref, "cannot read the YTD value %q with converter %s: %v", p.file(strings.TrimSpace(cell.Text)), rm.Convert, p.explain(err))
 		return
 	}
 	if out.reported == nil { // a derived value, such as a ratio's percent, is not compared

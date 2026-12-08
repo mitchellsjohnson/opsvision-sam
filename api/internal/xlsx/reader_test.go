@@ -4,13 +4,12 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"io"
 	"os"
 	"strings"
 	"testing"
 	"time"
-
-	"opsvision/internal/xlsx/xlsxtest"
 )
 
 // ---- helpers ---------------------------------------------------------------
@@ -36,12 +35,7 @@ func zipParts(t *testing.T, parts ...part) []byte {
 	return buf.Bytes()
 }
 
-const (
-	xmlHdr = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
-	nsMain = `http://schemas.openxmlformats.org/spreadsheetml/2006/main`
-	nsRel  = `http://schemas.openxmlformats.org/officeDocument/2006/relationships`
-	nsPkg  = `http://schemas.openxmlformats.org/package/2006/relationships`
-)
+const xmlHdr = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`
 
 // workbookParts returns workbook.xml and its rels for one sheet named "S"
 // whose relationship Target is target.
@@ -104,7 +98,7 @@ func cell(t *testing.T, s Sheet, ref string) Cell {
 // ---- required tests --------------------------------------------------------
 
 func TestReadsStringsAndNumbers(t *testing.T) {
-	b := xlsxtest.Build(t, []xlsxtest.Sheet{{
+	b := build(t, []OutSheet{{
 		Name: "Metrics",
 		Rows: [][]any{
 			{"Metric", 0.9989, 46023, true, nil, 5},
@@ -143,7 +137,7 @@ func TestReadsStringsAndNumbers(t *testing.T) {
 }
 
 func TestHiddenSheets(t *testing.T) {
-	b := xlsxtest.Build(t, []xlsxtest.Sheet{
+	b := build(t, []OutSheet{
 		{Name: "Visible"}, {Name: "Secret", Hidden: true}, {Name: "Also Visible"},
 	})
 	wb := mustOpen(t, b)
@@ -172,11 +166,11 @@ func TestVeryHiddenSheet(t *testing.T) {
 func TestThreadedCommentsWithAuthors(t *testing.T) {
 	at := time.Date(2026, 1, 5, 14, 30, 0, 0, time.UTC)
 	reply1 := time.Date(2026, 1, 6, 9, 0, 0, 0, time.UTC)
-	b := xlsxtest.Build(t, []xlsxtest.Sheet{{
+	b := build(t, []OutSheet{{
 		Name: "S",
 		Rows: [][]any{{"x", 1}},
-		Comments: []xlsxtest.Comment{
-			{Ref: "A1", Author: "Alice Example", Text: "Why is this low?", At: at, Replies: []xlsxtest.Comment{
+		Comments: []OutComment{
+			{Ref: "A1", Author: "Alice Example", Text: "Why is this low?", At: at, Replies: []OutComment{
 				{Author: "Bob Example", Text: "Outage in March.", At: reply1},
 				{Author: "Alice Example", Text: "Thanks."},
 			}},
@@ -473,14 +467,14 @@ func TestMissingRefAttributesInferred(t *testing.T) {
 }
 
 func TestRejectsTooManySheets(t *testing.T) {
-	var sheets []xlsxtest.Sheet
+	var sheets []OutSheet
 	for i := 0; i < MaxSheets+1; i++ {
-		sheets = append(sheets, xlsxtest.Sheet{Name: "s" + strings.Repeat("x", i%5) + string(rune('a'+i%26)) + string(rune('a'+i/26%26))})
+		sheets = append(sheets, OutSheet{Name: "s" + strings.Repeat("x", i%5) + string(rune('a'+i%26)) + string(rune('a'+i/26%26))})
 	}
-	err := openErr(t, xlsxtest.Build(t, sheets))
+	err := openErr(t, build(t, sheets))
 	mustContain(t, err, "MaxSheets")
 
-	ok := xlsxtest.Build(t, sheets[:MaxSheets])
+	ok := build(t, sheets[:MaxSheets])
 	if got := len(mustOpen(t, ok).Sheets); got != MaxSheets {
 		t.Errorf("sheets = %d", got)
 	}
@@ -488,9 +482,9 @@ func TestRejectsTooManySheets(t *testing.T) {
 
 func TestRejectsTooManyCells(t *testing.T) {
 	b := minimal(t, `<row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>2</v></c><c r="C1"><v>3</v></c></row>`)
-	lim := defaultLimits
-	lim.maxCells = 2
-	_, err := openWithLimits(bytes.NewReader(b), int64(len(b)), lim)
+	lim := DefaultLimits()
+	lim.MaxCells = 2
+	_, err := OpenWithLimits(bytes.NewReader(b), int64(len(b)), lim)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -499,9 +493,9 @@ func TestRejectsTooManyCells(t *testing.T) {
 
 func TestRejectsTotalBytesOverLimit(t *testing.T) {
 	b := minimal(t, `<row r="1"><c r="A1"><v>1</v></c></row>`)
-	lim := defaultLimits
-	lim.maxTotal = 200
-	_, err := openWithLimits(bytes.NewReader(b), int64(len(b)), lim)
+	lim := DefaultLimits()
+	lim.MaxTotal = 200
+	_, err := OpenWithLimits(bytes.NewReader(b), int64(len(b)), lim)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -559,20 +553,20 @@ func TestRejectsDeeplyNestedXML(t *testing.T) {
 }
 
 func TestRejectsTooManyCellsPerWorkbook(t *testing.T) {
-	b := xlsxtest.Build(t, []xlsxtest.Sheet{
+	b := build(t, []OutSheet{
 		{Name: "A", Rows: [][]any{{1, 2}}},
 		{Name: "B", Rows: [][]any{{3, 4}}},
 	})
-	lim := defaultLimits
-	lim.maxWbCells = 3 // each sheet (2 cells) is under maxCells; the workbook (4) is over.
-	_, err := openWithLimits(bytes.NewReader(b), int64(len(b)), lim)
+	lim := DefaultLimits()
+	lim.MaxWbCells = 3 // each sheet (2 cells) is under MaxCells; the workbook (4) is over.
+	_, err := OpenWithLimits(bytes.NewReader(b), int64(len(b)), lim)
 	if err == nil {
 		t.Fatal("expected error")
 	}
 	mustContain(t, err, "MaxCellsPerWorkbook")
 
-	lim.maxWbCells = 4
-	if _, err := openWithLimits(bytes.NewReader(b), int64(len(b)), lim); err != nil {
+	lim.MaxWbCells = 4
+	if _, err := OpenWithLimits(bytes.NewReader(b), int64(len(b)), lim); err != nil {
 		t.Fatalf("at the limit should pass: %v", err)
 	}
 }
@@ -689,4 +683,61 @@ func TestReadsRealWorkbook(t *testing.T) {
 		}
 	}
 	t.Logf("sheets=%d hidden=%d comments=%d", len(wb.Sheets), hidden, comments)
+}
+
+func TestOpenWithLimitsIsTighterThanOpen(t *testing.T) {
+	b := minimal(t, `<row r="1"><c r="A1" t="inlineStr"><is><t>0123456789</t></is></c></row>`)
+	if _, err := Open(bytes.NewReader(b), int64(len(b))); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	for name, tight := range map[string]func(*Limits){
+		"cell text":      func(l *Limits) { l.MaxCellBytes = 9 },
+		"sheets":         func(l *Limits) { l.MaxSheets = 0 },
+		"part bytes":     func(l *Limits) { l.MaxPart = 100 },
+		"total bytes":    func(l *Limits) { l.MaxTotal = 100 },
+		"cells":          func(l *Limits) { l.MaxCells = 0 },
+		"workbook cells": func(l *Limits) { l.MaxWbCells = 0 },
+	} {
+		lim := DefaultLimits()
+		tight(&lim)
+		if _, err := OpenWithLimits(bytes.NewReader(b), int64(len(b)), lim); !errors.Is(err, ErrLimit) {
+			t.Errorf("%s: a workbook over the limit gave %v, want ErrLimit", name, err)
+		}
+	}
+	if _, err := Open(bytes.NewReader([]byte("not a zip")), 9); err == nil || errors.Is(err, ErrLimit) {
+		t.Errorf("a file that is not a workbook gave %v, want an error other than ErrLimit", err)
+	}
+	lim := DefaultLimits()
+	lim.MaxCellBytes = 10
+	if _, err := OpenWithLimits(bytes.NewReader(b), int64(len(b)), lim); err != nil {
+		t.Errorf("a cell at the limit: %v", err)
+	}
+}
+
+func TestACellOverTheTextLimitNamesItsSheetAndCell(t *testing.T) {
+	b := minimal(t, `<row r="3"><c r="b3" t="inlineStr"><is><t>0123456789</t></is></c></row>`)
+	lim := DefaultLimits()
+	lim.MaxCellBytes = 9
+	_, err := OpenWithLimits(bytes.NewReader(b), int64(len(b)), lim)
+	var ce *CellTextError
+	if !errors.As(err, &ce) || !errors.Is(err, ErrLimit) {
+		t.Fatalf("err = %v, want a CellTextError that is ErrLimit", err)
+	}
+	if ce.Sheet != "S" || ce.Cell != "B3" || ce.Max != 9 {
+		t.Errorf("error = %+v, want sheet S, cell B3, limit 9", *ce)
+	}
+	mustContain(t, err, "xl/worksheets/sheet1.xml", "cell B3 holds more than 9 bytes of text")
+}
+
+func TestColumnNumber(t *testing.T) {
+	for in, want := range map[string]int{"A": 1, "Z": 26, "AA": 27, "XFD": 16384} {
+		if got, ok := ColumnNumber(in); !ok || got != want {
+			t.Errorf("ColumnNumber(%q) = %d, %v, want %d", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"", "XFE", "ZZZ", "AAAA", "a", "A1", "A "} {
+		if got, ok := ColumnNumber(in); ok {
+			t.Errorf("ColumnNumber(%q) = %d, want it refused", in, got)
+		}
+	}
 }

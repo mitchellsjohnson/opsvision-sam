@@ -20,6 +20,8 @@ import (
 const (
 	// SourceLegacyWorkbook marks a change set parsed from a legacy workbook.
 	SourceLegacyWorkbook = "legacy_workbook"
+	// SourceEnterData marks a change set imported from Excel on Enter data.
+	SourceEnterData = "enter_data"
 )
 
 // Change set statuses.

@@ -23,6 +23,8 @@ var secretOps = []string{
 // delete and SAM's drafts.
 var summaryOps = []string{"deleteMetricSummary", "draftMetricSummary", "getMetricSummaryDraft"}
 
+var fileOps = []string{"getEntryTemplate"}
+
 func apiSpec(t *testing.T) *openapi3.T {
 	t.Helper()
 	spec, err := httpapi.GetSpec()
@@ -57,7 +59,7 @@ func TestCatalogHasOneToolPerOperation(t *testing.T) {
 		for _, op := range spec.Paths.Value(path).Operations() {
 			name := mcp.SnakeCase(op.OperationID)
 			excluded := func(t string) bool { return mcp.SnakeCase(t) == name }
-			if !slices.ContainsFunc(secretOps, excluded) && !slices.ContainsFunc(summaryOps, excluded) {
+			if !slices.ContainsFunc(secretOps, excluded) && !slices.ContainsFunc(summaryOps, excluded) && !slices.ContainsFunc(fileOps, excluded) {
 				want = append(want, name)
 			}
 		}

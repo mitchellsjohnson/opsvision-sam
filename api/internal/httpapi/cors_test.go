@@ -92,6 +92,9 @@ func TestCORSSimpleRequests(t *testing.T) {
 	if got := w.Header().Get("Access-Control-Allow-Origin"); got != allowed {
 		t.Errorf("Allow-Origin on actual response = %q, want %q (errors included)", got, allowed)
 	}
+	if got := w.Header().Get("Access-Control-Expose-Headers"); got != "Content-Disposition" {
+		t.Errorf("Expose-Headers = %q, want Content-Disposition so the page can read a download's file name", got)
+	}
 
 	r = httptest.NewRequest(http.MethodGet, "/v1/me", nil)
 	r.Header.Set("Origin", "https://evil.example.test")
@@ -99,6 +102,9 @@ func TestCORSSimpleRequests(t *testing.T) {
 	h.ServeHTTP(w, r)
 	if got := w.Header().Get("Access-Control-Allow-Origin"); got != "" {
 		t.Errorf("Allow-Origin for foreign origin = %q, want none", got)
+	}
+	if got := w.Header().Get("Access-Control-Expose-Headers"); got != "" {
+		t.Errorf("Expose-Headers for foreign origin = %q, want none", got)
 	}
 }
 
