@@ -21,6 +21,9 @@ jobs:
         with:
           go-version-file: api/go.mod
           cache-dependency-path: api/go.sum
+      - name: Go vet
+        working-directory: api
+        run: go vet ./...
       - name: Go tests
         working-directory: api
         run: go test -count=1 ./...
@@ -48,6 +51,8 @@ jobs:
         run: npm run typecheck
       - name: Lint
         run: npm run lint
+      - name: Build
+        run: npm run build
 
   gen-check:
     runs-on: ubuntu-latest
