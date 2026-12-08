@@ -17,6 +17,8 @@ import (
 
 const closeAssignRetries = 3
 
+const closeSizeLimit = "this would make the close config larger than its size limit"
+
 type closeIndex struct {
 	cfg domain.CloseConfig
 	dir closing.Directory
@@ -183,13 +185,13 @@ func checkDueRule(pr *problems, path string, r DueRule) domain.DueRule {
 }
 
 // validClose refuses, with a 400 at path, a config the store would refuse.
-func validClose(cfg domain.CloseConfig, path, tooLarge string) error {
+func validClose(cfg domain.CloseConfig, path, limitMessage string) error {
 	err := cfg.Validate()
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, domain.ErrCloseConfigTooLarge):
-		return badRequest("request validation failed", detail{Path: path, Message: tooLarge})
+		return badRequest("request validation failed", detail{Path: path, Message: limitMessage})
 	}
 	return badRequest("request validation failed", detail{Path: path, Message: err.Error()})
 }
@@ -289,7 +291,7 @@ func (s *Server) PutCloseConfig(ctx context.Context, req PutCloseConfigRequestOb
 		next.Metrics[k] = mc
 	}
 	next = next.Normalize()
-	if err := validClose(next, "metricDueRules", "this would make the close config larger than its size limit"); err != nil {
+	if err := validClose(next, "metricDueRules", closeSizeLimit); err != nil {
 		return nil, err
 	}
 	next.UpdatedBy, next.UpdatedAt = p.UserID, s.now()
@@ -389,6 +391,13 @@ func (s *Server) AssignCloseOwners(ctx context.Context, req AssignCloseOwnersReq
 		return nil, err
 	}
 	includeItems := body.IncludeItems == nil || *body.IncludeItems
+	limitPath, limitMessage := "orgUnitId", "this would store more than the limit of subject owners; set a metric default owner instead"
+	if body.OrgUnitId == nil {
+		limitPath, limitMessage = "metricKeys", closeSizeLimit
+		if body.MetricKeys == nil {
+			limitPath = "categoryIds"
+		}
+	}
 
 	bulk := closing.Bulk{Owner: owner}
 	var selected []domain.Metric
@@ -415,7 +424,7 @@ func (s *Server) AssignCloseOwners(ctx context.Context, req AssignCloseOwnersReq
 			stored = cur
 			break
 		}
-		if err := validClose(next, "orgUnitId", "this would store more than the limit of subject owners; set a metric default owner instead"); err != nil {
+		if err := validClose(next, limitPath, limitMessage); err != nil {
 			return nil, err
 		}
 		next.UpdatedBy, next.UpdatedAt = p.UserID, s.now()

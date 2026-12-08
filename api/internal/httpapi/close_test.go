@@ -627,16 +627,20 @@ func TestCloseSizeLimits(t *testing.T) {
 		}
 		return domain.CloseConfig{ScorecardID: "delivery", Metrics: map[string]domain.MetricClose{"on_time_pct": {BySubject: by}}}
 	}
+	const sizeLimit = "this would make the close config larger than its size limit"
+	const subjectLimit = "this would store more than the limit of subject owners; set a metric default owner instead"
 	for _, c := range []struct {
-		name, method, url, path string
-		seed                    domain.CloseConfig
-		body                    map[string]any
+		name, method, url, path, message string
+		seed                             domain.CloseConfig
+		body                             map[string]any
 	}{
-		{"PUT over the byte limit", "PUT", closePath, "metricDueRules", nearFull(),
+		{"PUT over the byte limit", "PUT", closePath, "metricDueRules", sizeLimit, nearFull(),
 			map[string]any{"metricDueRules": []any{map[string]any{"metricKey": "reviews_score", "dueRule": rule(10)}}, "expectedRevision": 1}},
-		{"assign over the byte limit", "POST", assignPath, "orgUnitId", nearFull(),
+		{"assign over the byte limit", "POST", assignPath, "orgUnitId", subjectLimit, nearFull(),
 			map[string]any{"ownerUserId": "u-t1-viewer", "metricKeys": []string{"on_time_pct"}, "orgUnitId": "prod-1"}},
-		{"assign over the override limit", "POST", assignPath, "orgUnitId", manyOverrides(),
+		{"default owner assign over the byte limit", "POST", assignPath, "metricKeys", sizeLimit, nearFull(),
+			map[string]any{"ownerUserId": "u-t1-viewer", "metricKeys": []string{"reviews_score"}}},
+		{"assign over the override limit", "POST", assignPath, "orgUnitId", subjectLimit, manyOverrides(),
 			map[string]any{"ownerUserId": "u-t1-viewer", "metricKeys": []string{"on_time_pct"}, "orgUnitId": "prod-1"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -646,8 +650,8 @@ func TestCloseSizeLimits(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := e.expectError(t, 400, "invalid", e.tokens["t1-admin"], c.method, c.url, c.body)
-			if len(got.Error.Details) != 1 || got.Error.Details[0].Path != c.path {
-				t.Errorf("details = %+v, want one at %s", got.Error.Details, c.path)
+			if len(got.Error.Details) != 1 || got.Error.Details[0].Path != c.path || got.Error.Details[0].Message != c.message {
+				t.Errorf("details = %+v, want %s %q", got.Error.Details, c.path, c.message)
 			}
 			if cfg, err := e.store.GetCloseConfig(ctx, "t1", "delivery"); err != nil || cfg.Revision != 1 {
 				t.Errorf("stored revision = %d (%v), want 1", cfg.Revision, err)
