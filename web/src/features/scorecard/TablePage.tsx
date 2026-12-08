@@ -360,7 +360,7 @@ export function TablePage({
   const worstKey = scale.length > 0 ? [...scale].sort((a, b) => b.rank - a.rank)[0]?.key : 'R'
   const selectedColumnKey = periodCols[selectedIdx]?.key ?? period.period
 
-  const rowId = (r: ViewRow) => `${uid}-row-${r.metricKey}-${r.subjectId}`
+  const rowId = useCallback((r: ViewRow) => `${uid}-row-${r.metricKey}-${r.subjectId}`, [uid])
   const noteId = (r: ViewRow, c: Column) => `${uid}-note-${r.metricKey}-${r.subjectId}-${c.key}`
 
   const openDrawer = useCallback(

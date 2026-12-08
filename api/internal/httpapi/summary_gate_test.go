@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,7 +12,6 @@ import (
 	"opsvision/internal/orgtree"
 	"opsvision/internal/period"
 	"opsvision/internal/rca"
-	"opsvision/internal/store"
 )
 
 // Summary states, as in the API.
@@ -26,8 +24,8 @@ const (
 
 // GateItem is one metric of a month in the publish gate: the period of its
 // summary slot (the month, or a coarse metric's counted period), whether
-// that summary is required to publish the month, its state (stale judged as
-// the gate's cheap check does) and the company standing.
+// that summary is required to publish the month, its state and the company
+// standing.
 type GateItem struct {
 	MetricKey, MetricName string
 	Period                period.Period
@@ -37,13 +35,12 @@ type GateItem struct {
 }
 
 // summaryGate judges every metric of the methodology in force for month at
-// company scope, as the publish gate does, through the explainer at its
-// cheapest: it derives nothing and reads no records.
+// company scope, as the publish gate does.
 func (s *Server) summaryGate(ctx context.Context, tenant domain.Tenant, sc string, month period.Period) ([]GateItem, error) {
 	if month.Grain != period.Month {
 		return nil, badRequest("request validation failed", detail{Path: "period", Message: "must be a month"})
 	}
-	e, err := s.newExplainer(ctx, auth.Principal{Tenant: &tenant}, sc, []period.Period{month}, explainOpts{gate: true})
+	e, err := s.newExplainer(ctx, auth.Principal{Tenant: &tenant}, sc, []period.Period{month}, explainOpts{})
 	if err != nil {
 		return nil, err
 	}
@@ -57,23 +54,6 @@ func (s *Server) summaryGate(ctx context.Context, tenant domain.Tenant, sc strin
 			Standing: it.facts.standing, State: string(it.state)})
 	}
 	return out, nil
-}
-
-// countingStore counts the reads of records and snapshots: what deriving
-// measures and loading incidents cost, and what the gate must not do.
-type countingStore struct {
-	store.Store
-	records, snapshots atomic.Int64
-}
-
-func (c *countingStore) ListRecords(ctx context.Context, tenantID, typeID string) ([]domain.Record, error) {
-	c.records.Add(1)
-	return c.Store.ListRecords(ctx, tenantID, typeID)
-}
-
-func (c *countingStore) ListSnapshots(ctx context.Context, tenantID, typeID string) ([]domain.Snapshot, error) {
-	c.snapshots.Add(1)
-	return c.Store.ListSnapshots(ctx, tenantID, typeID)
 }
 
 func gateByMetric(items []GateItem) map[string]GateItem {
@@ -209,31 +189,6 @@ func TestSummaryGate(t *testing.T) {
 	}
 }
 
-// TestSummaryGateIsCheap: the gate computes the month once from data points
-// and reads no records or snapshots, so it never derives measures or loads
-// incidents.
-func TestSummaryGateIsCheap(t *testing.T) {
-	e := newDemoEnv(t)
-	counting := &countingStore{Store: e.store}
-	s := NewServer(Deps{Store: counting, Now: func() time.Time { return demoNow }})
-	tenant, err := e.store.GetTenant(context.Background(), demo.TenantID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	start := time.Now()
-	items, err := s.summaryGate(context.Background(), tenant, demo.ScorecardID, oct2026)
-	took := time.Since(start)
-	if err != nil || len(items) == 0 {
-		t.Fatalf("gate: %d items, %v", len(items), err)
-	}
-	if n, m := counting.records.Load(), counting.snapshots.Load(); n != 0 || m != 0 {
-		t.Errorf("the gate read records %d times and snapshots %d times", n, m)
-	}
-	if took > 2*time.Second {
-		t.Errorf("the gate took %v, want under 2s", took)
-	}
-}
-
 // TestFactsInferMoneyPlan: a money plan whose chart kind is left to the
 // engine is judged as a money plan, not as a percent short of 100%: Green
 // under plan is perfect, Green over plan needs a summary.
@@ -267,5 +222,25 @@ func TestFactsInferMoneyPlan(t *testing.T) {
 	}
 	if f := judge("104%", 104); f.req != (rca.Requirement{Required: true, Reason: "Above 100% (104%)"}) || f.standing.Headline != "4% over plan" {
 		t.Errorf("104%% of plan = %+v, %q; want required, over plan", f.req, f.standing.Headline)
+	}
+}
+
+// TestBudgetPublishCheck: the publish check judges a demo month, staleness
+// in full, under 5 s (spec 9.6).
+func TestBudgetPublishCheck(t *testing.T) {
+	e := newDemoEnv(t)
+	tenant, err := e.store.GetTenant(context.Background(), demo.TenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	items, err := e.api.summaryGate(context.Background(), tenant, demo.ScorecardID, oct2026)
+	took := time.Since(start)
+	if err != nil || len(items) == 0 {
+		t.Fatalf("gate: %d items, %v", len(items), err)
+	}
+	t.Logf("publish check: %d metrics in %v", len(items), took)
+	if took >= 5*time.Second {
+		t.Errorf("the publish check took %v, want under 5 s", took)
 	}
 }

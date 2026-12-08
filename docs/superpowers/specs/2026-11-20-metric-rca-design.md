@@ -91,7 +91,8 @@ A metric-month's **company standing** is its company (root unit) cell for the mo
 - The requirement is a **tenant fact**, computed from every subject, not from what the reader can see.
 - The status is after overrides; an override that sets the status is shown in the card.
 - Per-subject bands: each subject's own rule decides its best status (row 4).
-- **Coarse metrics** (quarterly, twice-yearly, yearly) are judged at their own period: the summary belongs to `2026-Q3`, and the **month that closes the period** (Sep for Q3 with a January fiscal year) is the one whose publication requires it. Other months show the counted period's summary.
+- **Coarse metrics** (quarterly, twice-yearly, yearly) are judged at their own period: the summary belongs to `2026-Q3`, and the **month that closes the period** (Sep for Q3 with a January fiscal year) is the one whose publication requires it. Other months show the counted period's summary. A request about the period itself, with no month (`getMetricSummary`, `putMetricSummary`), resolves it to its **last month**: the requirement it returns is the closing month's (kept decision, 2026-12-07: it is the only month whose gate lists the period, so the answer matches the gate).
+- **One top-level unit.** The company is the single top-level org unit in the month. An organization with two or more top-level units in a month has no company standing, so no summary is required or can be written for that month and the gate does not block it (kept decision, 2026-12-07; the reason is in §9.7).
 - YTD columns never require a summary.
 - **Optional summaries**: an admin may write one for a perfect metric; it shows like any other and never blocks.
 
@@ -115,7 +116,7 @@ Every cell with a gap (any subject, any period) has **attribution**: `rca.Attrib
 | Kind (how it is recognized) | Ideal | Gap and headline | Evidence |
 |---|---|---|---|
 | **Downtime** (`chartKind: uptime`, or an incident link with mode `downtime` on the metric, §5.5) | 100% | `100 − displayed` points; minutes from the reported downtime (§5.1). `0.94 pts short of 100% · 7h 00m down` | Incidents (§5) |
-| **Downtime, company of an item metric** (no company value) | 100% | `6 of 24 services below 100% · worst Webhooks 99.06%` | Worst contributors (§4.6), incidents deduplicated |
+| **Downtime, company of an item metric** (no company value) | 100% | `13 of 21 services below 100% · worst Webhooks 99.06%` | Worst contributors (§4.6), incidents deduplicated |
 | **Ratio percent, higher is better** (`percent0/1/2`, direction higher, formula a ratio of two measures: `rca.RatioParts`) | 100% | `100 − displayed` points and the shortfall in the denominator's unit. `27 pts short of 100% · 3 of 11 epics missed` | Records behind the denominator that are not in the numerator (§6.1); else the parts only |
 | **Percent, higher is better, not a ratio** | 100% | `5 pts short of 100%` | Parts if the formula has them; else none |
 | **Percent, lower is better** (not money plan) | none | Distance past the best band's edge. `4 pts above the Green line (10% or less)` | Records, if derived |
@@ -186,7 +187,7 @@ excess      = max(0, explained − reportedMinutes)
 pointsᵢ     = countedᵢ / periodMinutes × 100
 ```
 
-**The remainder or the excess is always shown when it is at least 0.5 minutes after rounding.** The agreement tolerance (`|explained − reportedMinutes| ≤ max(1, 0.01 × reportedMinutes)`) only sets the tone: within it the remainder row reads `Not explained by any incident · 5m (within 1% of the reported downtime)` and no excess callout is drawn.
+**The remainder or the excess is always shown when it is at least 0.5 minutes after rounding, also when the cell shows 100.00%.** The one exception is an excess below 100.00% when the downtime is read from the value (§5.6). The agreement tolerance (`|explained − reportedMinutes| ≤ max(1, 0.01 × reportedMinutes)`) only sets the tone: within it the remainder row reads `Not explained by any incident · 5m (within 1% of the reported downtime)` and no excess callout is drawn.
 
 **Same outage from two sources.** When two incidents from different sources overlap by at least 80% of the shorter one, each row adds `Same window as sp-7h1q ({source})`.
 
@@ -224,7 +225,7 @@ Typed values win, so the value is never changed:
 
 - **Incidents explain less than reported:** the remainder row (`Not explained by any incident · 0.09 pts · 40m of the 7h 00m reported`).
 - **Incidents explain more than reported:** no remainder. Parts are rounded against their own sum (`RoundParts(parts, sum(parts), d)`), and a callout reads: `Incidents add up to 0.20 pts (1h 30m), 15m more than the 1h 15m reported. The value is shown as reported; check the incident times or the reported downtime.` The bar draws the reported downtime at full width and the excess as a dashed outline beyond it.
-- **No downtime measure** (value typed as a percent): `reportedMinutes` comes from the displayed value, and the headline says `3h 36m down (from the value)`.
+- **No downtime measure** (value typed as a percent): `reportedMinutes` comes from the displayed value, and the headline says `3h 36m down (from the value)`. The true downtime can be up to half a display unit more than that, so below 100.00% an excess smaller than half a unit is not shown and the incidents add up to the minutes read. At 100.00% an excess of 0.5m or more shows (§5.2).
 
 ### 5.7 Rounding
 
@@ -288,7 +289,7 @@ All of it reads the existing contributions (`records.Derive` with contributions,
 
 ### 6.6 Limits: everything imported is available
 
-Imported incidents and records are **unlimited**. The card shows the first **5 incidents** or **10 records** in evidence order, then `Show all 37 incidents` / `Show all 34 epics`, which expands the list in the card, loading pages of 50 (`attributionCursor`, §9.1) as the reader scrolls to the end of what is loaded; `Show fewer` collapses it. Arithmetic (headline, bar, remainder) always covers every incident, not only the loaded ones.
+Imported incidents and records are **unlimited**. The card shows the first **5 incidents** or **10 records** in evidence order, then `Show all 37 incidents` / `Show all 34 epics`, which expands the list in the card, loading pages of up to 50, fewer when the page would pass 24 KB as JSON (`attributionCursor`, §9.1), as the reader scrolls to the end of what is loaded; `Show fewer` collapses it. Arithmetic (headline, bar, remainder) always covers every incident, not only the loaded ones. The card cuts imported text where it shows it, so one row stays small however long or hostile its fields: titles to 200 runes and 600 bytes as JSON, keys to 128 and 384, severities, priorities and sources to 64 and 192, each ending in `…` when cut (`<`, `>` and `&` count 6 bytes, as the encoder escapes them); external IDs to 128 and 384 ending in `…` and 8 hex digits of their SHA-256, so cut IDs stay distinct; a row names at most five overlapping and five same-window incidents, then `Overlaps 12 more incidents`; record links pass the same https check as incident links (§8.2), and a link over 2,048 bytes as JSON is dropped, on rows and among an excerpt's first 3 links. A page's incidents or records get what the rest of the page, measured, leaves of 24 KB, a margin under the 32 KB cap (§9.6); a worst-case page is at most 28 KB. Stale reasons name at most five incidents each way (`NEW-1, …, NEW-5 and 7 more`).
 
 ## 7. Incident record type and templates
 
@@ -477,7 +478,7 @@ MetricSummary:
     requirement: { type: string, enum: [required, optional] }
     requirementReason: { type: string, example: 'Below 100% (99.97%)' }
     state: { type: string, enum: [missing, written, stale, optional] }
-    standing: { type: object, required: [display, status, headline], properties: { display: { type: string }, status: { type: string }, headline: { type: string, example: '6 of 24 services below 100% · worst Webhooks 99.06%' } } }
+    standing: { type: object, required: [display, status, headline], properties: { display: { type: string }, status: { type: string }, headline: { type: string, example: '13 of 21 services below 100% · worst Webhooks 99.06%' } } }
     text: { type: string }
     links: { type: array, items: { $ref: '#/components/schemas/RcaLink' }, description: 'All links in getMetricSummary and full lists; the first 3 elsewhere.' }
     linksTotal: { type: integer, minimum: 0 }
@@ -513,12 +514,12 @@ CellAttribution:          # was CellRca; the per-cell note fields are gone
     status: { type: string }
     attribution: { type: string, enum: [available, none] }
     gap: { $ref: '#/components/schemas/RcaGap' }
-    incidents: { type: array, items: { $ref: '#/components/schemas/RcaIncident' }, description: '5 on the first page, then pages of 50.' }
+    incidents: { type: array, items: { $ref: '#/components/schemas/RcaIncident' }, description: '5 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 24 KB as JSON (measured with the rest of the page), and has at least one.' }
     incidentsTotal: { type: integer, minimum: 0 }
     incidentsCursor: { type: string }
     unexplained: { allOf: [{ $ref: '#/components/schemas/RcaRemainder' }], nullable: true }
     excess: { allOf: [{ $ref: '#/components/schemas/RcaRemainder' }], nullable: true }
-    records: { type: array, items: { $ref: '#/components/schemas/RcaRecord' }, description: '10 on the first page, then pages of 50.' }
+    records: { type: array, items: { $ref: '#/components/schemas/RcaRecord' }, description: '10 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 24 KB as JSON (measured with the rest of the page), and has at least one.' }
     recordsTotal: { type: integer, minimum: 0 }
     recordsCursor: { type: string }
     recordsSummary: { type: string, example: '3 of 11 epics missed' }
@@ -591,15 +592,15 @@ MetricSummaryDraft:       # ReportSummaryDraft plus warnings
 ```go
 // httpapi/rca_explain.go
 func (s *Server) newExplainer(ctx context.Context, p auth.Principal, sc string, periods []period.Period, opts explainOpts) (*explainer, error)
-func (e *explainer) attribution(metric, subject string, per period.Period, d explainDepth, cursors attributionCursors) (CellAttribution, error) // d: state | summary | full
+func (e *explainer) attribution(metric, subject string, per period.Period, d explainDepth, cursors attributionCursors) (CellAttribution, error) // d: summary | full
 func (e *explainer) summary(metric string, per period.Period, full bool) (MetricSummary, error)
 func (e *explainer) required(per period.Period) ([]MetricSummary, error) // the publish gate's data: every required metric-month and its state
 ```
 
-The explainer loads once per request: the engine input and the computed view for its periods; summaries via one `ListRCAsRange`; incidents only for metrics with a downtime link (all at `full`/`summary`; at `state` only for metrics whose month has a summary); the derive input lazily; contributions memoized per measure and period.
+The explainer loads once per request: the engine input and the computed view for its periods; summaries via one `ListRCAsRange`; incidents only for metrics with an incident link (for a view, only for metrics whose month has a stored summary); the derive input lazily; contributions memoized per measure and period.
 
-- **View annotation** (`annotateSummaries`): depth `state`, company-root cells only.
-- **The list** (`listMetricSummaries`): `summary` per metric; `countsOnly` and the publish check use `required` at depth `state` plus full staleness for written summaries.
+- **View annotation** (`annotateSummaries`): summary state only, company-root cells only.
+- **The list** (`listMetricSummaries`): `summary` per metric; `countsOnly` and the publish check use `required`, with full staleness for written summaries.
 - **The card**: `attribution` at `full` (first page) and the metric's `summary` (excerpt).
 - **Publish**: `required` (gate), then `summary(full)` for every metric and top evidence for the snapshot.
 - **Drafts**: `attribution` at `full` for the company cell and its worst children.
@@ -609,9 +610,9 @@ The explainer loads once per request: the engine input and the computed view for
 
 | Response | Limit that applies | Budget (asserted) |
 |---|---|---|
-| Demo Overview view | 1 MB as sent, MCP 512 KB raw, SAM 64 KB cut | gzipped size grows ≤ 2% with `Cell.summary`; raw under 512 KB |
+| Overview view, on a fixed fixture sized like the demo (so demo updates do not move it) | 1 MB as sent, MCP 512 KB raw, SAM 64 KB cut | gzipped size grows ≤ 2% with `Cell.summary`; raw under 512 KB |
 | `getMetricSummary` at the maximum (280 characters, 25 links at the 16 KB cap, 5 evidence keys) | SAM 64 KB cut | raw under 24 KB |
-| `getCellAttribution` first page (5 incidents, 10 records, 3 children, summary excerpt) | SAM 64 KB cut | raw under 32 KB; each further page of 50 under 64 KB |
+| `getCellAttribution` first page (5 incidents, 10 records, 3 children, summary excerpt) and each further page (up to 50, fewer when the page would pass 24 KB) | SAM 64 KB cut | raw under 32 KB per page |
 | `listMetricSummaries`, 200 metrics, default (excerpts, first 3 links) | MCP 512 KB raw | raw under 384 KB (worst case 3 × 2 KB URLs per row) |
 | `listMetricSummaries?full=true`, one page of 16 at the maximum | MCP 512 KB raw; 1 MB as sent | raw under 480 KB |
 | `getReportDocument` (no summaries in it any more) | 1 MB as sent | unchanged from today |
@@ -716,10 +717,10 @@ Mockups `summaries-needed-1440.png`, `-390.png`. Route `/scorecards/:sc/exec-sum
   Exec summaries needed for Oct 2026 (3), required to publish:
   - Weighted support backlog · 588 Red · 138 above the Green line
   - Deployment uptime · 99.63% Red · worst Notification Relay - Multi-Region Active
-  - Security training completion · 94% Green · 6 pts short of 100%
+  - Security training completion · 91% Green · 9 pts short of 100%
   https://{host}/scorecards/service-fulfillment/exec-summaries?period=2026-M10
   ```
-- Table (≥ 640px), grouped by category (`th scope="rowgroup"`): **Metric** (`th scope="row"`) · **This month** (value + chip, or `worst {item} {value}`) · **Why it's required** (`Red`, `Below 100% (94%)`, `6 of 24 services below 100%`) · **Attribution** (`3 incidents · 0.09 pts not explained`, `3 of 11 epics missed`, `Nothing linked`) · **Exec summary** (tag, or excerpt `line-clamp-2` + `Avery Admin · Nov 2` + `12 links`) · action: admins `Write` (primary 28px) / `Review` / `Edit`; others `Open`. The action opens the Why card for the company cell (with its value row); after Save the row updates in place, focus stays, live region `Exec summary saved for Uptime`.
+- Table (≥ 640px), grouped by category (`th scope="rowgroup"`): **Metric** (`th scope="row"`) · **This month** (value + chip, or `worst {item} {value}`) · **Why it's required** (`Red`, `Below 100% (91%)`, `13 of 21 services below 100%`) · **Attribution** (`3 incidents · 0.09 pts not explained`, `3 of 11 epics missed`, `Nothing linked`) · **Exec summary** (tag, or excerpt `line-clamp-2` + `Avery Admin · Nov 2` + `12 links`) · action: admins `Write` (primary 28px) / `Review` / `Edit`; others `Open`. The action opens the Why card for the company cell (with its value row); after Save the row updates in place, focus stays, live region `Exec summary saved for Uptime`.
 - Phones: one `li` card per metric, full-width 40px action.
 - Empty: `Every exec summary for Oct 2026 is written. The month can be published.` (+ `Go to the Report ›`); nothing required: `Every metric is at 100% this month; no exec summary is required.`
 - Deep link `?why={metric}` opens that metric's card on load.
@@ -790,7 +791,7 @@ Only the dashboard type scale and existing tokens. New visual elements: the gap 
 | Every cell n/a | Optional |
 | Quarterly metric | Required for `2026-Q3`; gates the Sep report only |
 | Change rule, Green (improved) | Optional (no ideal) |
-| Value 100.00% but incidents overlap the month | Optional; `W` shows `Nothing to explain` and lists the incidents as `0m counted` |
+| Value 100.00% but incidents overlap the month | Optional, with no Why button (§4.2); `W` lists the incidents with their own minutes and an excess of 0.5m or more (§5.2), however the downtime is read |
 | Gap with nothing linked | Attribution says so; the summary is still required |
 | Stale summary at publish | Allowed; the Report flags it |
 | Summary deleted after the Report loaded | Publish returns 409; the block re-renders |
@@ -832,9 +833,9 @@ Local working folder `.superpowers/sdd/2026-11-20-metric-rca/mockups/` (not comm
 
 The demo (landed in T2c, reworked in T2c′) has an `incident` record type with `explains` links to `uptime` and `deployment_uptime`, one incident snapshot (as-of 2026-11-01) and, after the rework, **company-level exec summaries by Avery Admin** for Oct 2026:
 
-- **Written:** Uptime (`Webhooks lost 7h to a queue saturation after the 3 Oct deploy (INC-2041) and an overlapping crash loop and DNS fault on 17 Oct; Analytics Ingest and Search had short incidents. 40m on Webhooks has no incident.`, 4 links); Epics delivered on time (2 links); Incident postmortems on time.
+- **Written (7 required):** Uptime (`Webhooks lost 7h to a queue saturation after the 3 Oct deploy (INC-2041) and an overlapping crash loop and DNS fault on 17 Oct; Analytics Ingest and Search had short incidents. 40m on Webhooks has no incident.`, 4 links; standing `13 of 21 services below 100% · worst Webhooks 99.06%`); Epics delivered on time (2 links); Weighted defect score; Customer satisfaction; Concepts delivered on budget; Incident postmortems on time; Open-source risk SLO. Concepts delivered expected value has an optional summary for `2026-Q3`.
 - **Stale:** Spend vs plan (basis display differs), so the Report shows the stale line.
-- **Missing (required):** Deployment uptime, Weighted support backlog, Security training completion (Green below 100%) — so the Oct Report shows the required block and Publish is disabled until an admin writes them.
+- **Missing (required):** Deployment uptime (`6 of 9 deployments below 100%`), Weighted support backlog, Security training completion (91%, Green below 100%) — so the Oct Report shows the required block and Publish is disabled until an admin writes them.
 - The previous per-cell notes (Webhooks, Search, Checkout epics; one by the contributor) are removed.
 - The metric names above are the intended shape; T2c′ pins each set to metrics the seed actually makes required (if a named metric is perfect in the seed, it picks another of the same kind and updates this list), and its test asserts the gate reports exactly the missing set.
 - Sep 2026 gets a summary for every required metric, so the demo has one publishable month.
@@ -881,7 +882,7 @@ Every item of the independent review was resolved in the 2026-11-20 revision; th
 | Review item | Resolution (current) |
 |---|---|
 | C1 Overlap test numbers | §5.2: A 50, B 25, explained 75 |
-| C2 Tolerance hid the remainder | §5.2: always shown ≥ 0.5 min; tolerance sets tone only |
+| C2 Tolerance hid the remainder | §5.2: always shown ≥ 0.5 min, also at 100.00%; tolerance sets tone only; below 100.00%, a value-read excess under half a display unit is not shown (§5.6) |
 | C3 Ratio rows don't sum | §6.1: unit cost once; no per-row points |
 | C4 Gap from exact value | §4.4: displayed value in display units |
 | C5 Per-cell explanation | §9.5: one explainer per request |

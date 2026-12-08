@@ -4,7 +4,7 @@ import { delay, http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { axe } from 'vitest-axe'
 import type { MetricSummary, PutMetricSummaryRequest, RcaCellRef } from '../../api/queries'
-import { COMPANY, spendStale, uptimeCardSummary, uptimeLinks, uptimeSummary, uptimeText, webhooksAttribution } from '../../test/rcaFixtures'
+import { COMPANY, perfectAttribution, spendStale, uptimeCardSummary, uptimeLinks, uptimeSummary, uptimeText, webhooksAttribution } from '../../test/rcaFixtures'
 import { API, companyUnitsHandler, server, state } from '../../test/server'
 import { renderApp } from '../../test/utils'
 import { useWhyCard, WhyCardProvider, type WhyCardOpenOptions } from './WhyCardProvider'
@@ -322,6 +322,43 @@ describe('WhyCard: remainders and excess', () => {
       'Incidents add up to 0.20 pts (1h 30m), 15m more than the 1h 15m reported. The value is shown as reported; check the incident times or the reported downtime.',
     )
     expect(within(dialog).queryByText('Not explained by any incident')).toBeNull()
+  })
+})
+
+describe('WhyCard: a cell shown at 100.00%', () => {
+  const atIdeal = (over: Partial<typeof perfectAttribution>) =>
+    server.use(
+      http.get(`${API}/v1/scorecards/sc-main/attribution`, () =>
+        HttpResponse.json({
+          ...perfectAttribution,
+          gap: { kind: 'none', headline: '', detail: '', decimals: 2, periodMinutes: 44640, reportedMinutes: 2, reportedFrom: 'measure' },
+          incidentsTotal: 1,
+          ...over,
+        }),
+      ),
+    )
+  const over = {
+    source: 'incident-tracker', externalId: 'OVER-1', key: 'OVER-1', title: 'Checkout errors', url: 'https://tracker.example/browse/OVER-1', severity: 'SEV3', state: 'done' as const,
+    countedMinutes: 10, countedDisplay: '10m', pointsDisplay: '0.02 pts', notes: [], subjectIds: ['checkout-api'],
+  }
+
+  it('calls out an excess under Nothing to explain', async () => {
+    atIdeal({ incidents: [over], excess: { minutes: 8, withinTolerance: false, display: '0.02 pts · 8m more than the 2m reported' } })
+    const { dialog } = await openCard(cellOf('uptime', 'checkout-api'))
+    expect(await within(dialog).findByText('Nothing to explain: 100.00% in Oct 2026.')).toBeTruthy()
+    expect(within(dialog).getByText('OVER-1')).toBeTruthy()
+    expect(within(dialog).getByText(/^Incidents add up to 0\.02 pts \(10m\), 8m more than the 2m reported\./)).toBeTruthy()
+  })
+
+  it('shows a remainder under Nothing to explain', async () => {
+    atIdeal({
+      incidents: [{ ...over, countedMinutes: 1, countedDisplay: '1m', pointsDisplay: '0.00 pts' }],
+      unexplained: { minutes: 1, withinTolerance: false, display: '0.00 pts · 1m of the 2m reported' },
+    })
+    const { dialog } = await openCard(cellOf('uptime', 'checkout-api'))
+    expect(await within(dialog).findByText('Nothing to explain: 100.00% in Oct 2026.')).toBeTruthy()
+    expect(within(dialog).getByText('Not explained by any incident')).toBeTruthy()
+    expect(within(dialog).getByText('1m of the 2m reported')).toBeTruthy()
   })
 })
 

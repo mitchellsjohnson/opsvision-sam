@@ -1006,7 +1006,8 @@ paths:
         The attribution of one cell (metric, subject, period): the gap from
         its displayed value to its ideal or best status, the incidents and
         records behind it (5 incidents and 10 records on the first page,
-        then pages of 50 through the cursors), the rest that nothing
+        then pages of up to 50 through the cursors, fewer when the page
+        would pass 24 KB as JSON), the rest that nothing
         explains, the worst readable children at a roll-up, and the
         metric's exec summary for the period as context. A cell with
         nothing to explain is 200 with `attribution: none`. Any member who
@@ -1048,7 +1049,7 @@ paths:
         the month that closes a period requires its summary.
         `counts` covers every metric whatever `state`;
         `countsOnly=true` returns the counts only. Without `full`, each row
-        carries an excerpt and the first 3 links; with `full`, the whole
+        carries an excerpt and the first 3 links of at most 2,048 bytes as JSON; with `full`, the whole
         text and every link, 16 rows a page. `revision` reads the summaries
         frozen into that published revision. Any member; rows of metrics
         whose company cell the caller cannot read are left out.
@@ -4129,7 +4130,7 @@ components:
             stale: { type: integer }
             written: { type: integer }
             optional: { type: integer }
-        items: { type: array, items: { $ref: '#/components/schemas/MetricSummary' }, description: 'Empty when countsOnly=true. Without full: an excerpt (at most 64 characters) in text and the first 3 links. With full: the whole text and all links, 16 per page.' }
+        items: { type: array, items: { $ref: '#/components/schemas/MetricSummary' }, description: 'Empty when countsOnly=true. Without full: an excerpt (at most 64 characters) in text and the first 3 links of at most 2,048 bytes as JSON. With full: the whole text and all links, 16 per page.' }
         nextCursor: { type: string }
     MetricSummaryState:
       type: object
@@ -4159,12 +4160,12 @@ components:
       type: object
       required: [source, externalId, key, title, url, severity, state, countedMinutes, countedDisplay, pointsDisplay, notes, subjectIds]
       properties:
-        source: { type: string }
-        externalId: { type: string }
-        key: { type: string, description: 'groupKey when set, else externalId.' }
-        title: { type: string }
-        url: { type: string, description: 'https only; empty when the record has none or another scheme.' }
-        severity: { type: string }
+        source: { type: string, description: 'Cut at 64 runes or 192 bytes as JSON, ending in an ellipsis.' }
+        externalId: { type: string, description: 'Cut at 128 runes or 384 bytes as JSON, ending in an ellipsis and 8 hex digits of its SHA-256, so cut IDs stay distinct.' }
+        key: { type: string, description: 'groupKey when set, else externalId. Cut at 128 runes or 384 bytes as JSON, ending in an ellipsis.' }
+        title: { type: string, description: 'Cut at 200 runes or 600 bytes as JSON, ending in an ellipsis.' }
+        url: { type: string, description: 'https only; empty when the record has none, another scheme, or a link over 2,048 bytes as JSON.' }
+        severity: { type: string, description: 'Cut at 64 runes or 192 bytes as JSON, ending in an ellipsis.' }
         state:
           type: string
           enum: [open, done, cancelled]
@@ -4174,7 +4175,7 @@ components:
         countedMinutes: { type: number }
         countedDisplay: { type: string, example: '1h 53m', description: 'Rounded with the other parts.' }
         pointsDisplay: { type: string, example: '0.25 pts', description: 'Empty at roll-ups of items, which have no roll-up points.' }
-        notes: { type: array, items: { type: string }, description: 'Overlap, same-window, month-boundary, partial impact, ongoing and duration notes, as shown.' }
+        notes: { type: array, items: { type: string }, description: 'Overlap, same-window, month-boundary, partial impact, ongoing and duration notes, as shown. At most 5 overlapping and 5 same-window incidents are named, each key cut at 128 runes; one more note counts the rest of each.' }
         subjectIds: { type: array, items: { $ref: '#/components/schemas/Id' } }
     RcaRemainder:
       type: object
@@ -4185,6 +4186,12 @@ components:
         withinTolerance: { type: boolean }
     RcaRecord:
       type: object
+      description: |
+        One record on a card. Its contribution's source, externalId, title
+        and priority are cut like an incident's (128 runes or 384 bytes as
+        JSON for the ID, ending in 8 hex digits of its hash; 200 and 600 for
+        the title; 64 and 192 for the source and priority), and its url is
+        https only and dropped over 2,048 bytes as JSON.
       required: [contribution, note]
       properties:
         contribution: { $ref: '#/components/schemas/RecordContribution' }
@@ -4215,12 +4222,12 @@ components:
           enum: [available, none]
           x-enum-varnames: [CellAttributionAttributionAvailable, CellAttributionAttributionNone]
         gap: { $ref: '#/components/schemas/RcaGap' }
-        incidents: { type: array, items: { $ref: '#/components/schemas/RcaIncident' }, description: '5 on the first page, then pages of 50.' }
+        incidents: { type: array, items: { $ref: '#/components/schemas/RcaIncident' }, description: '5 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 24 KB as JSON (measured with the rest of the page), and has at least one.' }
         incidentsTotal: { type: integer, minimum: 0 }
         incidentsCursor: { type: string }
         unexplained: { allOf: [{ $ref: '#/components/schemas/RcaRemainder' }], nullable: true }
         excess: { allOf: [{ $ref: '#/components/schemas/RcaRemainder' }], nullable: true }
-        records: { type: array, items: { $ref: '#/components/schemas/RcaRecord' }, description: '10 on the first page, then pages of 50.' }
+        records: { type: array, items: { $ref: '#/components/schemas/RcaRecord' }, description: '10 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 24 KB as JSON (measured with the rest of the page), and has at least one.' }
         recordsTotal: { type: integer, minimum: 0 }
         recordsCursor: { type: string }
         recordsSummary: { type: string, example: '3 of 11 epics missed' }

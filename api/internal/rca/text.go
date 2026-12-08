@@ -1,10 +1,13 @@
 package rca
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"opsvision/internal/domain"
 )
@@ -71,13 +74,94 @@ func dayCount(n int) string {
 	return fmt.Sprintf("%d days", n)
 }
 
-// listKeys joins keys as "A", "A and B", or "A, B and C".
+// listKeys joins keys as "A", "A and B", or "A, B and C", each cut to
+// KeyRunes, naming five at most: "A, B, C, D, E and 7 more".
 func listKeys(keys []string) string {
-	switch len(keys) {
+	named, more := namedKeys(keys)
+	if more > 0 {
+		named = append(named, fmt.Sprintf("%d more", more))
+	}
+	switch len(named) {
 	case 0:
 		return ""
 	case 1:
-		return keys[0]
+		return named[0]
 	}
-	return strings.Join(keys[:len(keys)-1], ", ") + " and " + keys[len(keys)-1]
+	return strings.Join(named[:len(named)-1], ", ") + " and " + named[len(named)-1]
+}
+
+// Imported keys are named at most keysNamed at a time, each cut to
+// KeyRunes and KeyBytes, so a list of them stays short however many there
+// are.
+const (
+	KeyRunes  = 128
+	KeyBytes  = 384
+	keysNamed = 5
+)
+
+// namedKeys is the first five keys, each cut to KeyRunes and KeyBytes, and
+// how many are left out.
+func namedKeys(keys []string) (named []string, more int) {
+	n := min(len(keys), keysNamed)
+	named = make([]string, 0, n)
+	for _, k := range keys[:n] {
+		named = append(named, Clip(k, KeyRunes, KeyBytes))
+	}
+	return named, len(keys) - n
+}
+
+// JSONBytes is the length of s inside a JSON string as encoding/json writes
+// it, which escapes <, > and & for HTML: those, control characters other
+// than \b \f \n \r \t, U+2028 and U+2029 take 6 bytes, and each invalid
+// byte at most 3, as U+FFFD.
+func JSONBytes(s string) int {
+	n := 0
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		n += runeJSONBytes(r, size)
+		i += size
+	}
+	return n
+}
+
+func runeJSONBytes(r rune, size int) int {
+	switch {
+	case r == utf8.RuneError && size == 1:
+		return len("\ufffd")
+	case r == '"' || r == '\\' || r == '\b' || r == '\f' || r == '\n' || r == '\r' || r == '\t':
+		return 2
+	case r < 0x20 || r == '<' || r == '>' || r == '&' || r == '\u2028' || r == '\u2029':
+		return 6
+	}
+	return size
+}
+
+// Clip is s cut, when it is longer, to at most runes runes and bytes bytes
+// as JSON (JSONBytes), its last rune an ellipsis.
+func Clip(s string, runes, bytes int) string {
+	if utf8.RuneCountInString(s) <= runes && JSONBytes(s) <= bytes {
+		return s
+	}
+	const ellipsis = len("…")
+	n, b := 0, 0
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		w := runeJSONBytes(r, size)
+		if n+1 > runes-1 || b+w > bytes-ellipsis {
+			return s[:i] + "…"
+		}
+		n, b, i = n+1, b+w, i+size
+	}
+	return s
+}
+
+// ClipID cuts an identifier like Clip, but ends a cut one with 8 hex digits
+// of its hash, so two long IDs that share a prefix still differ. runes must
+// be more than 9.
+func ClipID(s string, runes, bytes int) string {
+	if utf8.RuneCountInString(s) <= runes && JSONBytes(s) <= bytes {
+		return s
+	}
+	sum := sha256.Sum256([]byte(s))
+	return Clip(s, runes-8, bytes-8) + hex.EncodeToString(sum[:4])
 }

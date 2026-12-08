@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -291,6 +292,90 @@ func TestPutMetricSummaryLinks(t *testing.T) {
 	stored, _ := storedSummary(t, e, "uptime", oct2026)
 	if stored.Links[0].URL != "https://docs.example/a" || stored.Text != got.Text || stored.Revision != 2 {
 		t.Fatalf("stored = %+v", stored)
+	}
+}
+
+// TestPutMetricSummaryRequirement: the requirement a write returns is the
+// publish gate's verdict for the month that closes the period. A coarse
+// period is judged in its closing month (2026-M06 closes 2026-Q2 and
+// 2026-H1), never in a later month that only lists it.
+func TestPutMetricSummaryRequirement(t *testing.T) {
+	e := newDemoEnv(t)
+	clearSummaries(t, e)
+	admin := e.tokens["admin"]
+	seen := map[string]int{}
+	for _, mo := range []string{"2026-M06", "2026-M10"} {
+		var list struct {
+			Items []metricSummaryJSON `json:"items"`
+		}
+		e.expect(t, 200, admin, "GET", demoSummaries+"?period="+mo+"&state=all", nil, &list)
+		for _, gate := range list.Items {
+			coarse := gate.Period != mo
+			if coarse && mo != "2026-M06" {
+				continue
+			}
+			var got metricSummaryJSON
+			e.expect(t, 200, admin, "PUT", summaryPath(gate.MetricKey, gate.Period), summaryBody("Checked.", nil, 0), &got)
+			if got.Requirement != gate.Requirement || got.RequirementReason != gate.RequirementReason {
+				t.Errorf("%s %s: put says %s (%q), the %s gate says %s (%q)", gate.MetricKey, gate.Period,
+					got.Requirement, got.RequirementReason, mo, gate.Requirement, gate.RequirementReason)
+			}
+			seen[gate.Requirement]++
+			if coarse {
+				seen["coarse"]++
+			}
+		}
+	}
+	if seen["required"] == 0 || seen["optional"] == 0 || seen["coarse"] < 2 {
+		t.Fatalf("want required, optional and coarse slots checked, got %v", seen)
+	}
+}
+
+// dataReadStore records the fiscal years of every data read.
+type dataReadStore struct {
+	store.Store
+	mu    sync.Mutex
+	years [][]int
+}
+
+func (d *dataReadStore) ListData(ctx context.Context, tenantID, scorecardID string, fiscalYears []int) ([]domain.DataPoint, []domain.Override, error) {
+	d.mu.Lock()
+	d.years = append(d.years, slices.Clone(fiscalYears))
+	d.mu.Unlock()
+	return d.Store.ListData(ctx, tenantID, scorecardID, fiscalYears)
+}
+
+func (d *dataReadStore) reads() [][]int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := d.years
+	d.years = nil
+	return out
+}
+
+// TestDeleteMetricSummaryDataReads: a delete reads no data points, since it
+// needs only the org tree to find the company; a delete that loses a race
+// reads data for the standing in its 409 body.
+func TestDeleteMetricSummaryDataReads(t *testing.T) {
+	var ds *dataReadStore
+	e := newDemoEnvDeps(t, func(d *Deps) {
+		ds = &dataReadStore{Store: d.Store}
+		d.Store = ds
+	})
+	clearSummaries(t, e)
+	admin := e.tokens["admin"]
+	e.expect(t, 200, admin, "PUT", summaryPath("uptime", "2026-M10"), summaryBody("First.", nil, 0), nil)
+	e.expect(t, 200, admin, "PUT", summaryPath("uptime", "2026-M10"), summaryBody("Second.", nil, 1), nil)
+	ds.reads()
+	e.expectError(t, 409, "conflict", admin, "DELETE", summaryPath("uptime", "2026-M10")+"?expectedRevision=1", nil)
+	// The conflict body carries the current summary with its basis, so it
+	// reads data; which years is the basis's business.
+	if got := ds.reads(); len(got) == 0 {
+		t.Error("a delete that conflicts reads no data, so the store wrapper sees no reads")
+	}
+	e.expect(t, 204, admin, "DELETE", summaryPath("uptime", "2026-M10")+"?expectedRevision=2", nil, nil)
+	if got := ds.reads(); len(got) != 0 {
+		t.Errorf("a delete reads data for %v, want none", got)
 	}
 }
 

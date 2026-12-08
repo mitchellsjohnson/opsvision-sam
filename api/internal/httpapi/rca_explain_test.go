@@ -1,8 +1,12 @@
 package httpapi
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
+	"math"
 	"net/url"
 	"slices"
 	"strings"
@@ -13,6 +17,7 @@ import (
 	"opsvision/internal/auth"
 	"opsvision/internal/demo"
 	"opsvision/internal/domain"
+	"opsvision/internal/rca"
 	"opsvision/internal/records"
 	"opsvision/internal/store"
 )
@@ -75,7 +80,7 @@ func scopedViewer(t *testing.T, e *testEnv, unit string) string {
 
 // addIncidents stores n one-minute October incidents on one service in a
 // snapshot of its own, from the demo's incident source, each titled by title.
-func addIncidents(t *testing.T, e *testEnv, service, prefix string, n int, title func(i int) string) {
+func addIncidents(t *testing.T, e *testEnv, service, prefix string, n int, title func(i int) string, url func(key string) string) {
 	t.Helper()
 	asOf := domain.Date{Time: time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)}
 	sn := domain.Snapshot{ID: "snap-" + prefix, RecordType: records.IncidentTypeID, Source: "incident-tracker", AsOf: asOf,
@@ -86,7 +91,7 @@ func addIncidents(t *testing.T, e *testEnv, service, prefix string, n int, title
 		day := domain.Date{Time: time.Date(2026, time.October, 1+i%28, 0, 0, 0, 0, time.UTC)}
 		key := fmt.Sprintf("%s-%03d", prefix, i+1)
 		f := domain.RecordFields{SubjectKey: service, Title: title(i), Category: "incident", Priority: "SEV3", Status: "Resolved",
-			URL: "https://tracker.example/browse/" + key, State: domain.StateDone, CreatedAt: day, CompletedAt: &day,
+			URL: url(key), State: domain.StateDone, CreatedAt: day, CompletedAt: &day,
 			Attributes: map[string]any{
 				records.AttrStartedAt: start.Format(time.RFC3339), records.AttrEndedAt: start.Add(time.Minute).Format(time.RFC3339),
 				records.AttrImpactPct: 100.0,
@@ -97,6 +102,60 @@ func addIncidents(t *testing.T, e *testEnv, service, prefix string, n int, title
 	if err := e.store.ApplySnapshot(context.Background(), demo.TenantID, sn, revs); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func trackerURL(key string) string { return "https://tracker.example/browse/" + key }
+
+// incidentFixture is one incident on a service, at full impact; group, when
+// set, is the group key of a record a multi-service row fanned out to.
+type incidentFixture struct {
+	key, group, service string
+	start               time.Time
+	length              time.Duration
+	severity            string // SEV3 when empty
+	url                 string // trackerURL(key) when empty
+}
+
+// addIncidentRecords imports incs from source in one snapshot.
+func addIncidentRecords(t *testing.T, e *testEnv, source string, incs ...incidentFixture) {
+	t.Helper()
+	asOf := domain.Date{Time: time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)}
+	sn := domain.Snapshot{ID: "snap-" + source + "-" + incs[0].key, RecordType: records.IncidentTypeID, Source: source, AsOf: asOf,
+		FileName: source + ".csv", CreatedBy: "dev|admin", CreatedAt: demoNow, Counts: map[string]int{}}
+	revs := make([]store.RecordRevisionWrite, 0, len(incs))
+	for _, in := range incs {
+		day := domain.Date{Time: in.start.Truncate(24 * time.Hour)}
+		id := in.key
+		if in.group != "" {
+			id = in.group + "@" + in.service
+		}
+		severity := cmp.Or(in.severity, "SEV3")
+		f := domain.RecordFields{SubjectKey: in.service, Title: in.key + " on " + in.service, Category: "incident", Priority: severity,
+			Status: "Resolved", URL: cmp.Or(in.url, trackerURL(in.key)), State: domain.StateDone, CreatedAt: day, CompletedAt: &day,
+			GroupKey: in.group, Attributes: map[string]any{
+				records.AttrStartedAt: in.start.Format(time.RFC3339), records.AttrEndedAt: in.start.Add(in.length).Format(time.RFC3339),
+				records.AttrImpactPct: 100.0,
+			}}
+		revs = append(revs, store.RecordRevisionWrite{Source: source, ExternalID: id, Type: records.IncidentTypeID,
+			Rev: domain.RecordRevision{AsOf: asOf, SnapshotID: sn.ID, Fields: f}})
+	}
+	if err := e.store.ApplySnapshot(context.Background(), demo.TenantID, sn, revs); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// setDowntime sets a demo service's reported downtime for October 2026.
+func setDowntime(t *testing.T, e *testEnv, service string, seconds float64) {
+	t.Helper()
+	if _, err := e.store.PutDataPoints(context.Background(), demo.TenantID, demo.ScorecardID, []store.DataWrite{{Point: domain.DataPoint{
+		MeasureKey: "seconds_down", SubjectID: service, Period: oct2026, Value: &seconds, Source: domain.SourceGrid,
+		EnteredBy: "dev|admin", EnteredAt: demoNow}, ExpectedRevision: store.Unconditional}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func oct(day, hour, minute, second int) time.Time {
+	return time.Date(2026, time.October, day, hour, minute, second, 0, time.UTC)
 }
 
 // TestAttributionWebhooks: three incidents, two overlapping, and 40 minutes
@@ -373,7 +432,7 @@ func TestAttributionCompanyUptime(t *testing.T) {
 // in pages of 50; the arithmetic covers all 37 on every page.
 func TestAttributionPaging(t *testing.T) {
 	e := newDemoEnv(t)
-	addIncidents(t, e, "Billing Worker", "BUS", 37, func(i int) string { return fmt.Sprintf("Event bus partition stall %d", i+1) })
+	addIncidents(t, e, "Billing Worker", "BUS", 37, func(i int) string { return fmt.Sprintf("Event bus partition stall %d", i+1) }, trackerURL)
 	admin := e.tokens["admin"]
 	first := getAttribution(t, e, admin, "uptime", "billing-worker", "2026-M10")
 	if first.Attribution != CellAttributionAttributionAvailable {
@@ -506,4 +565,395 @@ func TestAttributionErrors(t *testing.T) {
 	e.expectError(t, 404, "not_found", admin, "GET", attributionPath("uptime", "no-such-subject", "2026-M10"), nil)
 	e.expectError(t, 400, "invalid", admin, "GET", attributionPath("uptime", "webhooks", "2026-M13"), nil)
 	e.expectError(t, 404, "not_found", admin, "GET", "/scorecards/nope/attribution?metric=uptime&subject=webhooks&period=2026-M10", nil)
+}
+
+// TestAttributionRemainderRounding: the remainder row is shown when its
+// minutes, rounded with the incidents' to the reported total (spec §5.2,
+// §5.7), are not 0; the shown parts add up to the headline either way. In a
+// 31-day month one hundredth of a point is 4.464 minutes.
+func TestAttributionRemainderRounding(t *testing.T) {
+	cases := []struct {
+		name      string
+		reported  float64 // seconds
+		incidents []incidentFixture
+		headline  string
+		rows      []incidentRow
+		remainder string
+	}{
+		{
+			// 10.7 + 10.7 + 0.6 = 22: the incidents' .7s take the two spare
+			// minutes, so the 0.6 left over rounds to 0m.
+			name: "rounds to 0m", reported: 22 * 60,
+			incidents: []incidentFixture{
+				{key: "RND-1", service: "Billing Worker", start: oct(5, 10, 0, 0), length: 10*time.Minute + 42*time.Second},
+				{key: "RND-2", service: "Billing Worker", start: oct(9, 10, 0, 0), length: 10*time.Minute + 42*time.Second},
+			},
+			headline: "0.05 pts short of 100% · 22m down",
+			rows:     []incidentRow{{"RND-1", "0.03 pts", "11m"}, {"RND-2", "0.02 pts", "11m"}},
+		},
+		{
+			// 10.3 + 9.3 + 0.4 = 20: the 0.4 has the largest remainder and
+			// takes the spare minute.
+			name: "rounds to 1m", reported: 20 * 60,
+			incidents: []incidentFixture{
+				{key: "RND-1", service: "Billing Worker", start: oct(5, 10, 0, 0), length: 10*time.Minute + 18*time.Second},
+				{key: "RND-2", service: "Billing Worker", start: oct(9, 10, 0, 0), length: 9*time.Minute + 18*time.Second},
+			},
+			headline:  "0.04 pts short of 100% · 20m down",
+			rows:      []incidentRow{{"RND-1", "0.02 pts", "10m"}, {"RND-2", "0.02 pts", "9m"}},
+			remainder: "0.00 pts · 1m of the 20m reported",
+		},
+		{
+			// Ten incidents of 35m 56s (8.05 hundredths each) and 0.9m (0.20
+			// hundredths) left of 360.23m, displayed 0.81 pts short. The
+			// incidents' .93 minute remainders take every spare minute, so
+			// the remainder rounds to 0m and its hundredth goes to the
+			// first incident instead.
+			name: "rounds to 0m with points", reported: 21614,
+			incidents: func() []incidentFixture {
+				var out []incidentFixture
+				for i := range 10 {
+					out = append(out, incidentFixture{key: fmt.Sprintf("RND-%02d", i+1), service: "Billing Worker",
+						start: oct(2+i, 10, 0, 0), length: 35*time.Minute + 56*time.Second})
+				}
+				return out
+			}(),
+			headline: "0.81 pts short of 100% · 6h 00m down",
+			rows: []incidentRow{{"RND-01", "0.09 pts", "36m"}, {"RND-02", "0.08 pts", "36m"}, {"RND-03", "0.08 pts", "36m"},
+				{"RND-04", "0.08 pts", "36m"}, {"RND-05", "0.08 pts", "36m"}, {"RND-06", "0.08 pts", "36m"}, {"RND-07", "0.08 pts", "36m"},
+				{"RND-08", "0.08 pts", "36m"}, {"RND-09", "0.08 pts", "36m"}, {"RND-10", "0.08 pts", "36m"}},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newDemoEnv(t)
+			setDowntime(t, e, "billing-worker", c.reported)
+			addIncidentRecords(t, e, "incident-tracker", c.incidents...)
+			a := getAttribution(t, e, e.tokens["admin"], "uptime", "billing-worker", "2026-M10", "incidentsCursor", "0")
+			if a.Gap.Headline != c.headline {
+				t.Errorf("headline = %q, want %q", a.Gap.Headline, c.headline)
+			}
+			if got := incidentRows(a); !slices.Equal(got, c.rows) {
+				t.Errorf("incidents = %+v, want %+v", got, c.rows)
+			}
+			switch {
+			case c.remainder == "" && a.Unexplained != nil:
+				t.Errorf("unexplained = %+v, want no remainder row", a.Unexplained)
+			case c.remainder != "" && (a.Unexplained == nil || a.Unexplained.Display != c.remainder):
+				t.Errorf("unexplained = %+v, want %q", a.Unexplained, c.remainder)
+			}
+			if a.Excess != nil {
+				t.Errorf("excess = %+v", a.Excess)
+			}
+			assertPartsAddUp(t, a)
+		})
+	}
+}
+
+// TestAttributionExcessAtIdeal: a service shown at 100.00% whose incidents
+// count at least half a minute more than its reported downtime states the
+// excess (spec §5.2), with the incidents' points rounded against their own
+// sum (§5.6); it still has nothing to explain.
+func TestAttributionExcessAtIdeal(t *testing.T) {
+	cases := []struct {
+		name     string
+		reported float64 // seconds
+		length   time.Duration
+		row      incidentRow
+		excess   string
+	}{
+		{name: "1m reported", reported: 60, length: 10 * time.Minute, row: incidentRow{"OVER-1", "0.02 pts", "10m"},
+			excess: "0.02 pts · 9m more than the 1m reported"},
+		{name: "none reported", reported: 0, length: 10 * time.Minute, row: incidentRow{"OVER-1", "0.02 pts", "10m"},
+			excess: "0.02 pts · 10m more than the 0m reported"},
+		{name: "under half a minute over", reported: 60, length: 84 * time.Second, row: incidentRow{"OVER-1", "", "1m"}},
+		{name: "under a minute over", reported: 60, length: 105 * time.Second, row: incidentRow{"OVER-1", "0.00 pts", "2m"},
+			excess: "0.00 pts · 1m more than the 1m reported"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newDemoEnv(t)
+			setDowntime(t, e, "checkout-api", c.reported)
+			addIncidentRecords(t, e, "incident-tracker", incidentFixture{key: "OVER-1", service: "Checkout API", start: oct(7, 9, 0, 0), length: c.length})
+			a := getAttribution(t, e, e.tokens["admin"], "uptime", "checkout-api", "2026-M10")
+			if a.Display != "100.00%" || a.Attribution != CellAttributionAttributionNone || a.Gap.Kind != RcaGapKindNone {
+				t.Errorf("cell = %s %s %s, want 100.00%% with nothing to explain", a.Display, a.Attribution, a.Gap.Kind)
+			}
+			if got := incidentRows(a); !slices.Equal(got, []incidentRow{c.row}) {
+				t.Errorf("incidents = %+v, want %+v", got, c.row)
+			}
+			if a.Unexplained != nil {
+				t.Errorf("unexplained = %+v", a.Unexplained)
+			}
+			switch {
+			case c.excess == "" && a.Excess != nil:
+				t.Errorf("excess = %+v, want none", a.Excess)
+			case c.excess != "" && (a.Excess == nil || a.Excess.Display != c.excess):
+				t.Errorf("excess = %+v, want %q", a.Excess, c.excess)
+			}
+		})
+	}
+}
+
+// TestAttributionExcessFromValue: with no down measure, the reported
+// downtime is read from the displayed value, which can be up to half a
+// display unit short of the truth. At 100.00% an excess of 0.5m or more
+// shows all the same (spec §5.2). Below it, an excess under half a unit is
+// not shown and the incidents add up to the minutes read; a larger one is.
+func TestAttributionExcessFromValue(t *testing.T) {
+	cases := []struct {
+		name     string
+		seconds  float64
+		incident time.Duration
+		display  string
+		rows     []incidentRow
+		excess   string
+	}{
+		{name: "at 100.00%", seconds: 108, incident: 108 * time.Second, display: "100.00%", rows: []incidentRow{{"OK-1", "0.00 pts", "2m"}},
+			excess: "0.00 pts · 2m more than the 0m reported"},
+		{name: "at 99.99%", seconds: 396, incident: 396 * time.Second, display: "99.99%", rows: []incidentRow{{"OK-1", "0.01 pts", "4m"}}},
+		{name: "past half a unit", seconds: 108, incident: 10 * time.Minute, display: "100.00%", rows: []incidentRow{{"OK-1", "0.02 pts", "10m"}},
+			excess: "0.02 pts · 10m more than the 0m reported"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newDemoEnv(t)
+			ctx := context.Background()
+			types, err := e.store.ListRecordTypes(ctx, demo.TenantID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(types, func(rt domain.RecordType) bool { return rt.ID == records.IncidentTypeID })
+			rt := types[i]
+			rt.Explains = slices.Clone(rt.Explains)
+			for j := range rt.Explains {
+				if rt.Explains[j].MetricKey == "uptime" {
+					rt.Explains[j].DownMeasure = ""
+				}
+			}
+			if err := e.store.PutRecordType(ctx, demo.TenantID, rt, rt.Revision); err != nil {
+				t.Fatal(err)
+			}
+			setDowntime(t, e, "checkout-api", c.seconds)
+			addIncidentRecords(t, e, "incident-tracker", incidentFixture{key: "OK-1", service: "Checkout API", start: oct(7, 9, 0, 0), length: c.incident})
+			a := getAttribution(t, e, e.tokens["admin"], "uptime", "checkout-api", "2026-M10")
+			if a.Display != c.display || a.Gap.ReportedFrom == nil || *a.Gap.ReportedFrom != RcaGapReportedFromValue {
+				t.Fatalf("cell = %s, reported from %v, want %s from the value", a.Display, a.Gap.ReportedFrom, c.display)
+			}
+			if got := incidentRows(a); !slices.Equal(got, c.rows) {
+				t.Errorf("incidents = %+v, want %+v", got, c.rows)
+			}
+			excess := ""
+			if a.Excess != nil {
+				excess = a.Excess.Display
+			}
+			if excess != c.excess || a.Unexplained != nil {
+				t.Errorf("excess %q, unexplained %+v, want %q and none", excess, a.Unexplained, c.excess)
+			}
+		})
+	}
+}
+
+// TestAttributionExcessBelowIdealFromMeasure: read from the down measure,
+// the reported downtime is exact, so below 100.00% an excess under half a
+// display unit (1m against about 2.2m at 99.99%) still shows.
+func TestAttributionExcessBelowIdealFromMeasure(t *testing.T) {
+	e := newDemoEnv(t)
+	setDowntime(t, e, "checkout-api", 300)
+	addIncidentRecords(t, e, "incident-tracker", incidentFixture{key: "OVER-1", service: "Checkout API", start: oct(7, 9, 0, 0), length: 6 * time.Minute})
+	a := getAttribution(t, e, e.tokens["admin"], "uptime", "checkout-api", "2026-M10")
+	if a.Display != "99.99%" || a.Gap.ReportedFrom == nil || *a.Gap.ReportedFrom != RcaGapReportedFromMeasure {
+		t.Fatalf("cell = %s, reported from %v, want 99.99%% from the measure", a.Display, a.Gap.ReportedFrom)
+	}
+	if a.Excess == nil || a.Excess.Display != "0.01 pts · 1m more than the 5m reported" {
+		t.Errorf("excess = %+v, want 1m more than the 5m reported", a.Excess)
+	}
+}
+
+// TestHalfUnitMinutes: half a display unit of a 31-day month at 0, 1 and 2
+// decimals.
+func TestHalfUnitMinutes(t *testing.T) {
+	for d, want := range map[int]float64{0: 223.2, 1: 22.32, 2: 2.232} {
+		if got := halfUnitMinutes(d, 44640); math.Abs(got-want) > 1e-9 {
+			t.Errorf("halfUnitMinutes(%d, 44640) = %v, want %v", d, got, want)
+		}
+	}
+}
+
+// TestIncidentNotesOrder: a row names its longest overlaps first, the key
+// breaking ties, and counts the rest.
+func TestIncidentNotesOrder(t *testing.T) {
+	it := rca.Counted{Overlaps: map[string]float64{"A": 5, "B": 30, "C": 10, "D": 10, "E": 1, "F": 20, "G": 2}}
+	got := incidentNotes(it, 0, nil, "Oct 2026")
+	want := []string{"Overlaps B for 30m", "Overlaps F for 20m", "Overlaps C for 10m", "Overlaps D for 10m", "Overlaps A for 5m", "Overlaps 2 more incidents"}
+	if !slices.Equal(got, want) {
+		t.Errorf("notes = %q, want %q", got, want)
+	}
+}
+
+// TestAttributionRemainderAtIdeal: a cell shown at 100.00% still shows a
+// remainder of half a minute or more (spec 5.2), with points that add up to
+// the 0.00 the cell displays.
+func TestAttributionRemainderAtIdeal(t *testing.T) {
+	cases := []struct {
+		name      string
+		incidents []incidentFixture
+		rows      []incidentRow
+		remainder string
+	}{
+		{name: "one incident", incidents: []incidentFixture{{key: "PART-1", service: "Checkout API", start: oct(7, 9, 0, 0), length: time.Minute}},
+			rows: []incidentRow{{"PART-1", "0.00 pts", "1m"}}, remainder: "0.00 pts · 1m of the 2m reported"},
+		{name: "no incidents", remainder: "0.00 pts · 2m of the 2m reported"},
+		{name: "under half a minute short", incidents: []incidentFixture{{key: "PART-1", service: "Checkout API", start: oct(7, 9, 0, 0), length: 100 * time.Second}},
+			rows: []incidentRow{{"PART-1", "", "2m"}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newDemoEnv(t)
+			setDowntime(t, e, "checkout-api", 120)
+			if len(c.incidents) > 0 {
+				addIncidentRecords(t, e, "incident-tracker", c.incidents...)
+			}
+			a := getAttribution(t, e, e.tokens["admin"], "uptime", "checkout-api", "2026-M10")
+			if a.Display != "100.00%" || a.Gap.Kind != RcaGapKindNone {
+				t.Errorf("cell = %s %s, want 100.00%% with nothing to explain", a.Display, a.Gap.Kind)
+			}
+			if got := incidentRows(a); !slices.Equal(got, c.rows) {
+				t.Errorf("incidents = %+v, want %+v", got, c.rows)
+			}
+			if a.Excess != nil {
+				t.Errorf("excess = %+v", a.Excess)
+			}
+			switch {
+			case c.remainder == "" && a.Unexplained != nil:
+				t.Errorf("unexplained = %+v, want none", a.Unexplained)
+			case c.remainder != "" && (a.Unexplained == nil || a.Unexplained.Display != c.remainder):
+				t.Errorf("unexplained = %+v, want %q", a.Unexplained, c.remainder)
+			}
+		})
+	}
+}
+
+// TestAttributionRollupSources: at a roll-up, incidents are listed once per
+// source and key (spec §4.6, §5.4): the same key from two sources is two
+// incidents, ordered by source when minutes and start tie.
+func TestAttributionRollupSources(t *testing.T) {
+	e := newDemoEnv(t)
+	addIncidentRecords(t, e, "status-monitor", incidentFixture{key: "DUP-1", service: "Billing Worker", start: oct(7, 9, 0, 0), length: 20 * time.Minute})
+	addIncidentRecords(t, e, "incident-tracker", incidentFixture{key: "DUP-1", service: "Checkout API", start: oct(7, 9, 0, 0), length: 20 * time.Minute})
+	a := getAttribution(t, e, e.tokens["admin"], "uptime", "acme", "2026-M10", "incidentsCursor", "0")
+	type row struct {
+		source, subjects, notes string
+		minutes                 float32
+	}
+	var got []row
+	for _, in := range a.Incidents {
+		if in.Key == "DUP-1" {
+			got = append(got, row{in.Source, strings.Join(in.SubjectIds, ","), strings.Join(in.Notes, ","), in.CountedMinutes})
+		}
+	}
+	want := []row{{"incident-tracker", "checkout-api", "Checkout API", 20}, {"status-monitor", "billing-worker", "Billing Worker", 20}}
+	if !slices.Equal(got, want) {
+		t.Errorf("DUP-1 rows = %+v, want %+v", got, want)
+	}
+}
+
+// failingRecordsStore fails every ListRecords while fail is set.
+type failingRecordsStore struct {
+	store.Store
+	fail *bool
+}
+
+func (f failingRecordsStore) ListRecords(ctx context.Context, tenantID, typeID string) ([]domain.Record, error) {
+	if *f.fail {
+		return nil, fmt.Errorf("injected record read failure")
+	}
+	return f.Store.ListRecords(ctx, tenantID, typeID)
+}
+
+// TestAttributionChildError: when a child's attribution cannot be read the
+// card fails like any other store error instead of reading "Nothing
+// linked". From October the epics measures do not roll up, so the company
+// cell has no value and only its children derive records.
+func TestAttributionChildError(t *testing.T) {
+	fail := false
+	e := newDemoEnvDeps(t, func(d *Deps) { d.Store = failingRecordsStore{Store: d.Store, fail: &fail} })
+	ctx := context.Background()
+	versions, err := e.store.ListVersions(ctx, demo.TenantID, demo.ScorecardID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(versions, func(v domain.MethodologyVersion) bool { return v.ID == "v2026-2" })
+	if i < 0 {
+		t.Fatal("no version v2026-2")
+	}
+	v := versions[i]
+	v.ID, v.Name, v.Revision, v.EffectiveFrom = "v2026-3", "2026 v3", 0, oct2026
+	at := time.Date(2026, time.October, 2, 0, 0, 0, 0, time.UTC)
+	v.PublishedAt = &at
+	v.Content.Measures = slices.Clone(v.Content.Measures)
+	for j, ms := range v.Content.Measures {
+		if ms.Key == "epics_committed" || ms.Key == "epics_on_time" {
+			v.Content.Measures[j].OrgAgg = domain.AggNone
+		}
+	}
+	if err := e.store.PutVersion(ctx, demo.TenantID, v, store.MustNotExist); err != nil {
+		t.Fatal(err)
+	}
+	admin := e.tokens["admin"]
+
+	a := getAttribution(t, e, admin, "epics_on_time", "acme", "2026-M10")
+	if len(a.Children) == 0 {
+		t.Fatalf("the company card has no children: %+v", a)
+	}
+	for _, c := range a.Children {
+		if c.AttributionLine == "" {
+			t.Errorf("child %s has no attribution line", c.SubjectId)
+		}
+	}
+
+	// The company cell has no value, so only its children read records: the
+	// 500 is a child's failure, which the log names.
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	fail = true
+	e.expectError(t, 500, "internal", admin, "GET", attributionPath("epics_on_time", "acme", "2026-M10"), nil)
+	if !strings.Contains(logs.String(), `msg="httpapi: a child's attribution failed"`) {
+		t.Errorf("no child failure is logged:\n%s", logs.String())
+	}
+}
+
+// TestHTTPSOnly: a link the API sends is one the web would link (safeHref):
+// https in any case, with a host, no user info and no whitespace, at most
+// 2,048 bytes, with its scheme lowercased.
+func TestHTTPSOnly(t *testing.T) {
+	long := "https://docs.example/" + strings.Repeat("a", 2048-len("https://docs.example/"))
+	cases := []struct{ in, want string }{
+		{"https://tracker.example/browse/INC-2041", "https://tracker.example/browse/INC-2041"},
+		{"HTTPS://docs.example/a", "https://docs.example/a"},
+		{long, long},
+		{long + "a", ""},
+		{"https://tracker.example:8443/browse/INC-2041", "https://tracker.example:8443/browse/INC-2041"},
+		{"https://bücher.example/a", "https://bücher.example/a"},
+		{"https://xn--bcher-kva.example/a", "https://xn--bcher-kva.example/a"},
+		{"https://docs.example/search?q=uptime&from=2026-10", "https://docs.example/search?q=uptime&from=2026-10"},
+		{"https://docs.example/a?by=ops@example.test", "https://docs.example/a?by=ops@example.test"},
+		{"https://docs.example/a#ops@example.test", "https://docs.example/a#ops@example.test"},
+		{"http://tracker.example/browse/INC-2041", ""},
+		{"https://user:pw@host.example/x", ""},
+		{"https://user@host.example/x", ""},
+		{"https://:443/x", ""},
+		{"https://", ""},
+		{"https://docs.example/a b", ""},
+		{"javascript:alert(1)", ""},
+		{"not a url", ""},
+		{"", ""},
+	}
+	for _, c := range cases {
+		if got := httpsOnly(c.in); got != c.want {
+			t.Errorf("httpsOnly(%.60q) = %.60q, want %.60q", c.in, got, c.want)
+		}
+	}
 }
