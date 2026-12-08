@@ -27,10 +27,6 @@ func validID(s string) bool { return idPattern.MatchString(s) }
 // validKey reports whether s is a valid metric or measure key.
 func validKey(s string) bool { return keyPattern.MatchString(s) }
 
-// validUserID reports whether s is a usable user ID: non-empty and free of
-// '#', which the store uses as a key separator.
-func validUserID(s string) bool { return s != "" && !strings.Contains(s, "#") }
-
 // problems collects validation failures so one response can report them all.
 // The zero value is ready to use.
 type problems struct{ list []detail }

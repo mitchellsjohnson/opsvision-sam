@@ -25,6 +25,10 @@ var summaryOps = []string{"deleteMetricSummary", "draftMetricSummary", "getMetri
 
 var fileOps = []string{"getEntryTemplate"}
 
+// webAppOps grant roles, create tenants or change the assistant settings.
+// They outlive the call that makes them, so only the web app may.
+var webAppOps = []string{"inviteMember", "updateMember", "createOperatorTenant", "putAssistantSettings"}
+
 func apiSpec(t *testing.T) *openapi3.T {
 	t.Helper()
 	spec, err := httpapi.GetSpec()
@@ -59,7 +63,7 @@ func TestCatalogHasOneToolPerOperation(t *testing.T) {
 		for _, op := range spec.Paths.Value(path).Operations() {
 			name := mcp.SnakeCase(op.OperationID)
 			excluded := func(t string) bool { return mcp.SnakeCase(t) == name }
-			if !slices.ContainsFunc(secretOps, excluded) && !slices.ContainsFunc(summaryOps, excluded) && !slices.ContainsFunc(fileOps, excluded) {
+			if !slices.ContainsFunc(secretOps, excluded) && !slices.ContainsFunc(summaryOps, excluded) && !slices.ContainsFunc(fileOps, excluded) && !slices.ContainsFunc(webAppOps, excluded) {
 				want = append(want, name)
 			}
 		}
@@ -157,7 +161,7 @@ func TestCatalogBodyAndAnnotations(t *testing.T) {
 	if put.Annotations["idempotentHint"] != true || put.Annotations["readOnlyHint"] != false || put.Annotations["destructiveHint"] != true {
 		t.Errorf("PUT annotations = %v", put.Annotations)
 	}
-	patch := toolNamed(t, tools, "update_member")
+	patch := toolNamed(t, tools, "update_org_unit")
 	if patch.Method != "PATCH" || patch.Annotations["destructiveHint"] != true {
 		t.Errorf("PATCH annotations = %v (%s)", patch.Annotations, patch.Method)
 	}

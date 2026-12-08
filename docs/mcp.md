@@ -137,6 +137,18 @@ These operations are not tools:
 - **Access tokens** (`listMyTokens`, `createMyToken`, `deleteMyToken`):
   manage tokens in the web app. A request made with a token cannot create a
   token anyway.
+- **Members, tenants and assistant settings** (`inviteMember`,
+  `updateMember`, `createOperatorTenant`, `putAssistantSettings`): these
+  changes outlive the request that makes them, so only the web app can make
+  them. A request made with an access token gets 403.
+- **Your assistant key** (`getMyAssistantCredential`,
+  `putMyAssistantCredential`, `deleteMyAssistantCredential`): a key handled
+  by a tool would land in the model's context, so set it in the web app. A
+  request made with an access token gets 403 when it changes the key.
+- **Exec summaries** (`draftMetricSummary`, `getMetricSummaryDraft`,
+  `deleteMetricSummary`): an MCP client is already a model, so it needs no
+  drafts run on your assistant key. Deleting a summary is a hard delete that
+  reopens the publish gate, so it stays out of an agent's reach.
 - **The MCP endpoint itself**.
 - **Raw file transfers**: any operation whose body or response is not JSON.
   Upload a records export with `import_records_csv` instead.

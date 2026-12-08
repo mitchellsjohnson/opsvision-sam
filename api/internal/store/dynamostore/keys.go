@@ -21,7 +21,8 @@ import (
 //
 // IDs (tenant, scorecard, measure, subject, ...) are concatenated with '#'
 // separators and must not themselves contain '#'; the API layer is
-// responsible for generating or validating IDs that way.
+// responsible for generating or validating IDs that way (store.ValidUserID
+// for user IDs).
 
 // Fixed sort keys and GSI1 partition keys.
 const (

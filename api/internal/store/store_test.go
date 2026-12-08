@@ -56,3 +56,20 @@ func TestAddStandardRecordTypes(t *testing.T) {
 		t.Errorf("another tenant got %+v", types)
 	}
 }
+
+func TestValidUserID(t *testing.T) {
+	for _, tc := range []struct {
+		in string
+		ok bool
+	}{
+		{"auth0|abc123", true},
+		{"pending:admin@example.test", true},
+		{"", false},
+		{"a#b", false},
+		{"#", false},
+	} {
+		if got := store.ValidUserID(tc.in); got != tc.ok {
+			t.Errorf("ValidUserID(%q) = %v, want %v", tc.in, got, tc.ok)
+		}
+	}
+}

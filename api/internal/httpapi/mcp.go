@@ -18,8 +18,10 @@ const mcpPath = "/v1/mcp"
 // mcpExcluded are the operations MCP does not offer as tools, by tool name
 // (the embedded spec's operationIds are capitalized by the generator).
 // Access tokens and assistant keys stay in the web app: a secret handled by
-// a tool would land in the model's context. Deleting an exec summary is a
-// hard, destructive write that reopens the publish gate, and an injected
+// a tool would land in the model's context. Role grants, new tenants and the
+// assistant settings outlive the call that makes them, and their handlers
+// refuse every channel but the web app (inWebApp). Deleting an exec summary
+// is a hard, destructive write that reopens the publish gate, and an injected
 // incident title could steer an agent towards it; an MCP client is already
 // a model, so it needs no summary drafts run on the user's key.
 var mcpExcluded = map[string]bool{
@@ -29,6 +31,10 @@ var mcpExcluded = map[string]bool{
 	"get_my_assistant_credential":    true,
 	"put_my_assistant_credential":    true,
 	"delete_my_assistant_credential": true,
+	"invite_member":                  true,
+	"update_member":                  true,
+	"create_operator_tenant":         true,
+	"put_assistant_settings":         true,
 	"delete_metric_summary":          true,
 	"draft_metric_summary":           true,
 	"get_metric_summary_draft":       true,

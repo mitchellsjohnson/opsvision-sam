@@ -56,6 +56,13 @@ func (s *Store) putLayout(ctx context.Context, tenantID, sk, scorecardID, userID
 		cond = "#r = :r"
 		names = map[string]string{"#r": "Revision"}
 		values = avMap{":r": num(expectedRevision)}
+		if userID != "" {
+			// Overwrite only the caller's own row; see the note on legacy
+			// rows above GetThread.
+			cond += " AND #u = :u AND #s = :s"
+			names["#u"], names["#s"] = "UserID", "ScorecardID"
+			values[":u"], values[":s"] = str(userID), str(scorecardID)
+		}
 	}
 	if err := s.put(ctx, it, cond, names, values); errors.Is(err, errConditionFailed) {
 		return domain.Layout{}, store.ErrConflict
@@ -73,6 +80,10 @@ func (s *Store) GetLayout(ctx context.Context, tenantID, userID, scorecardID str
 			return domain.Layout{}, store.ErrNotFound
 		}
 		return domain.Layout{}, err
+	}
+	// See the note on legacy rows above GetThread.
+	if it.UserID != userID || it.ScorecardID != scorecardID {
+		return domain.Layout{}, store.ErrNotFound
 	}
 	return it.domain()
 }
