@@ -187,21 +187,18 @@ func (s *Server) GetCloseConfig(ctx context.Context, req GetCloseConfigRequestOb
 	if err != nil {
 		return nil, err
 	}
-	admin := p.Membership.Role == domain.RoleAdmin
 	waitClose := s.startCloseIndex(ctx, p, sc.ID)
-	var in *engine.Input
-	if !admin {
-		if in, err = s.loadInput(ctx, *p.Tenant, sc.ID, nil); err != nil {
+	f := adminCloseView
+	if p.Membership.Role != domain.RoleAdmin {
+		in, err := s.loadInput(ctx, *p.Tenant, sc.ID, nil)
+		if err != nil {
 			return nil, err
 		}
+		f = readFilter(p, in, in.Cal.MonthOf(s.now()))
 	}
 	ci, err := waitClose()
 	if err != nil {
 		return nil, err
-	}
-	f := adminCloseView
-	if !admin {
-		f = readFilter(p, in, ci.cal.MonthOf(s.now()))
 	}
 	return GetCloseConfig200JSONResponse(apiCloseConfig(ci.cfg, ci.dir, f)), nil
 }

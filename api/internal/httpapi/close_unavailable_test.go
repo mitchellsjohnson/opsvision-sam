@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"opsvision/internal/auth"
 	"opsvision/internal/domain"
 	"opsvision/internal/store"
 )
@@ -146,5 +147,25 @@ func testDataEntryOutage(t *testing.T, which func(closeOutageStore) *atomic.Bool
 		if len(r.Owners) != 0 || r.DueDate != nil {
 			t.Errorf("%s/%s: owners %v, due %v; want none", r.MeasureKey, r.SubjectId, r.Owners, r.DueDate)
 		}
+	}
+}
+
+func TestAwaitCloseIndex(t *testing.T) {
+	p := auth.Principal{Tenant: &domain.Tenant{ID: "t1"}}
+	loadFailed := func() (closeIndex, error) { return closeIndex{}, errors.New("close config read failed") }
+
+	if _, ok, err := awaitCloseIndex(context.Background(), loadFailed, p, "delivery"); ok || err != nil {
+		t.Errorf("failed load on a live request: ok %v, err %v; want not ok and no error", ok, err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	canceled := func() (closeIndex, error) { return closeIndex{}, ctx.Err() }
+	if _, ok, err := awaitCloseIndex(ctx, canceled, p, "delivery"); ok || !errors.Is(err, context.Canceled) {
+		t.Errorf("load on a cancelled request: ok %v, err %v; want not ok and context.Canceled", ok, err)
+	}
+
+	if _, ok, err := awaitCloseIndex(context.Background(), func() (closeIndex, error) { return closeIndex{}, nil }, p, "delivery"); !ok || err != nil {
+		t.Errorf("good load: ok %v, err %v; want ok", ok, err)
 	}
 }

@@ -874,7 +874,7 @@ func TestCloseReadFilteringHidesUnreadableMetrics(t *testing.T) {
 				bodies["MCP "+tool.name] = res.Text
 			}
 			for where, body := range bodies {
-				for _, leak := range []string{"u-t1-contributor", "User u-t1-contributor", "u-t1-admin"} {
+				for _, leak := range []string{"u-t1-contributor", "u-t1-admin"} {
 					if strings.Contains(body, leak) {
 						t.Errorf("%s shows %q: %s", where, leak, body)
 					}
