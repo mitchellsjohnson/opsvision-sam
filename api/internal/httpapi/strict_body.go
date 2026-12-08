@@ -53,7 +53,8 @@ var strictBodySchemas = sync.OnceValues(func() (map[string]*openapi3.Schema, err
 })
 
 // strictBody is a generated-router middleware that refuses, with a 400, a
-// body of a strict body operation whose keys do not match its schema.
+// body of a strict body operation that is not one JSON value or whose keys
+// do not match its schema.
 func strictBody(schemas map[string]*openapi3.Schema) MiddlewareFunc {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -69,8 +70,10 @@ func strictBody(schemas map[string]*openapi3.Schema) MiddlewareFunc {
 			}
 			r.Body = io.NopCloser(bytes.NewReader(raw))
 			var v any
+			// The typed decoder reads only the first JSON value, so a body
+			// Unmarshal refuses must not reach it unchecked.
 			if json.Unmarshal(raw, &v) != nil {
-				next.ServeHTTP(w, r)
+				writeError(w, badRequest("malformed request"))
 				return
 			}
 			if v == nil {

@@ -575,10 +575,25 @@ func TestCloseStrictBodies(t *testing.T) {
 		{"missing expectedRevision", "PUT", closePath, map[string]any{"metricDueRules": []any{}}, "expectedRevision", "is required"},
 		{"unknown nested field", "PUT", closePath, map[string]any{"metricDueRules": []any{map[string]any{"metricKey": "on_time_pct", "dueRule": map[string]any{"kind": "business_days_after_month_end", "days": 3, "weekends": true}}}, "expectedRevision": 2}, "metricDueRules[0].dueRule.weekends", "unknown field"},
 		{"null default rule", "PUT", closePath, map[string]any{"dueRule": nil, "metricDueRules": []any{}, "expectedRevision": 2}, "dueRule", "must not be null"},
+		{"missing nested rule", "PUT", closePath, map[string]any{"metricDueRules": []any{map[string]any{"metricKey": "on_time_pct"}}, "expectedRevision": 2}, "metricDueRules[0].dueRule", "is required"},
 	} {
 		got := e.expectError(t, 400, "invalid", admin, c.method, c.url, c.body)
 		if len(got.Error.Details) != 1 || got.Error.Details[0].Path != c.path || got.Error.Details[0].Message != c.message {
 			t.Errorf("%s: details = %+v, want %s %q", c.name, got.Error.Details, c.path, c.message)
+		}
+	}
+	for _, c := range []struct {
+		name, method, url, body, message string
+	}{
+		{"trailing bytes", "POST", assignPath, `{"metricKeys":["on_time_pct"],"typo":1} x`, "malformed request"},
+		{"two values", "PUT", closePath, `{"metricDueRules":[],"expectedRevision":2}{}`, "malformed request"},
+		{"not JSON", "PUT", closePath, `dueRule=8`, "malformed request"},
+		{"empty", "POST", assignPath, ``, "malformed request"},
+		{"null", "PUT", closePath, `null`, "request body is required"},
+	} {
+		got := e.expectError(t, 400, "invalid", admin, c.method, c.url, c.body)
+		if got.Error.Message != c.message || len(got.Error.Details) != 0 {
+			t.Errorf("%s body: error = %q %+v, want %q", c.name, got.Error.Message, got.Error.Details, c.message)
 		}
 	}
 	if after := getClose(t, e, admin); !reflect.DeepEqual(after, before) {
