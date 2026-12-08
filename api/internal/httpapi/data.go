@@ -836,15 +836,17 @@ func (s *Server) GetDataEntry(ctx context.Context, req GetDataEntryRequestObject
 		grid.Rows = append(grid.Rows, row)
 	}
 	if len(grid.Rows) > 0 {
-		ci, err := waitClose()
-		if err != nil {
-			return nil, err
+		if ci, err := waitClose(); err != nil {
+			slog.Warn("httpapi: owners and due dates could not be loaded", "tenant", p.Tenant.ID, "scorecard", sc.ID, "err", err)
+			unavailable := true
+			grid.CloseUnavailable = &unavailable
+		} else {
+			metrics := make(map[string]domain.Metric, len(vi.v.Content.Metrics))
+			for _, m := range vi.v.Content.Metrics {
+				metrics[m.Key] = m
+			}
+			ci.entryClose(grid.Rows, metrics, month, acc)
 		}
-		metrics := make(map[string]domain.Metric, len(vi.v.Content.Metrics))
-		for _, m := range vi.v.Content.Metrics {
-			metrics[m.Key] = m
-		}
-		ci.entryClose(grid.Rows, metrics, month, acc)
 	}
 	if len(typedDerived) > 0 {
 		vals, err := s.recordsValues(ctx, *p.Tenant, sc.ID, vi, typedDerived)

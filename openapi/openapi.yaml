@@ -3268,6 +3268,9 @@ components:
             string (`2026-M10`) or `YTD:<through>`. Columns with no version
             are omitted.
           additionalProperties: { $ref: '#/components/schemas/ServerId' }
+        closeUnavailable:
+          type: boolean
+          description: True when owners and due dates could not be loaded. Rows then carry none of them.
 
     # ---- Data entry -------------------------------------------------------
     DataPoint:
@@ -3357,6 +3360,9 @@ components:
         rows:
           type: array
           items: { $ref: '#/components/schemas/EntryRow' }
+        closeUnavailable:
+          type: boolean
+          description: True when owners and due dates could not be loaded. Rows then carry none of them.
     DataWrite:
       type: object
       required: [measureKey, subjectId, period, expectedRevision]

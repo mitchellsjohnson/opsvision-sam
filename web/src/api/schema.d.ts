@@ -2171,6 +2171,8 @@ export interface components {
             versionByPeriod: {
                 [key: string]: components["schemas"]["ServerId"];
             };
+            /** @description True when owners and due dates could not be loaded. Rows then carry none of them. */
+            closeUnavailable?: boolean;
         };
         /** @description A measure value for one subject in one period. A null value means not applicable. */
         DataPoint: {
@@ -2245,6 +2247,8 @@ export interface components {
         EntryGrid: {
             period: components["schemas"]["Period"];
             rows: components["schemas"]["EntryRow"][];
+            /** @description True when owners and due dates could not be loaded. Rows then carry none of them. */
+            closeUnavailable?: boolean;
         };
         DataWrite: {
             measureKey: components["schemas"]["Key"];
