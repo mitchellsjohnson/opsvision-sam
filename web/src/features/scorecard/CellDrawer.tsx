@@ -48,6 +48,8 @@ export interface CellDrawerProps {
   dockContainer?: HTMLElement | null
   /** Raise overlay above a parent dialog (focus-mode table). */
   elevatedOverlay?: boolean
+  /** The view came back without owners and due dates. */
+  closeUnavailable?: boolean
 }
 
 function errorText(error: unknown): string {
@@ -75,6 +77,7 @@ export function CellDrawer({
   returnFocusTo,
   dockContainer,
   elevatedOverlay = false,
+  closeUnavailable = false,
 }: CellDrawerProps) {
   const docked = dockContainer != null
   const overlayZ = elevatedOverlay ? 'z-[80]' : 'z-40'
@@ -100,7 +103,14 @@ export function CellDrawer({
                 )
           }
         >
-          {target && <DrawerBody scorecardId={scorecardId} target={target} onClose={onClose} />}
+          {target && (
+            <DrawerBody
+              scorecardId={scorecardId}
+              target={target}
+              onClose={onClose}
+              closeUnavailable={closeUnavailable}
+            />
+          )}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -111,10 +121,12 @@ function DrawerBody({
   scorecardId,
   target,
   onClose,
+  closeUnavailable,
 }: {
   scorecardId: string
   target: DrawerTarget
   onClose: () => void
+  closeUnavailable: boolean
 }) {
   const { row, cell, columnLabel, fiscalYearStartMonth } = target
   const me = useMe()
@@ -225,11 +237,20 @@ function DrawerBody({
         <Item label="Methodology">
           {cell.versionId === '' ? 'None applied' : (version?.name ?? (versions.isPending ? 'Loading…' : 'Unknown version'))}
         </Item>
-        <Item label="Owner">
-          {ownerLabel(row.owner)}
-        </Item>
-        <Item label="Due date">{cell.dueDate ? shortDate(cell.dueDate, endYear) : 'No due date'}</Item>
+        {!closeUnavailable && (
+          <>
+            <Item label="Owner">
+              {ownerLabel(row.owner)}
+            </Item>
+            <Item label="Due date">{cell.dueDate ? shortDate(cell.dueDate, endYear) : 'No due date'}</Item>
+          </>
+        )}
       </dl>
+      {closeUnavailable && (
+        <p role="status" className="mt-2 text-sm text-ink/80">
+          Owners and due dates could not be loaded. Reload the page to try again.
+        </p>
+      )}
 
       {cell.override && (
         <p className="mt-4 rounded-md bg-status-y-bg p-3 text-sm text-ink">

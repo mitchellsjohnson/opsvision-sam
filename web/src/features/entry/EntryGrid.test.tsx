@@ -96,7 +96,7 @@ function LocationProbe() {
   )
 }
 
-function setup(rows: EntryRow[] = baseRows()) {
+function setup(rows: EntryRow[] = baseRows(), closeUnavailable?: boolean) {
   const h: Harness = {
     rows,
     counts: { entry: 0, view: 0 },
@@ -112,7 +112,7 @@ function setup(rows: EntryRow[] = baseRows()) {
     ...viewHandlers({ onView: () => (h.counts.view += 1) }),
     http.get(`${API}/v1/scorecards/sc-main/entry`, () => {
       h.counts.entry += 1
-      return HttpResponse.json({ period: PERIOD, rows: h.rows })
+      return HttpResponse.json({ period: PERIOD, rows: h.rows, closeUnavailable })
     }),
     http.post(`${API}/v1/scorecards/sc-main/preview`, async ({ request }) => {
       const body = (await request.json()) as { writes: DataWrite[] }
@@ -1121,5 +1121,29 @@ describe('owners and due dates', () => {
     expect(document.getElementById(myMetrics().getAttribute('aria-describedby') ?? '')?.textContent).toBe(
       'You own none of these rows.',
     )
+  })
+
+  it('says owners and due dates could not be loaded instead of showing none, and hides My metrics', async () => {
+    const { container } = setup(baseRows(), true)
+    await ready()
+    expect(
+      screen.getByText('Owners and due dates could not be loaded. Reload the page to try again.').getAttribute('role'),
+    ).toBe('status')
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+      'Subject',
+      'Measure',
+      'Value',
+      'Not-applicable reason',
+      'Preview',
+    ])
+    expect(screen.queryByText('Unassigned')).toBeNull()
+    expect(screen.queryByText('No due date')).toBeNull()
+    expect(screen.queryByRole('term')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'My metrics' })).toBeNull()
+    expect(screen.queryByText('You own none of these rows.')).toBeNull()
+    expect(value('Closed items', 'Unit A').value).toBe('40')
+    const groupHeader = screen.getAllByRole('rowheader').find((h) => h.getAttribute('scope') === 'rowgroup') as HTMLTableCellElement
+    expect(groupHeader.colSpan).toBe(screen.getAllByRole('columnheader').length)
+    expect((await axe(container)).violations).toEqual([])
   })
 })

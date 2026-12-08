@@ -95,6 +95,28 @@ describe('TablePage', () => {
     expect(await screen.findByRole('dialog', { name: /On-time delivery.*All units.*May 2026/ })).toBeTruthy()
   })
 
+  it('says in the drawer that owners and due dates could not be loaded, instead of showing none', async () => {
+    server.use(
+      ...viewHandlers({ respond: (url) => HttpResponse.json({ ...buildView(url.searchParams), closeUnavailable: true }) }),
+    )
+    renderApp(<TablePage scorecardId="sc-main" scorecardName="Main scorecard" />, {
+      route: '/scorecards/sc-main?period=2026-M10',
+    })
+    const grid = await screen.findByRole('grid')
+    const user = userEvent.setup()
+    ;(grid.querySelector('[tabindex="0"]') as HTMLElement).focus()
+    await user.keyboard('{Enter}')
+    const dialog = await screen.findByRole('dialog', { name: /On-time delivery.*All units/ })
+    expect(
+      within(dialog).getByText('Owners and due dates could not be loaded. Reload the page to try again.').getAttribute('role'),
+    ).toBe('status')
+    expect(within(dialog).getByText('Coverage')).toBeTruthy()
+    expect(within(dialog).queryByText('Owner')).toBeNull()
+    expect(within(dialog).queryByText('Due date')).toBeNull()
+    expect(within(dialog).queryByText('Unassigned')).toBeNull()
+    expect(within(dialog).queryByText('No due date')).toBeNull()
+  })
+
   it('moves DOM focus to the next cell when ArrowRight is pressed', async () => {
     renderTable()
     const grid = await screen.findByRole('grid')

@@ -181,6 +181,7 @@ export function EntryGrid({ scorecardId, scorecardName, period, periodLabel }: E
       period={period}
       periodLabel={periodLabel}
       rows={entry.data.rows}
+      closeUnavailable={entry.data.closeUnavailable === true}
     />
   )
 }
@@ -191,7 +192,8 @@ function GridBody({
   period,
   periodLabel,
   rows,
-}: EntryGridProps & { rows: EntryRow[] }) {
+  closeUnavailable,
+}: EntryGridProps & { rows: EntryRow[]; closeUnavailable: boolean }) {
   const uid = useId()
   const tableRef = useRef<HTMLTableElement>(null)
   const me = useMe()
@@ -259,6 +261,7 @@ function GridBody({
   const anyMine = items.some((i) => isMine(i.row))
   const [mineOnly, setMineOnly] = useState(false)
   const filtering = mineOnly && anyMine
+  const columns = closeUnavailable ? COLUMNS - 2 : COLUMNS
   const needsAttention = (i: Item) =>
     i.analysis.dirty || i.analysis.issue !== undefined || i.key in conflicts || i.key in serverMessages
   const isVisible = (i: Item) => !filtering || isMine(i.row) || needsAttention(i)
@@ -636,26 +639,30 @@ function GridBody({
           >
             Discard changes
           </button>
-          <button
-            type="button"
-            aria-pressed={filtering}
-            onClick={() => setMineOnly((on) => !on)}
-            disabled={!anyMine}
-            aria-describedby={anyMine ? undefined : `${uid}-mine-hint`}
-            className="inline-flex items-center gap-1 rounded-md border border-ink/30 bg-white px-3 py-2 text-sm font-medium hover:bg-cream aria-pressed:border-accent-deep aria-pressed:bg-accent-deep aria-pressed:text-white disabled:opacity-50"
-          >
-            {filtering ? <Check aria-hidden="true" size={16} /> : <UserCheck aria-hidden="true" size={16} />}
-            My metrics
-            {filtering && (
-              <span aria-hidden="true" className="rounded-full bg-white px-1.5 text-xs font-semibold text-accent-deep">
-                On
-              </span>
-            )}
-          </button>
-          {!anyMine && (
-            <span id={`${uid}-mine-hint`} className="text-sm text-ink/80">
-              You own none of these rows.
-            </span>
+          {!closeUnavailable && (
+            <>
+              <button
+                type="button"
+                aria-pressed={filtering}
+                onClick={() => setMineOnly((on) => !on)}
+                disabled={!anyMine}
+                aria-describedby={anyMine ? undefined : `${uid}-mine-hint`}
+                className="inline-flex items-center gap-1 rounded-md border border-ink/30 bg-white px-3 py-2 text-sm font-medium hover:bg-cream aria-pressed:border-accent-deep aria-pressed:bg-accent-deep aria-pressed:text-white disabled:opacity-50"
+              >
+                {filtering ? <Check aria-hidden="true" size={16} /> : <UserCheck aria-hidden="true" size={16} />}
+                My metrics
+                {filtering && (
+                  <span aria-hidden="true" className="rounded-full bg-white px-1.5 text-xs font-semibold text-accent-deep">
+                    On
+                  </span>
+                )}
+              </button>
+              {!anyMine && (
+                <span id={`${uid}-mine-hint`} className="text-sm text-ink/80">
+                  You own none of these rows.
+                </span>
+              )}
+            </>
           )}
           <p role="status" className="text-sm font-medium text-ink">
             {status}
@@ -663,6 +670,11 @@ function GridBody({
         </div>
         {blockedReason !== '' && (writes.length > 0 || issues.length > 0 || conflictCount > 0) && (
           <p className="text-sm text-ink/80">{blockedReason}</p>
+        )}
+        {closeUnavailable && (
+          <p role="status" className="text-sm text-ink/80">
+            Owners and due dates could not be loaded. Reload the page to try again.
+          </p>
         )}
         {!canEditAny && (
           <p className="text-sm text-ink/80">
@@ -733,8 +745,12 @@ function GridBody({
             <tr className="border-b border-ink/30">
               <th scope="col" className="px-3 py-2 text-left font-semibold">Subject</th>
               <th scope="col" className="px-3 py-2 text-left font-semibold">Measure</th>
-              <th scope="col" className={clsx('px-3 py-2 text-left font-semibold', wideOnly)}>Owner</th>
-              <th scope="col" className={clsx('px-3 py-2 text-left font-semibold', wideOnly)}>Due date</th>
+              {!closeUnavailable && (
+                <>
+                  <th scope="col" className={clsx('px-3 py-2 text-left font-semibold', wideOnly)}>Owner</th>
+                  <th scope="col" className={clsx('px-3 py-2 text-left font-semibold', wideOnly)}>Due date</th>
+                </>
+              )}
               <th scope="col" className="px-3 py-2 text-left font-semibold">Value</th>
               <th scope="col" className="px-3 py-2 text-left font-semibold">Not-applicable reason</th>
               <th scope="col" className="px-3 py-2 text-left font-semibold">Preview</th>
@@ -785,7 +801,7 @@ function GridBody({
     return groups.map((g, gi) => (
       <tbody key={`${g.key}-${gi}`} className="border-t border-ink/20">
         <tr className="bg-cream/60">
-          <th scope="rowgroup" colSpan={COLUMNS} className="px-3 py-2 text-left font-semibold text-accent-deep">
+          <th scope="rowgroup" colSpan={columns} className="px-3 py-2 text-left font-semibold text-accent-deep">
             {g.key === '' ? 'Not used by a metric' : (metricNames.get(g.key) ?? g.key)}
           </th>
         </tr>
@@ -875,19 +891,25 @@ function GridBody({
           </th>
           <td className="px-3 py-2">
             {row.measureName}
-            <dl className="mt-1 space-y-0.5 text-xs sm:hidden">
-              <div className="flex flex-wrap gap-1">
-                <dt className="text-ink/80">Owner:</dt>
-                <dd>{owner}</dd>
-              </div>
-              <div className="flex flex-wrap gap-1">
-                <dt className="text-ink/80">Due:</dt>
-                <dd>{due}</dd>
-              </div>
-            </dl>
+            {!closeUnavailable && (
+              <dl className="mt-1 space-y-0.5 text-xs sm:hidden">
+                <div className="flex flex-wrap gap-1">
+                  <dt className="text-ink/80">Owner:</dt>
+                  <dd>{owner}</dd>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  <dt className="text-ink/80">Due:</dt>
+                  <dd>{due}</dd>
+                </div>
+              </dl>
+            )}
           </td>
-          <td className={clsx('px-3 py-2', wideOnly)}>{owner}</td>
-          <td className={clsx('whitespace-nowrap px-3 py-2', wideOnly)}>{due}</td>
+          {!closeUnavailable && (
+            <>
+              <td className={clsx('px-3 py-2', wideOnly)}>{owner}</td>
+              <td className={clsx('whitespace-nowrap px-3 py-2', wideOnly)}>{due}</td>
+            </>
+          )}
           <td className="px-3 py-2">
             {derived && readOnly ? (
               <span className="tabular-nums">{savedText(item.saved)}</span>
@@ -921,7 +943,7 @@ function GridBody({
         </tr>
         {hasNote && (
           <tr id={noteId(item.index)} className="bg-white">
-            <td colSpan={COLUMNS} className="px-3 pb-2 text-sm">
+            <td colSpan={columns} className="px-3 pb-2 text-sm">
               {notes.map((n) => (
                 <p key={n} className="flex items-center gap-1 text-status-r">
                   <TriangleAlert aria-hidden="true" size={14} />

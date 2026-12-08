@@ -816,6 +816,7 @@ export function TablePage({
         returnFocusTo={opener}
         dockContainer={useShellDockColumn ? dockElement : null}
         elevatedOverlay={embeddedInFocus}
+        closeUnavailable={view.data?.closeUnavailable === true}
       />
     </div>
   )
