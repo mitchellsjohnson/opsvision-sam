@@ -46,6 +46,7 @@ interface Harness {
   changed: number
   afterAssign?: (config: CloseConfig) => CloseConfig
   assignFails?: () => Response
+  putGate?: Promise<void>
 }
 
 let h: Harness
@@ -64,6 +65,7 @@ beforeEach(() => {
         metricDueRules: { metricKey: string; dueRule: NonNullable<CloseConfig['dueRule']> }[]
       }
       h.puts.push(body)
+      await h.putGate
       if (body.expectedRevision !== h.config.revision) {
         return HttpResponse.json({ error: { code: 'conflict', message: 'revision mismatch' } }, { status: 409 })
       }
@@ -159,6 +161,35 @@ describe('ClosePage', () => {
     await user.click(screen.getByRole('button', { name: 'Save due dates' }))
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Saved the due dates.'))
     await user.selectOptions(screen.getByLabelText('Due date for On-time delivery'), '4')
+    await user.click(screen.getByRole('button', { name: 'Save due dates' }))
+    await waitFor(() => expect(h.puts).toHaveLength(2))
+    expect(h.puts.map((p) => (p as { expectedRevision: number }).expectedRevision)).toEqual([4, 5])
+    await waitFor(() => expect(h.config.revision).toBe(6))
+    expect(screen.getByRole('status').textContent).not.toMatch(/Someone else/)
+  })
+
+  it('locks the due date selects and Save while a save is in flight', async () => {
+    let release = () => {}
+    h.putGate = new Promise((resolve) => (release = resolve))
+    const { user } = await setup()
+    await user.selectOptions(screen.getByLabelText('Due date for On-time delivery'), '3')
+    await user.click(screen.getByRole('button', { name: 'Save due dates' }))
+    const saving = await screen.findByRole('button', { name: 'Saving…' })
+    const defects = screen.getByLabelText('Due date for Defect rate') as HTMLSelectElement
+    const selects = [
+      screen.getByLabelText(/^Default due date/),
+      screen.getByLabelText('Due date for On-time delivery'),
+      defects,
+    ] as HTMLSelectElement[]
+    expect((saving as HTMLButtonElement).disabled).toBe(true)
+    expect(selects.map((s) => s.disabled)).toEqual([true, true, true])
+    await user.selectOptions(defects, '5')
+    expect(defects.value).toBe('10')
+
+    release()
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Saved the due dates.'))
+    expect(selects.map((s) => s.disabled)).toEqual([false, false, false])
+    await user.selectOptions(defects, '5')
     await user.click(screen.getByRole('button', { name: 'Save due dates' }))
     await waitFor(() => expect(h.puts).toHaveLength(2))
     expect(h.puts.map((p) => (p as { expectedRevision: number }).expectedRevision)).toEqual([4, 5])
@@ -342,16 +373,16 @@ describe('ClosePage', () => {
       HttpResponse.json(
         {
           error: {
-            code: 'invalid_argument',
-            message: 'invalid request',
-            details: [{ path: 'ownerUserId', message: 'dev|contrib is not a member of this tenant' }],
+            code: 'invalid',
+            message: 'request validation failed',
+            details: [{ path: 'ownerUserId', message: 'not a member of this tenant' }],
           },
         },
         { status: 400 },
       )
     const { user } = await setup()
     const dialog = await assignQualityTo(user, 'dev|contrib')
-    expect(await within(dialog).findByText('dev|contrib is not a member of this tenant')).toBeTruthy()
+    expect(await within(dialog).findByText('not a member of this tenant')).toBeTruthy()
     const owner = within(dialog).getByLabelText('Owner')
     expect(owner.getAttribute('aria-invalid')).toBe('true')
     await waitFor(() => expect(document.activeElement).toBe(owner))
@@ -363,8 +394,8 @@ describe('ClosePage', () => {
       HttpResponse.json(
         {
           error: {
-            code: 'invalid_argument',
-            message: 'invalid request',
+            code: 'invalid',
+            message: 'request validation failed',
             details: [{ path: 'metricKeys[0]', message: 'not a metric of the version in force' }],
           },
         },

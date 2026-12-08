@@ -167,6 +167,8 @@ function DueDatesForm({
     }
   }
 
+  // An edit made during a save would keep the revision that save replaces, so the next save would be a false 409.
+  const saving = put.isPending
   const defaultLabel = defaultDays > 0 ? `Use default (${defaultDays} business days)` : 'Use default (no due date)'
   return (
     <form ref={formRef} onSubmit={submit} noValidate className="space-y-4">
@@ -177,6 +179,7 @@ function DueDatesForm({
         value={String(defaultDays)}
         errors={forField(errors, 'dueRule')}
         options={[{ value: '0', label: 'No due date' }, ...DAY_CHOICES]}
+        disabled={saving}
         onChange={(e) => setDefaultDays(Number(e.target.value))}
       />
       <GroupedTable
@@ -194,6 +197,7 @@ function DueDatesForm({
                 aria-label={`Due date for ${m.name}`}
                 className="block w-full rounded-md border border-ink/40 bg-white px-2 py-1.5 text-sm sm:min-w-72"
                 value={String(metricDays[m.key] ?? 0)}
+                disabled={saving}
                 onChange={(e) => setMetricDays((d) => ({ ...d, [m.key]: Number(e.target.value) }))}
               >
                 {[{ value: '0', label: defaultLabel }, ...DAY_CHOICES].map((o) => (
@@ -207,8 +211,8 @@ function DueDatesForm({
         )}
       />
       <FormError messages={unclaimed(errors, ['dueRule'])} />
-      <button type="submit" className={primaryButton} disabled={put.isPending}>
-        {put.isPending ? 'Saving…' : 'Save due dates'}
+      <button type="submit" className={primaryButton} disabled={saving}>
+        {saving ? 'Saving…' : 'Save due dates'}
       </button>
     </form>
   )
