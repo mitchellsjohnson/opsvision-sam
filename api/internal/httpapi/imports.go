@@ -31,6 +31,7 @@ const (
 	profileLegacyWorkbook = "legacy_workbook"
 	profileCSV            = "csv"
 	profileRecords        = "records"
+	profileEnterData      = "enter_data"
 )
 
 const (
@@ -70,9 +71,20 @@ func (s *Server) objectStore() (objects.Store, error) {
 	return s.objects, nil
 }
 
-// loadImport reads an import of the caller's tenant. An ID that does not exist
-// there, including one that belongs to another tenant, is a 404.
+// loadImport reads an import of the caller's tenant for the admin import
+// handlers. An ID that does not exist there, including one of another
+// tenant, is a 404, and so is an Enter data import, which only the Enter
+// data handlers read, through getImport.
 func (s *Server) loadImport(ctx context.Context, tenantID, id string) (store.Import, error) {
+	im, err := s.getImport(ctx, tenantID, id)
+	if err == nil && im.Profile == profileEnterData {
+		return store.Import{}, notFound("import not found")
+	}
+	return im, err
+}
+
+// getImport reads an import of the tenant, of any profile; a missing one is a 404.
+func (s *Server) getImport(ctx context.Context, tenantID, id string) (store.Import, error) {
 	if !validID(id) {
 		return store.Import{}, notFound("import not found")
 	}
@@ -188,7 +200,7 @@ func (s *Server) ParseImport(ctx context.Context, req ParseImportRequestObject) 
 		return nil, err
 	}
 
-	wb, err := readWorkbook(ctx, objs, im.ObjectKey)
+	wb, err := readWorkbook(ctx, objs, im.ObjectKey, xlsx.DefaultLimits(), error.Error)
 	if err != nil {
 		return nil, err
 	}
@@ -266,15 +278,16 @@ func readUpload(ctx context.Context, objs objects.Store, key string) ([]byte, er
 	return data, nil
 }
 
-// readWorkbook loads and opens an uploaded workbook.
-func readWorkbook(ctx context.Context, objs objects.Store, key string) (*xlsx.Workbook, error) {
+// readWorkbook loads and opens an uploaded workbook with the limits lim. A
+// workbook the reader refuses is a bad request with the message refuse gives.
+func readWorkbook(ctx context.Context, objs objects.Store, key string, lim xlsx.Limits, refuse func(error) string) (*xlsx.Workbook, error) {
 	data, err := readUpload(ctx, objs, key)
 	if err != nil {
 		return nil, err
 	}
-	wb, err := xlsx.Open(bytes.NewReader(data), int64(len(data)))
+	wb, err := xlsx.OpenWithLimits(bytes.NewReader(data), int64(len(data)), lim)
 	if err != nil {
-		return nil, badRequest(err.Error())
+		return nil, badRequest(refuse(err))
 	}
 	return wb, nil
 }

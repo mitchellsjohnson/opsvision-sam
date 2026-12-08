@@ -150,19 +150,63 @@ describe('RcaEditForm: links', () => {
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('hides Add link at 25 rows and removes a link with its 32px button', async () => {
-    const { user } = renderForm(uptimeSummary)
-    for (let i = 0; i < 13; i++) await user.click(await screen.findByRole('button', { name: 'Add link' }))
-    // The counter counts links that will be saved, not blank rows (Minor 2).
-    expect(screen.getByText('12 / 25 links')).toBeTruthy()
+  const titles = () => screen.getAllByRole('textbox', { name: /^Link \d+ title$/ })
+  const fillLink = (n: number) => {
+    fireEvent.change(screen.getByRole('textbox', { name: `Link ${n} title` }), { target: { value: `Doc ${n}` } })
+    fireEvent.change(screen.getByRole('textbox', { name: `Link ${n} URL` }), { target: { value: `https://docs.example/${n}` } })
+  }
+  const linksOf = (n: number) => Array.from({ length: n }, (_, i) => ({ title: `Doc ${i + 1}`, url: `https://docs.example/${i + 1}` }))
+
+  it('reuses one blank row however often Add link is pressed', async () => {
+    renderForm({ ...uptimeSummary, links: linksOf(20), linksTotal: 20 })
+    const addLink = await screen.findByRole('button', { name: 'Add link' })
+    for (let i = 0; i < 6; i++) fireEvent.click(addLink)
+    expect(titles()).toHaveLength(21)
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Link 21 title' }))
+    expect(screen.getByText('20 / 25 links')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add link' })).toBeTruthy()
+  })
+
+  it('keeps Add link with 24 links and a blank row, and hides it once the 25th is filled', async () => {
+    renderForm({ ...uptimeSummary, links: linksOf(24), linksTotal: 24 })
+    fireEvent.click(await screen.findByRole('button', { name: 'Add link' }))
+    expect(titles()).toHaveLength(25)
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Link 25 title' }))
+    expect(screen.getByText('24 / 25 links')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }))
+    expect(titles()).toHaveLength(25)
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Link 25 title' }))
+    fillLink(25)
+    expect(screen.getByText('25 / 25 links')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Add link' })).toBeNull()
-    const remove = screen.getByRole('button', { name: 'Remove link 25' })
+  })
+
+  it('brings Add link back when a link is cleared, and sends Add link to that blank row', async () => {
+    const { user } = renderForm({ ...uptimeSummary, links: linksOf(25), linksTotal: 25 })
+    await screen.findByText('25 / 25 links')
+    expect(screen.queryByRole('button', { name: 'Add link' })).toBeNull()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Link 3 title' }), { target: { value: '' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Link 3 URL' }), { target: { value: '' } })
+    expect(screen.getByText('24 / 25 links')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Add link' }))
+    expect(titles()).toHaveLength(25)
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Link 3 title' }))
+  })
+
+  it('brings Add link back, focused, when a link is removed at 25', async () => {
+    const { user } = renderForm({ ...uptimeSummary, links: linksOf(25), linksTotal: 25 })
+    await user.click(await screen.findByRole('button', { name: 'Remove link 25' }))
+    expect(screen.getByText('24 / 25 links')).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add link' }))
+  })
+
+  it('removes a link with its 32px button', async () => {
+    const { user } = renderForm(uptimeSummary)
+    const remove = await screen.findByRole('button', { name: 'Remove link 12' })
     expect(remove.className).toContain('size-8')
     await user.click(remove)
-    expect(screen.getByRole('button', { name: 'Add link' })).toBeTruthy()
-    fireEvent.change(screen.getByRole('textbox', { name: 'Link 13 title' }), { target: { value: 'Runbook' } })
-    fireEvent.change(screen.getByRole('textbox', { name: 'Link 13 URL' }), { target: { value: 'https://docs.example/runbook' } })
-    expect(screen.getByText('13 / 25 links')).toBeTruthy()
+    expect(titles()).toHaveLength(11)
+    expect(screen.getByText('11 / 25 links')).toBeTruthy()
   })
 
   it('counts a blank new row as no link', async () => {
@@ -233,8 +277,9 @@ describe('RcaEditForm: races, deletes and drafts (Review Focus 2, 3)', () => {
 
   it('keeps focus on Save through a 409, holding it with aria-disabled while the save runs', async () => {
     let release = () => {}
+    const released = new Promise<void>((r) => (release = r))
     capturePut(async () => {
-      await new Promise<void>((r) => (release = r))
+      await released
       return HttpResponse.json(
         { error: { code: 'conflict', message: 'Someone else changed this exec summary while you were editing.' }, current: uptimeSummary },
         { status: 409 },
@@ -254,9 +299,11 @@ describe('RcaEditForm: races, deletes and drafts (Review Focus 2, 3)', () => {
   })
 
   it('keeps focus on Draft with SAM while SAM drafts and once the draft is ready', async () => {
+    let release = () => {}
+    const released = new Promise<void>((r) => (release = r))
     server.use(
       http.post(`${PUT_PATH}/draft`, async () => {
-        await delay(50)
+        await released
         return HttpResponse.json({ id: 'd1', pending: false, text: 'INC-2041 saturated the queue.', createdAt: '2026-11-20T12:00:00Z', warnings: [] }, { status: 202 })
       }),
     )
@@ -268,8 +315,11 @@ describe('RcaEditForm: races, deletes and drafts (Review Focus 2, 3)', () => {
     expect(draft.getAttribute('aria-disabled')).toBe('true')
     expect((draft as HTMLButtonElement).disabled).toBe(false)
     expect(document.activeElement).toBe(draft)
+    release()
     await screen.findByRole('region', { name: 'Suggested by SAM' })
     expect(document.activeElement).toBe(draft)
+    await waitFor(() => expect(draft.getAttribute('aria-disabled')).toBeNull())
+    expect(draft.textContent).toBe('Draft with SAM')
   })
 
   it('says only admins write exec summaries on a 403', async () => {

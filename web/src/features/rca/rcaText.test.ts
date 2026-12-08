@@ -173,11 +173,24 @@ describe('whyName', () => {
     )
     expect(whyName({ ...base, summary: written })).toBe('Why Uptime is 99.06% in Oct 2026: exec summary by Avery Admin')
     expect(whyName({ ...base, summary: { ...written, state: 'stale', canEdit: true } })).toBe(
-      'Why Uptime is 99.06% in Oct 2026: exec summary by Avery Admin. Exec summary may be out of date',
+      'Why Uptime is 99.06% in Oct 2026: exec summary by Avery Admin. Review: exec summary may be out of date',
     )
     expect(whyName({ ...base, summary: { ...written, state: 'stale' } })).toBe(
       'Why Uptime is 99.06% in Oct 2026: exec summary by Avery Admin',
     )
+  })
+
+  it('says the summary is needed on a compact cell whose one word is Needed, for viewers too', () => {
+    expect(whyName({ ...base, compact: true, summary: { state: 'missing', canEdit: false } })).toBe(
+      'Why is Uptime 99.06% in Oct 2026? Exec summary needed',
+    )
+  })
+
+  it('keeps the usual names on compact cells that show Why or Summary', () => {
+    expect(whyName({ ...base, compact: true, summary: { state: 'missing', canEdit: false, neededFor: 'Jun 2026' } })).toBe(
+      'Why is Uptime 99.06% in Oct 2026? No exec summary yet',
+    )
+    expect(whyName({ ...base, compact: true, summary: written })).toBe('Why Uptime is 99.06% in Oct 2026: exec summary by Avery Admin')
   })
 
   it('drops the subject when the surface names it', () => {

@@ -64,7 +64,7 @@ func (p *parser) methodology(mm MethodologyMap) {
 	}
 
 	done := map[string]bool{}
-	for _, r := range rowNumbers(sh) {
+	for _, r := range sh.RowNumbers() {
 		label := norm(sh.Cells[ref(labelCol, r)].Text)
 		key, ok := byLabel[label]
 		if !ok || label == "" {

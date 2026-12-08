@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -73,38 +75,48 @@ func gzipped(t *testing.T, b []byte) int {
 	return buf.Len()
 }
 
-// fastest runs f n times and returns its fastest time and last result.
-func fastest(t *testing.T, n int, f func() []byte) (time.Duration, []byte) {
+// cpuCost runs a and b alternately n times each and returns the process CPU
+// time each took in total, and their last results. CPU time leaves out the
+// time spent waiting for a core, which is what other load on the machine
+// adds to wall time, and alternating puts whatever load still adds on both
+// sides alike. The collector is off while each runs and runs between them,
+// so neither pays for the other's garbage, and collection cost is not
+// counted.
+func cpuCost(t *testing.T, n int, a, b func() []byte) (costA, costB time.Duration, outA, outB []byte) {
 	t.Helper()
-	best := time.Duration(1<<63 - 1)
-	var out []byte
-	for range n {
-		start := time.Now()
-		out = f()
-		best = min(best, time.Since(start))
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	run := func(f func() []byte) (time.Duration, []byte) {
+		runtime.GC()
+		start := cpuTime(t)
+		out := f()
+		return cpuTime(t) - start, out
 	}
-	return best, out
+	for range n {
+		var d time.Duration
+		d, outA = run(a)
+		costA += d
+		d, outB = run(b)
+		costB += d
+	}
+	return costA, costB, outA, outB
 }
 
-// TestBudgetOverview: summary state grows the demo Overview's gzipped body by
-// at most 2% and its raw body by at most 1%, keeps it under 1 MB as sent,
-// and costs at most half again the time of the view without it. The view
-// without summary state is already over 512 KB raw (every subject, 18
-// columns and year to date), so that limit is the view's, not this state's.
+// TestBudgetOverview: summary state grows an Overview sized like the
+// demo's (newBudgetFixture) by at most 2% gzipped and 1% raw, keeps it under
+// 1 MB as sent, and costs at most half again the CPU time of the view
+// without it. The view without summary state is already over 512 KB raw
+// (every subject, 18 columns and year to date), so that limit is the
+// view's, not this state's. The fixture, not the demo, is measured, so a
+// change to the demo seed cannot move the ratio.
 func TestBudgetOverview(t *testing.T) {
-	e := newDemoEnv(t)
-	tenant, _ := e.store.GetTenant(context.Background(), demo.TenantID)
-	m, err := e.store.GetMembership(context.Background(), demo.TenantID, "dev|admin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := withMember(tenant, m)
+	e, ctx := newBudgetFixture(t)
 	var params GetScorecardViewParams
 	months := []string{"2025-M11", "2025-M12", "2026-M01", "2026-M02", "2026-M03", "2026-M04", "2026-M05", "2026-M06",
 		"2026-M07", "2026-M08", "2026-M09", "2026-M10", "2025-Q4", "2026-Q1", "2026-Q2", "2026-Q3", "2025-H2", "2026-H1"}
 	ytd := []string{"2026-M10"}
 	params.Periods, params.Ytd = &months, &ytd
-	req := GetScorecardViewRequestObject{Sc: demo.ScorecardID, Params: params}
+	req := GetScorecardViewRequestObject{Sc: fixtureScorecard, Params: params}
+	var last ScorecardView
 	view := func(summaries bool) func() []byte {
 		return func() []byte {
 			v, err := e.api.scorecardView(ctx, req, summaries)
@@ -115,18 +127,32 @@ func TestBudgetOverview(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			last = v
 			return b
 		}
 	}
-	view(true)() // warm up
-	without, plain := fastest(t, 7, view(false))
-	with, annotated := fastest(t, 7, view(true))
+	view(false)() // warm up
+	view(true)()
+	without, with, plain, annotated := cpuCost(t, 9, view(false), view(true))
 	if !bytes.Contains(annotated, []byte(`"summary"`)) || bytes.Contains(plain, []byte(`"summary"`)) {
 		t.Fatal("the annotated view should carry summary state and the plain one none")
 	}
+	cells, states := 0, map[SummaryState]int{}
+	for _, r := range last.Rows {
+		for _, c := range r.Cells {
+			cells++
+			if c.Summary != nil {
+				states[c.Summary.State]++
+			}
+		}
+	}
 	gzPlain, gzAnnotated := gzipped(t, plain), gzipped(t, annotated)
-	t.Logf("Overview: raw %d → %d bytes, gzipped %d → %d (%.2f%%), %v → %v (%.2f×)", len(plain), len(annotated), gzPlain, gzAnnotated,
+	t.Logf("Overview: %d rows, %d cells, summary on %d missing, %d written, %d stale; raw %d → %d bytes, gzipped %d → %d (%.2f%%), CPU over 9 runs %v → %v (%.2f×)",
+		len(last.Rows), cells, states[SummaryStateMissing], states[SummaryStateWritten], states[SummaryStateStale], len(plain), len(annotated), gzPlain, gzAnnotated,
 		100*float64(gzAnnotated-gzPlain)/float64(gzPlain), without, with, float64(with)/float64(without))
+	if states[SummaryStateMissing] == 0 || states[SummaryStateWritten] == 0 || states[SummaryStateStale] == 0 {
+		t.Fatalf("the fixture should show missing, written and stale summaries, shows %v", states)
+	}
 	if float64(gzAnnotated) > 1.02*float64(gzPlain) {
 		t.Errorf("gzipped Overview grows from %d to %d bytes, over 2%%", gzPlain, gzAnnotated)
 	}
@@ -137,7 +163,7 @@ func TestBudgetOverview(t *testing.T) {
 		t.Errorf("Overview is %d bytes as sent, want under 1 MB", gzAnnotated)
 	}
 	if float64(with) > 1.5*float64(without) {
-		t.Errorf("Overview with summary state takes %v, over 1.5× the %v without", with, without)
+		t.Errorf("Overview with summary state takes %v of CPU over 9 runs, over 1.5× the %v without", with, without)
 	}
 }
 
@@ -157,35 +183,88 @@ func TestBudgetMetricSummary(t *testing.T) {
 	}
 }
 
-// TestBudgetAttribution: with 120 incidents with long titles and a summary at
-// the maximum, the first page reads under 32 KB and a page of 50 under 64 KB.
+// longestLinks are 3 links, the most a card's summary excerpt shows, each
+// with 80 four-byte runes of title and a URL at the 2,048-byte limit.
+func longestLinks(t *testing.T) []domain.RCALink {
+	t.Helper()
+	out := make([]domain.RCALink, 0, linksShown)
+	for i := range linksShown {
+		u := fmt.Sprintf("https://docs.example/%d?q=", i+1)
+		out = append(out, domain.RCALink{Title: strings.Repeat("𝐓", domain.MaxRCATitleRunes), URL: u + strings.Repeat("a", domain.MaxRCAURLBytes-len(u))})
+	}
+	if errs := (domain.CellRCA{Text: "x", Links: out}).Validate(); len(errs) != 0 {
+		t.Fatalf("longest links do not validate: %v", errs)
+	}
+	return out
+}
+
+// TestBudgetAttribution: with 120 incidents and a summary at the maximum,
+// every page of the attribution reads under 32 KB, and the pages together
+// list every incident once. The longest case gives each incident a 1 KB
+// title, which the card cuts to 200 runes, and a URL at the 2,048-byte link
+// limit, under a summary whose excerpt shows the longest links.
 func TestBudgetAttribution(t *testing.T) {
-	e := newDemoEnv(t)
-	putSummary(t, e, "uptime", oct2026, maxText, maxLinks(t, "MAX"))
-	addIncidents(t, e, "Billing Worker", "LONG", 120, func(i int) string {
-		return fmt.Sprintf("Incident %03d: ", i+1) + strings.Repeat("a long imported incident title ", 6)
-	})
-	admin := e.tokens["admin"]
-	status, raw := e.call(t, admin, "GET", attributionPath("uptime", "billing-worker", "2026-M10"), nil)
-	var first CellAttribution
-	if status != 200 || json.Unmarshal(raw, &first) != nil || len(first.Incidents) != 5 || first.Summary == nil {
-		t.Fatalf("first page: status %d: %.300s", status, raw)
+	cases := []struct {
+		name  string
+		links func(t *testing.T) []domain.RCALink
+		title func(i int) string
+		url   func(key string) string
+	}{
+		{"long titles", func(t *testing.T) []domain.RCALink { return maxLinks(t, "MAX") }, func(i int) string {
+			return fmt.Sprintf("Incident %03d: ", i+1) + strings.Repeat("a long imported incident title ", 6)
+		}, trackerURL},
+		{"1 KB titles and 2 KB links", longestLinks, func(i int) string {
+			return fmt.Sprintf("Incident %03d: ", i+1) + strings.Repeat("t", 1024-len("Incident 000: "))
+		}, func(key string) string {
+			u := trackerURL(key) + "?q="
+			return u + strings.Repeat("a", domain.MaxRCAURLBytes-len(u))
+		}},
 	}
-	t.Logf("attribution first page: %d bytes", len(raw))
-	if len(raw) >= 32*kb {
-		t.Errorf("first page is %d bytes, want under 32 KB", len(raw))
-	}
-	status, raw = e.call(t, admin, "GET", attributionPath("uptime", "billing-worker", "2026-M10", "incidentsCursor", "5"), nil)
-	var page CellAttribution
-	if status != 200 || json.Unmarshal(raw, &page) != nil {
-		t.Fatalf("page: status %d: %.300s", status, raw)
-	}
-	if len(page.Incidents) != 50 || page.IncidentsCursor == nil || *page.IncidentsCursor != "55" || page.IncidentsTotal != 120 {
-		t.Errorf("page of 50: %d incidents of %d, cursor %v", len(page.Incidents), page.IncidentsTotal, page.IncidentsCursor)
-	}
-	t.Logf("attribution page of 50: %d bytes", len(raw))
-	if len(raw) >= 64*kb {
-		t.Errorf("a page of 50 is %d bytes, want under 64 KB", len(raw))
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newDemoEnv(t)
+			putSummary(t, e, "uptime", oct2026, maxText, c.links(t))
+			addIncidents(t, e, "Billing Worker", "LONG", 120, c.title, c.url)
+			admin := e.tokens["admin"]
+			seen := map[string]int{}
+			var cursor *string
+			for pages := 0; ; pages++ {
+				var extra []string
+				if cursor != nil {
+					extra = []string{"incidentsCursor", *cursor}
+				}
+				status, raw := e.call(t, admin, "GET", attributionPath("uptime", "billing-worker", "2026-M10", extra...), nil)
+				var page CellAttribution
+				if status != 200 || json.Unmarshal(raw, &page) != nil || pages > 120 {
+					t.Fatalf("page %d: status %d: %.300s", pages, status, raw)
+				}
+				t.Logf("page %d: %d incidents, %d bytes", pages, len(page.Incidents), len(raw))
+				if len(raw) >= 32*kb {
+					t.Errorf("page %d is %d bytes, want under 32 KB", pages, len(raw))
+				}
+				if page.IncidentsTotal != 120 || len(page.Incidents) == 0 {
+					t.Errorf("page %d: %d incidents of %d", pages, len(page.Incidents), page.IncidentsTotal)
+				}
+				if pages == 0 && (len(page.Incidents) > 5 || page.Summary == nil || len(page.Summary.Links) != 3) {
+					t.Errorf("first page: %d incidents, summary %v", len(page.Incidents), page.Summary != nil)
+				}
+				for _, in := range page.Incidents {
+					seen[in.Key]++
+				}
+				if page.IncidentsCursor == nil {
+					break
+				}
+				cursor = page.IncidentsCursor
+			}
+			for i := range 120 {
+				if key := fmt.Sprintf("LONG-%03d", i+1); seen[key] != 1 {
+					t.Errorf("%s is listed %d times", key, seen[key])
+				}
+			}
+			if len(seen) != 120 {
+				t.Errorf("pages list %d incidents, want 120", len(seen))
+			}
+		})
 	}
 }
 

@@ -628,7 +628,8 @@ export interface paths {
          * @description The attribution of one cell (metric, subject, period): the gap from
          *     its displayed value to its ideal or best status, the incidents and
          *     records behind it (5 incidents and 10 records on the first page,
-         *     then pages of 50 through the cursors), the rest that nothing
+         *     then pages of up to 50 through the cursors, fewer when the page
+         *     would pass 24 KB as JSON), the rest that nothing
          *     explains, the worst readable children at a roll-up, and the
          *     metric's exec summary for the period as context. A cell with
          *     nothing to explain is 200 with `attribution: none`. Any member who
@@ -667,7 +668,7 @@ export interface paths {
          *     the month that closes a period requires its summary.
          *     `counts` covers every metric whatever `state`;
          *     `countsOnly=true` returns the counts only. Without `full`, each row
-         *     carries an excerpt and the first 3 links; with `full`, the whole
+         *     carries an excerpt and the first 3 links of at most 2,048 bytes as JSON; with `full`, the whole
          *     text and every link, 16 rows a page. `revision` reads the summaries
          *     frozen into that published revision. Any member; rows of metrics
          *     whose company cell the caller cannot read are left out.
@@ -966,6 +967,129 @@ export interface paths {
         get: operations["getDataEntry"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scorecards/{sc}/entry/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Download a one-metric Excel sheet to fill in and import on Enter data
+         * @description Rows are the subjects the caller can edit for the metric in some month
+         *     of the fiscal year. Columns are the metric's data periods in that year,
+         *     grouped by measure, filled in with the saved values. A hidden sheet
+         *     named `_opsvision_meta` lets an upload recognize the file. Derived
+         *     measures are left out for non-admins. Contributors and admins only.
+         *     A metric with more than 304 value columns (one per measure and period
+         *     of the fiscal year), or with more cells than an import from Enter data
+         *     reads back, is refused with 400.
+         */
+        get: operations["getEntryTemplate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scorecards/{sc}/entry/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start an Enter data import and get a URL to upload the workbook to
+         * @description The upload URL accepts one .xlsx workbook of at most 20 MiB. The import
+         *     is visible only to the person who created it. Contributors and admins
+         *     only.
+         */
+        post: operations["createEntryImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scorecards/{sc}/entry/imports/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+                /** @description Server-generated identifier. */
+                id: components["parameters"]["ServerIdPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview what the uploaded workbook would change in one month
+         * @description Recognizes the workbook (a one-metric sheet from the template
+         *     download, or the scorecard's legacy workbook template), compares each
+         *     value with what is saved, and keeps the result as the import's plan.
+         *     Nothing is written. Only the selected month can change; differences
+         *     in other months are listed and never written. Values outside the
+         *     caller's scope are skipped. A value in another month that the caller
+         *     may not write, such as a derived measure, is skipped with its reason
+         *     rather than listed in `otherMonths`. A workbook over the read limits
+         *     of an import from Enter data, which are tighter than those of
+         *     Admin > Import, is refused with 400. A cell that cannot be read is a problem
+         *     and blocks only itself. Previewing again replaces the plan and
+         *     returns a new `planId`. Lists hold at most 200 entries; counts are
+         *     exact.
+         */
+        post: operations["previewEntryImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scorecards/{sc}/entry/imports/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+                /** @description Server-generated identifier. */
+                id: components["parameters"]["ServerIdPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write the changes of the latest preview
+         * @description Writes exactly the `changes` of the plan named by `planId`, all or
+         *     nothing, each checked against the revision the preview saw. The
+         *     result is one import change set, audited on the caller's channel
+         *     (`import` from the web app). A 409 has the code
+         *     `preview_out_of_date` when a value, the caller's access, or the
+         *     methodology changed since the preview, or when `planId` is not the
+         *     latest preview, and `already_applied` when the import was applied.
+         */
+        post: operations["applyEntryImport"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2193,6 +2317,70 @@ export interface components {
             /** @description Pre-signed URL to PUT the file to. */
             uploadUrl: string;
         };
+        EntryImportPreview: {
+            importId: components["schemas"]["ServerId"];
+            planId: components["schemas"]["ServerId"];
+            period: components["schemas"]["Period"];
+            /** @enum {string} */
+            format: "metric_sheet" | "legacy_workbook";
+            /** @description The legacy workbook template the file matched (legacy_workbook only). */
+            template?: {
+                id: string;
+                name: string;
+            };
+            counts: {
+                changes: number;
+                unchanged: number;
+                skipped: number;
+                otherMonths: number;
+                problems: number;
+            };
+            changes: components["schemas"]["EntryImportChange"][];
+            skipped: components["schemas"]["EntryImportSkip"][];
+            otherMonths: components["schemas"]["EntryImportChange"][];
+            problems: components["schemas"]["EntryImportProblem"][];
+        };
+        /** @description A number, or not available with a reason. Exactly one is set. */
+        EntryImportValue: {
+            /** Format: double */
+            value?: number;
+            naReason?: string;
+        };
+        /** @description A value in the file that differs from the saved one. `from` is absent when nothing is saved. */
+        EntryImportChange: {
+            measureKey: components["schemas"]["Key"];
+            measureName: string;
+            subjectId: string;
+            subjectName: string;
+            period: components["schemas"]["Period"];
+            /** @description Where the value is in the file, such as `Sheet1!C7`. */
+            origin?: string;
+            from?: components["schemas"]["EntryImportValue"];
+            to: components["schemas"]["EntryImportValue"];
+        };
+        /** @description A value for the selected month that the caller may not write. The saved value is never shown. */
+        EntryImportSkip: {
+            measureKey: components["schemas"]["Key"];
+            measureName: string;
+            subjectId: string;
+            subjectName: string;
+            period: components["schemas"]["Period"];
+            origin?: string;
+            to: components["schemas"]["EntryImportValue"];
+            /** @enum {string} */
+            reason: "outside_scope" | "derived";
+        };
+        /** @description A cell, or the file, that could not be read. It blocks only itself. */
+        EntryImportProblem: {
+            origin?: string;
+            message: string;
+        };
+        EntryImportApplied: {
+            importId: components["schemas"]["ServerId"];
+            period: components["schemas"]["Period"];
+            /** @description The number of data points written. */
+            written: number;
+        };
         ParseImportRequest: {
             /** @enum {string} */
             profile: "legacy_workbook" | "csv";
@@ -2777,7 +2965,7 @@ export interface components {
                 written: number;
                 optional: number;
             };
-            /** @description Empty when countsOnly=true. Without full: an excerpt (at most 64 characters) in text and the first 3 links. With full: the whole text and all links, 16 per page. */
+            /** @description Empty when countsOnly=true. Without full: an excerpt (at most 64 characters) in text and the first 3 links of at most 2,048 bytes as JSON. With full: the whole text and all links, 16 per page. */
             items: components["schemas"]["MetricSummary"][];
             nextCursor?: string;
         };
@@ -2806,13 +2994,17 @@ export interface components {
             reportedFrom?: "measure" | "value" | null;
         };
         RcaIncident: {
+            /** @description Cut at 64 runes or 192 bytes as JSON, ending in an ellipsis. */
             source: string;
+            /** @description Cut at 128 runes or 384 bytes as JSON, ending in an ellipsis and 8 hex digits of its SHA-256, so cut IDs stay distinct. */
             externalId: string;
-            /** @description groupKey when set, else externalId. */
+            /** @description groupKey when set, else externalId. Cut at 128 runes or 384 bytes as JSON, ending in an ellipsis. */
             key: string;
+            /** @description Cut at 200 runes or 600 bytes as JSON, ending in an ellipsis. */
             title: string;
-            /** @description https only; empty when the record has none or another scheme. */
+            /** @description https only; empty when the record has none, another scheme, or a link over 2,048 bytes as JSON. */
             url: string;
+            /** @description Cut at 64 runes or 192 bytes as JSON, ending in an ellipsis. */
             severity: string;
             /** @enum {string} */
             state: "open" | "done" | "cancelled";
@@ -2831,7 +3023,7 @@ export interface components {
              * @example 0.25 pts
              */
             pointsDisplay: string;
-            /** @description Overlap, same-window, month-boundary, partial impact, ongoing and duration notes, as shown. */
+            /** @description Overlap, same-window, month-boundary, partial impact, ongoing and duration notes, as shown. At most 5 overlapping and 5 same-window incidents are named, each key cut at 128 runes; one more note counts the rest of each. */
             notes: string[];
             subjectIds: components["schemas"]["Id"][];
         };
@@ -2841,6 +3033,13 @@ export interface components {
             display: string;
             withinTolerance: boolean;
         };
+        /**
+         * @description One record on a card. Its contribution's source, externalId, title
+         *     and priority are cut like an incident's (128 runes or 384 bytes as
+         *     JSON for the ID, ending in 8 hex digits of its hash; 200 and 600 for
+         *     the title; 64 and 192 for the source and priority), and its url is
+         *     https only and dropped over 2,048 bytes as JSON.
+         */
         RcaRecord: {
             contribution: components["schemas"]["RecordContribution"];
             /**
@@ -2870,13 +3069,13 @@ export interface components {
             /** @enum {string} */
             attribution: "available" | "none";
             gap: components["schemas"]["RcaGap"];
-            /** @description 5 on the first page, then pages of 50. */
+            /** @description 5 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 24 KB as JSON (measured with the rest of the page), and has at least one. */
             incidents: components["schemas"]["RcaIncident"][];
             incidentsTotal: number;
             incidentsCursor?: string;
             unexplained?: components["schemas"]["RcaRemainder"] | null;
             excess?: components["schemas"]["RcaRemainder"] | null;
-            /** @description 10 on the first page, then pages of 50. */
+            /** @description 10 at most on the first page, then up to 50 a page; a page stops before the whole page would pass 24 KB as JSON (measured with the rest of the page), and has at least one. */
             records: components["schemas"]["RcaRecord"][];
             recordsTotal: number;
             recordsCursor?: string;
@@ -4829,6 +5028,145 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getEntryTemplate: {
+        parameters: {
+            query: {
+                metric: components["schemas"]["Key"];
+                fiscalYear: number;
+            };
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workbook */
+            200: {
+                headers: {
+                    /** @description attachment; filename="<scorecard>-<metric>-FY<year>.xlsx" */
+                    "Content-Disposition"?: string;
+                    /** @description Always `private, no-store`, because the sheet holds the caller's saved values. */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createEntryImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    filename?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The import and its upload URL */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportUpload"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    previewEntryImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+                /** @description Server-generated identifier. */
+                id: components["parameters"]["ServerIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    period: components["schemas"]["Period"];
+                };
+            };
+        };
+        responses: {
+            /** @description The preview; nothing has been written */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryImportPreview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    applyEntryImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+                /** @description Server-generated identifier. */
+                id: components["parameters"]["ServerIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    planId: components["schemas"]["ServerId"];
+                };
+            };
+        };
+        responses: {
+            /** @description What was written */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryImportApplied"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     batchSaveData: {

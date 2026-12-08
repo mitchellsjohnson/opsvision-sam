@@ -1,0 +1,38 @@
+name: Name guard
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: Check for the denylist secret
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      configured: ${{ steps.check.outputs.configured }}
+    steps:
+      - id: check
+        env:
+          CONFIGURED: ${{ secrets.OPSVISION_DENYLIST != '' }}
+        run: |
+          echo "configured=$CONFIGURED" >> "$GITHUB_OUTPUT"
+          if [ "$CONFIGURED" != "true" ]; then
+            echo "::warning title=Name guard skipped::The OPSVISION_DENYLIST secret is not set, so no files were scanned."
+          fi
+
+  scan:
+    name: Scan tracked files
+    needs: gate
+    if: needs.gate.outputs.configured == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Denylist
+        env:
+          OPSVISION_DENYLIST: ${{ secrets.OPSVISION_DENYLIST }}
+        run: bash scripts/check-denylist.sh --quiet

@@ -23,6 +23,8 @@ var secretOps = []string{
 // delete and SAM's drafts.
 var summaryOps = []string{"deleteMetricSummary", "draftMetricSummary", "getMetricSummaryDraft"}
 
+var fileOps = []string{"getEntryTemplate"}
+
 // webAppOps grant roles, create tenants or change the assistant settings.
 // They outlive the call that makes them, so only the web app may.
 var webAppOps = []string{"inviteMember", "updateMember", "createOperatorTenant", "putAssistantSettings"}
@@ -61,7 +63,7 @@ func TestCatalogHasOneToolPerOperation(t *testing.T) {
 		for _, op := range spec.Paths.Value(path).Operations() {
 			name := mcp.SnakeCase(op.OperationID)
 			excluded := func(t string) bool { return mcp.SnakeCase(t) == name }
-			if !slices.ContainsFunc(secretOps, excluded) && !slices.ContainsFunc(summaryOps, excluded) && !slices.ContainsFunc(webAppOps, excluded) {
+			if !slices.ContainsFunc(secretOps, excluded) && !slices.ContainsFunc(summaryOps, excluded) && !slices.ContainsFunc(fileOps, excluded) && !slices.ContainsFunc(webAppOps, excluded) {
 				want = append(want, name)
 			}
 		}

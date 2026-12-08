@@ -216,6 +216,62 @@ export function useSaveData(sc: string) {
   })
 }
 
+export function attachmentName(contentDisposition: string | null): string | undefined {
+  const m = /filename="([^"]+)"/.exec(contentDisposition ?? '')
+  return m?.[1]
+}
+
+export function useDownloadEntryTemplate(sc: string) {
+  const api = useApi()
+  return useMutation({
+    mutationFn: async ({ metric, fiscalYear }: { metric: string; fiscalYear: number }) => {
+      const { data, response } = await api.GET('/scorecards/{sc}/entry/template', {
+        params: { path: { sc }, query: { metric, fiscalYear } },
+        parseAs: 'blob',
+      })
+      if (data === undefined) throw await apiErrorFromResponse(response)
+      const fileName = attachmentName(response.headers.get('Content-Disposition')) ?? `${metric}-FY${fiscalYear}.xlsx`
+      return { blob: data, fileName }
+    },
+  })
+}
+
+export function useCreateEntryImport(sc: string) {
+  const api = useApi()
+  return useMutation({
+    mutationFn: (filename: string) =>
+      unwrap(api.POST('/scorecards/{sc}/entry/imports', { params: { path: { sc } }, body: { filename } })),
+  })
+}
+
+export function usePreviewEntryImport(sc: string) {
+  const api = useApi()
+  return useMutation({
+    mutationFn: ({ id, period }: { id: string; period: string }) =>
+      unwrap(
+        api.POST('/scorecards/{sc}/entry/imports/{id}/preview', { params: { path: { sc, id } }, body: { period } }),
+      ),
+  })
+}
+
+export function useApplyEntryImport(sc: string) {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, planId }: { id: string; planId: string }) =>
+      unwrap(
+        api.POST('/scorecards/{sc}/entry/imports/{id}/apply', { params: { path: { sc, id } }, body: { planId } }),
+      ),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['entry', sc] }),
+        queryClient.invalidateQueries({ queryKey: ['view', sc] }),
+        queryClient.invalidateQueries({ queryKey: ['contributions', sc] }),
+      ])
+    },
+  })
+}
+
 /** Computes the cells a batch would affect, without saving it. */
 export function usePreview(sc: string) {
   const api = useApi()

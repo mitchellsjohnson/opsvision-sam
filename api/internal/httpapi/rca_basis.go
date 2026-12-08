@@ -346,25 +346,25 @@ func (c *summaryContext) noun(m domain.Metric) rca.NounForms {
 	return rca.Nouns(c.levelName[level], "unit")
 }
 
-// incidentEvidence is the sorted "source:externalId" of the incidents that
-// count in the facts' metric and period on the subjects the metric has rows
-// for: with a downtime link those with counted minutes, with list links
-// every one listed.
+// incidentEvidence is incidentKeys over the incidents of the facts' metric,
+// loaded for this request.
 func (s *Server) incidentEvidence(ctx context.Context, tenantID, sc string, in *engine.Input, f summaryFacts) ([]string, error) {
-	m, per := f.metric, f.period
-	byMetric, links, err := s.incidentsFor(ctx, tenantID, sc, []string{m.Key}, in)
+	byMetric, links, err := s.incidentsFor(ctx, tenantID, sc, []string{f.metric.Key}, in)
 	if err != nil {
 		return nil, err
 	}
-	incs := byMetric[m.Key]
-	out := []string{}
-	if len(incs) == 0 {
-		return out, nil
-	}
-	linked, _ := links.downtime(m.Key)
-	w := rca.PeriodWindow(in.Cal, per, time.UTC)
+	linked, _ := links.downtime(f.metric.Key)
+	return incidentKeys(in.Cal, f.period, f.rowSubjects, byMetric[f.metric.Key], linked), nil
+}
+
+// incidentKeys is the sorted "source:externalId" of the incidents that
+// count in period per on subjects (incidents by subject): with a downtime
+// link (linked) those with counted minutes, with list links every one
+// listed. It never returns nil.
+func incidentKeys(cal period.Calendar, per period.Period, subjects map[string]bool, incs map[string][]rca.Incident, linked bool) []string {
+	w := rca.PeriodWindow(cal, per, time.UTC)
 	seen := map[string]bool{}
-	for id := range f.rowSubjects {
+	for id := range subjects {
 		for _, c := range rca.CountDowntime(w, w.Minutes(), 0, incs[id]).Items {
 			if linked && c.Minutes <= 0 {
 				continue
@@ -372,11 +372,12 @@ func (s *Server) incidentEvidence(ctx context.Context, tenantID, sc string, in *
 			seen[c.Incident.Source+":"+c.Incident.ExternalID] = true
 		}
 	}
+	out := make([]string, 0, len(seen))
 	for k := range seen {
 		out = append(out, k)
 	}
 	slices.Sort(out)
-	return out, nil
+	return out
 }
 
 // capEvidence joins subject and incident evidence keys, subjects first, and
