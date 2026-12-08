@@ -2230,11 +2230,15 @@ export interface components {
              */
             recordsValue?: number;
             /**
-             * @description The distinct owners of the row's metrics at this subject, in
-             *     `metricKeys` order. Unassigned metrics add nothing.
+             * @description The distinct owners of the row's metrics that the caller may
+             *     read at this subject, in `metricKeys` order. Unassigned metrics
+             *     and metrics the caller may not read add nothing.
              */
             owners: components["schemas"]["OwnerRef"][];
-            /** @description The earliest due date among the row's metrics. Absent when none has a due rule. */
+            /**
+             * @description The earliest due date among the row's metrics that the caller may
+             *     read at this subject. Absent when none of them has a due rule.
+             */
             dueDate?: components["schemas"]["Date"];
         };
         EntryGrid: {

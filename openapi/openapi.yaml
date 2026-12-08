@@ -3339,12 +3339,15 @@ components:
         owners:
           type: array
           description: |
-            The distinct owners of the row's metrics at this subject, in
-            `metricKeys` order. Unassigned metrics add nothing.
+            The distinct owners of the row's metrics that the caller may
+            read at this subject, in `metricKeys` order. Unassigned metrics
+            and metrics the caller may not read add nothing.
           items: { $ref: '#/components/schemas/OwnerRef' }
         dueDate:
           allOf: [{ $ref: '#/components/schemas/Date' }]
-          description: The earliest due date among the row's metrics. Absent when none has a due rule.
+          description: |
+            The earliest due date among the row's metrics that the caller may
+            read at this subject. Absent when none of them has a due rule.
     EntryGrid:
       type: object
       required: [period, rows]
