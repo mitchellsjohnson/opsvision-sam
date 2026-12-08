@@ -105,7 +105,8 @@ type parser struct {
 
 	// values is set by ParseValues. A finding then quotes at most
 	// xlsx.EchoRunes runes of text read from the workbook, such as a cell or
-	// a sheet name; a cell longer than any value is refused unread; and only
+	// a sheet name; a cell longer than any value is refused unread, and a
+	// label cell that long is skipped; and only
 	// the first MaxValueFindings findings that are not info are kept, while
 	// found counts them all.
 	values bool
@@ -258,7 +259,11 @@ func (p *parser) dataSheet(sm SheetMap) {
 			p.explicitRow(sh, sm, rows[i], r, cols)
 			continue
 		}
-		label := norm(sh.Cells[ref(sm.LabelColumn, r)].Text)
+		text := sh.Cells[ref(sm.LabelColumn, r)].Text
+		if p.values && len(text) > maxValueCellBytes {
+			continue // norm costs as much as the text is long, and no label is that long
+		}
+		label := norm(text)
 		if label == "" {
 			continue
 		}

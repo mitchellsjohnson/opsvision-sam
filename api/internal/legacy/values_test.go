@@ -1,6 +1,7 @@
 package legacy
 
 import (
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -242,5 +243,31 @@ func TestDataSheetPrefersTheMappingScopedToTheSection(t *testing.T) {
 	}
 	if subjects["Scorecard!F4"] != "south" || subjects["Scorecard!F7"] != "south" {
 		t.Errorf("subjects by cell = %v, want south for F4 and F7: a mapping scoped to the section wins over an earlier unscoped one", subjects)
+	}
+}
+
+func TestParseValuesSkipsLabelsLongerThanAnyValueUnread(t *testing.T) {
+	const longRows = 200
+	sheets := sampleSheets()[:1]
+	base := ParseValues(openSheets(t, sheets), sampleTemplate(), sampleBase(t))
+	long := strings.Repeat("A ", 8<<10)
+	for i := 0; i < longRows; i++ {
+		sheets[0].Rows = append(sheets[0].Rows, scRow(long, nil, nil, "1", "2", "3"))
+	}
+	wb, tpl, in := openSheets(t, sheets), sampleTemplate(), sampleBase(t)
+
+	var vals Values
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	vals = ParseValues(wb, tpl, in)
+	runtime.ReadMemStats(&after)
+	// Normalizing one such label allocates about 190 KiB, so reading them
+	// all allocates about 40 MiB.
+	if alloc, limit := after.TotalAlloc-before.TotalAlloc, uint64(4<<20); alloc > limit {
+		t.Errorf("ParseValues allocated %d KiB for %d long labels, want at most %d KiB", alloc>>10, longRows, limit>>10)
+	}
+	if vals.FindingsTotal != base.FindingsTotal || len(vals.Cells) != len(base.Cells) {
+		t.Errorf("%d findings and %d values, want the %d and %d of the sheet without the long labels",
+			vals.FindingsTotal, len(vals.Cells), base.FindingsTotal, len(base.Cells))
 	}
 }
