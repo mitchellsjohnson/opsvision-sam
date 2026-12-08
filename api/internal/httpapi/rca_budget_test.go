@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -73,22 +75,35 @@ func gzipped(t *testing.T, b []byte) int {
 	return buf.Len()
 }
 
-// fastest runs f n times and returns its fastest time and last result.
-func fastest(t *testing.T, n int, f func() []byte) (time.Duration, []byte) {
+// cpuCost runs a and b alternately n times each and returns the process CPU
+// time each took in total, and their last results. CPU time leaves out the
+// time spent waiting for a core, which is what other load on the machine
+// adds to wall time, and alternating puts whatever load still adds on both
+// sides alike. The collector is off while each runs and runs between them,
+// so neither pays for the other's garbage, and collection cost is not
+// counted.
+func cpuCost(t *testing.T, n int, a, b func() []byte) (costA, costB time.Duration, outA, outB []byte) {
 	t.Helper()
-	best := time.Duration(1<<63 - 1)
-	var out []byte
-	for range n {
-		start := time.Now()
-		out = f()
-		best = min(best, time.Since(start))
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	run := func(f func() []byte) (time.Duration, []byte) {
+		runtime.GC()
+		start := cpuTime(t)
+		out := f()
+		return cpuTime(t) - start, out
 	}
-	return best, out
+	for range n {
+		var d time.Duration
+		d, outA = run(a)
+		costA += d
+		d, outB = run(b)
+		costB += d
+	}
+	return costA, costB, outA, outB
 }
 
 // TestBudgetOverview: summary state grows the demo Overview's gzipped body by
 // at most 2% and its raw body by at most 1%, keeps it under 1 MB as sent,
-// and costs at most half again the time of the view without it. The view
+// and costs at most half again the CPU time of the view without it. The view
 // without summary state is already over 512 KB raw (every subject, 18
 // columns and year to date), so that limit is the view's, not this state's.
 func TestBudgetOverview(t *testing.T) {
@@ -118,14 +133,14 @@ func TestBudgetOverview(t *testing.T) {
 			return b
 		}
 	}
-	view(true)() // warm up
-	without, plain := fastest(t, 7, view(false))
-	with, annotated := fastest(t, 7, view(true))
+	view(false)() // warm up
+	view(true)()
+	without, with, plain, annotated := cpuCost(t, 9, view(false), view(true))
 	if !bytes.Contains(annotated, []byte(`"summary"`)) || bytes.Contains(plain, []byte(`"summary"`)) {
 		t.Fatal("the annotated view should carry summary state and the plain one none")
 	}
 	gzPlain, gzAnnotated := gzipped(t, plain), gzipped(t, annotated)
-	t.Logf("Overview: raw %d → %d bytes, gzipped %d → %d (%.2f%%), %v → %v (%.2f×)", len(plain), len(annotated), gzPlain, gzAnnotated,
+	t.Logf("Overview: raw %d → %d bytes, gzipped %d → %d (%.2f%%), CPU over 9 runs %v → %v (%.2f×)", len(plain), len(annotated), gzPlain, gzAnnotated,
 		100*float64(gzAnnotated-gzPlain)/float64(gzPlain), without, with, float64(with)/float64(without))
 	if float64(gzAnnotated) > 1.02*float64(gzPlain) {
 		t.Errorf("gzipped Overview grows from %d to %d bytes, over 2%%", gzPlain, gzAnnotated)
@@ -137,7 +152,7 @@ func TestBudgetOverview(t *testing.T) {
 		t.Errorf("Overview is %d bytes as sent, want under 1 MB", gzAnnotated)
 	}
 	if float64(with) > 1.5*float64(without) {
-		t.Errorf("Overview with summary state takes %v, over 1.5× the %v without", with, without)
+		t.Errorf("Overview with summary state takes %v of CPU over 9 runs, over 1.5× the %v without", with, without)
 	}
 }
 
