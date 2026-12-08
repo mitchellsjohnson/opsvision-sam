@@ -93,9 +93,11 @@ type closeFilter struct {
 	subject func(subjectID, key string) bool
 }
 
+// apiCloseConfig maps cfg for an admin when f is nil, else for a non-admin,
+// who sees only what f lets through and not who last changed it.
 func apiCloseConfig(cfg domain.CloseConfig, dir closing.Directory, f *closeFilter) CloseConfig {
 	out := CloseConfig{DueRule: apiDueRule(cfg.Due), Metrics: []MetricCloseConfig{}, Revision: cfg.Revision}
-	if cfg.UpdatedBy != "" {
+	if cfg.UpdatedBy != "" && f == nil {
 		by := cfg.UpdatedBy
 		out.UpdatedBy = &by
 	}
@@ -136,17 +138,27 @@ func apiCloseConfig(cfg domain.CloseConfig, dir closing.Directory, f *closeFilte
 	return out
 }
 
+// readFilter shows a non-admin a metric's settings only when they may read
+// the metric at one or more subjects it is reported at, and its subject
+// owners only at subjects they may read.
 func readFilter(p auth.Principal, in *engine.Input, month period.Period) *closeFilter {
 	if p.Membership.Role == domain.RoleAdmin {
 		return nil
 	}
 	acc := newAccess(p, in)
-	scope := p.Membership.Scope.MetricKeys
+	readable := map[string]bool{}
+	if vi, ok := newVersionLookup(in).at(month); ok {
+		subjects := entrySubjects(in, month)
+		for _, m := range vi.v.Content.Metrics {
+			readable[m.Key] = slices.ContainsFunc(subjects, func(sub entrySubject) bool {
+				reported := (sub.level != "" && m.ReportsAt(domain.SubjectLevel, sub.level)) || (sub.kind != "" && m.ReportsAt(domain.SubjectItemKind, sub.kind))
+				return reported && acc.canRead(sub.id, []string{m.Key}, month)
+			})
+		}
+	}
 	return &closeFilter{
-		metric: func(k string) bool {
-			return p.Membership.Role == domain.RoleContributor || len(scope) == 0 || slices.Contains(scope, k)
-		},
-		subject: func(sub, k string) bool { return acc.canRead(sub, []string{k}, month) },
+		metric:  func(k string) bool { return readable[k] },
+		subject: func(sub, k string) bool { return readable[k] && acc.canRead(sub, []string{k}, month) },
 	}
 }
 

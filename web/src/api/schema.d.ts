@@ -479,10 +479,11 @@ export interface paths {
         };
         /**
          * Metric owners and due rules for the monthly close
-         * @description Any member may read. A non-admin sees the metric-level settings of
-         *     metrics they may read at some subject, and only the subject owners
-         *     of (subject, metric) pairs they may read. A scorecard with nothing
-         *     stored returns revision 0 and no metrics.
+         * @description Any member may read. A non-admin sees the settings of a metric in
+         *     force only when they may read it at one or more subjects it is
+         *     reported at, and only the subject owners of (subject, metric) pairs
+         *     they may read. A non-admin gets no `updatedBy`. A scorecard with
+         *     nothing stored returns revision 0 and no metrics.
          */
         get: operations["getCloseConfig"];
         /**
@@ -2744,6 +2745,7 @@ export interface components {
             metrics: components["schemas"]["MetricCloseConfig"][];
             /** @description Send back as `expectedRevision`. Zero when never saved. */
             revision: number;
+            /** @description Who last saved the config. Sent to tenant admins only. */
             updatedBy?: components["schemas"]["UserId"];
             /** Format: date-time */
             updatedAt?: string;

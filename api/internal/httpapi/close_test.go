@@ -818,3 +818,37 @@ func TestCloseReadFilteringScopes(t *testing.T) {
 		})
 	}
 }
+
+func TestCloseReadFilteringHidesUnreadableMetrics(t *testing.T) {
+	seven := domain.DueRule{Kind: domain.DueBusinessDaysAfterMonthEnd, Days: 7}
+	for _, c := range []struct {
+		name   string
+		scope  domain.Scope
+		metric string
+	}{
+		{"viewer scoped to a unit holding none of the metric's subjects", domain.Scope{OrgUnitIDs: []string{"seg-b"}}, "reviews_score"},
+		{"viewer scoped to another product than the metric's items", domain.Scope{OrgUnitIDs: []string{"prod-2"}}, "app_defects"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newTestEnv(t)
+			seedDelivery(t, e)
+			if _, err := e.store.PutCloseConfig(context.Background(), "t1", domain.CloseConfig{
+				ScorecardID: "delivery",
+				Metrics:     map[string]domain.MetricClose{c.metric: {Due: seven, Owner: "u-t1-contributor", BySubject: map[string]string{"pay": "u-t1-contributor"}}},
+				UpdatedBy:   "u-t1-admin",
+			}, 0); err != nil {
+				t.Fatal(err)
+			}
+			setScope(t, e, domain.RoleViewer, c.scope)
+			status, raw := e.call(t, e.tokens["t1-viewer"], "GET", closePath, nil)
+			if status != 200 {
+				t.Fatalf("status = %d: %s", status, raw)
+			}
+			for _, leak := range []string{c.metric, "u-t1-contributor", "User u-t1-contributor", `"days":7`, "u-t1-admin"} {
+				if strings.Contains(string(raw), leak) {
+					t.Errorf("response shows %q: %s", leak, raw)
+				}
+			}
+		})
+	}
+}
