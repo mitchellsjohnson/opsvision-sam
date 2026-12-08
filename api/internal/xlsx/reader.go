@@ -205,10 +205,7 @@ func OpenWithLimits(r io.ReaderAt, size int64, lim Limits) (*Workbook, error) {
 			if err != nil {
 				return nil, err
 			}
-			sh.Cells, err = parseSheet(sheetPath, data, sst, lim.MaxCells, lim.MaxCellBytes, &wbCells, lim.MaxWbCells)
-			if ce := (*CellTextError)(nil); errors.As(err, &ce) {
-				ce.Sheet = sr.name
-			}
+			sh.Cells, err = parseSheet(sheetPath, sr.name, data, sst, lim.MaxCells, lim.MaxCellBytes, &wbCells, lim.MaxWbCells)
 			if err != nil {
 				return nil, err
 			}
@@ -689,10 +686,11 @@ func parseSharedStrings(name string, data []byte) ([]string, error) {
 	}
 }
 
-// parseSheet parses one worksheet. wbCells is the running count of <c>
-// elements across all sheets of the workbook, capped at maxWbCells. A cell's
-// text and formula are each capped at maxText bytes.
-func parseSheet(name string, data []byte, sst []string, maxCells, maxText int, wbCells *int, maxWbCells int) (map[string]Cell, error) {
+// parseSheet parses one worksheet, the part name of the sheet named sheet.
+// wbCells is the running count of <c> elements across all sheets of the
+// workbook, capped at maxWbCells. A cell's text and formula are each capped
+// at maxText bytes.
+func parseSheet(name, sheet string, data []byte, sst []string, maxCells, maxText int, wbCells *int, maxWbCells int) (map[string]Cell, error) {
 	dec := newDecoder(data)
 	cells := map[string]Cell{}
 	rowNum, colNum, count := 0, 0, 0
@@ -762,7 +760,7 @@ func parseSheet(name string, data []byte, sst []string, maxCells, maxText int, w
 			}
 			if has {
 				if len(cell.Text) > maxText || len(cell.Formula) > maxText {
-					return nil, &CellTextError{Part: name, Cell: ref, Max: maxText}
+					return nil, &CellTextError{Sheet: sheet, Part: name, Cell: ref, Max: maxText}
 				}
 				cells[ref] = cell
 			}
