@@ -242,6 +242,9 @@ func (s *Server) PutCloseConfig(ctx context.Context, req PutCloseConfigRequestOb
 	if err != nil {
 		return nil, err
 	}
+	if err := strictBodyError(ctx); err != nil {
+		return nil, err
+	}
 	if req.Body == nil {
 		return nil, badRequest("request body is required")
 	}
@@ -342,6 +345,9 @@ func (s *Server) AssignCloseOwners(ctx context.Context, req AssignCloseOwnersReq
 	}
 	sc, err := s.scorecardOf(ctx, p.Tenant.ID, req.Sc)
 	if err != nil {
+		return nil, err
+	}
+	if err := strictBodyError(ctx); err != nil {
 		return nil, err
 	}
 	if req.Body == nil {

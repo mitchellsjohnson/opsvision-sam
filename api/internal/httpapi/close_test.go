@@ -590,11 +590,21 @@ func TestCloseStrictBodies(t *testing.T) {
 		{"not JSON", "PUT", closePath, `dueRule=8`, "malformed request"},
 		{"empty", "POST", assignPath, ``, "malformed request"},
 		{"null", "PUT", closePath, `null`, "request body is required"},
+		{"a second object on the next line", "PUT", closePath, "{\"expectedRevision\":2}\n{}", "malformed request"},
+		{"a stray token on the next line", "POST", assignPath, "{\"metricKeys\":[\"x\"],\"typo\":true}\nx", "malformed request"},
+		{"a trailing comma", "PUT", closePath, `{"metricDueRules":[],"expectedRevision":2},`, "malformed request"},
 	} {
 		got := e.expectError(t, 400, "invalid", admin, c.method, c.url, c.body)
 		if got.Error.Message != c.message || len(got.Error.Details) != 0 {
 			t.Errorf("%s body: error = %q %+v, want %q", c.name, got.Error.Message, got.Error.Details, c.message)
 		}
+	}
+	bad := map[string]any{"metricKeys": []string{"on_time_pct"}, "typo": 1}
+	e.expectError(t, 403, "forbidden", e.tokens["t1-viewer"], "POST", assignPath, bad)
+	e.expectError(t, 403, "forbidden", e.tokens["t1-viewer"], "PUT", closePath, "{} x")
+	got := e.expectError(t, 404, "not_found", e.tokens["t2-admin"], "POST", assignPath, bad)
+	if len(got.Error.Details) != 0 {
+		t.Errorf("cross-tenant refusal shows schema details: %+v", got.Error.Details)
 	}
 	if after := getClose(t, e, admin); !reflect.DeepEqual(after, before) {
 		t.Errorf("refused bodies changed the config:\n got %+v\nwant %+v", after, before)

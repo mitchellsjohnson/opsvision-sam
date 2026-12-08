@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -52,9 +53,12 @@ var strictBodySchemas = sync.OnceValues(func() (map[string]*openapi3.Schema, err
 	return out, nil
 })
 
-// strictBody is a generated-router middleware that refuses, with a 400, a
-// body of a strict body operation that is not one JSON value or whose keys
-// do not match its schema.
+type strictBodyKey struct{}
+
+// strictBody is a generated-router middleware that checks the body of a
+// strict body operation: one JSON value whose keys match its schema. It
+// records a refusal for strictBodyError instead of answering, so the
+// handler can authorize the caller first.
 func strictBody(schemas map[string]*openapi3.Schema) MiddlewareFunc {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -69,26 +73,41 @@ func strictBody(schemas map[string]*openapi3.Schema) MiddlewareFunc {
 				return
 			}
 			r.Body = io.NopCloser(bytes.NewReader(raw))
-			var v any
-			// The typed decoder reads only the first JSON value, so a body
-			// Unmarshal refuses must not reach it unchecked.
-			if json.Unmarshal(raw, &v) != nil {
-				writeError(w, badRequest("malformed request"))
-				return
-			}
-			if v == nil {
-				writeError(w, badRequest("request body is required"))
-				return
-			}
-			var pr problems
-			checkShape(&pr, "", schema, v)
-			if len(pr.list) > 0 {
-				writeError(w, badRequest("request validation failed", pr.list...))
-				return
+			if refusal := checkBody(schema, raw); refusal != nil {
+				r = r.WithContext(context.WithValue(r.Context(), strictBodyKey{}, refusal))
 			}
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// strictBodyError returns strictBody's refusal of this request's body, or
+// nil. A strict body operation calls it once the caller may act on the
+// resource, so an unauthorized caller learns nothing about the schema.
+func strictBodyError(ctx context.Context) error {
+	if refusal, ok := ctx.Value(strictBodyKey{}).(*apiError); ok {
+		return refusal
+	}
+	return nil
+}
+
+func checkBody(schema *openapi3.Schema, raw []byte) *apiError {
+	// The typed decoder reads only the first JSON value, so anything after
+	// it must be refused here.
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	var v, rest any
+	if dec.Decode(&v) != nil || dec.Decode(&rest) != io.EOF {
+		return badRequest("malformed request")
+	}
+	if v == nil {
+		return badRequest("request body is required")
+	}
+	var pr problems
+	checkShape(&pr, "", schema, v)
+	if len(pr.list) > 0 {
+		return badRequest("request validation failed", pr.list...)
+	}
+	return nil
 }
 
 // checkShape records the keys of v that s does not allow, the required keys
