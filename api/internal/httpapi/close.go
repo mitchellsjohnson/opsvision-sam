@@ -161,16 +161,19 @@ func (s *Server) GetCloseConfig(ctx context.Context, req GetCloseConfigRequestOb
 	if err != nil {
 		return nil, err
 	}
-	ci, err := s.loadCloseIndex(ctx, p, sc.ID)
+	waitClose := s.startCloseIndex(ctx, p, sc.ID)
+	var in *engine.Input
+	if p.Membership.Role != domain.RoleAdmin {
+		if in, err = s.loadInput(ctx, *p.Tenant, sc.ID, nil); err != nil {
+			return nil, err
+		}
+	}
+	ci, err := waitClose()
 	if err != nil {
 		return nil, err
 	}
 	var f *closeFilter
-	if p.Membership.Role != domain.RoleAdmin {
-		in, err := s.loadInput(ctx, *p.Tenant, sc.ID, nil)
-		if err != nil {
-			return nil, err
-		}
+	if in != nil {
 		f = readFilter(p, in, ci.cal.MonthOf(s.now()))
 	}
 	return GetCloseConfig200JSONResponse(apiCloseConfig(ci.cfg, ci.dir, f)), nil
@@ -484,29 +487,40 @@ func subtreeSubjects(in *engine.Input, unitID string, month period.Period, inclu
 	return out
 }
 
-// entryClose sets row's owners and due date from the row's metrics that
-// acc may read at the row's subject, as GET close-config filters them.
-func (ci closeIndex) entryClose(row *EntryRow, metrics map[string]domain.Metric, month period.Period, acc *access) {
-	seen := map[string]bool{}
-	var due domain.Date
-	for _, k := range row.MetricKeys {
-		if !acc.canRead(row.SubjectId, []string{k}, month) {
-			continue
-		}
-		a, ok := ci.resolve(metrics[k], row.SubjectId, month)
-		if !ok {
-			continue
-		}
-		if a.Owner.Source != closing.FromNone && !seen[a.Owner.UserID] {
-			seen[a.Owner.UserID] = true
-			row.Owners = append(row.Owners, apiOwner(a.Owner))
-		}
-		if a.Due.Source != closing.DueNone && (due.IsZero() || a.Due.Date.Before(due)) {
-			due = a.Due.Date
-		}
+// entryClose sets each row's owners and due date from the row's metrics
+// that acc may read at the row's subject, as GET close-config filters them.
+// The due date depends only on the metric, so it is resolved once per key.
+func (ci closeIndex) entryClose(rows []EntryRow, metrics map[string]domain.Metric, month period.Period, acc *access) {
+	type metricDue struct {
+		due closing.Due
+		ok  bool
 	}
-	if !due.IsZero() {
-		row.DueDate = &Date{Time: due.Time}
+	dues := map[string]metricDue{}
+	for i := range rows {
+		row := &rows[i]
+		seen := map[string]bool{}
+		var due domain.Date
+		for _, k := range row.MetricKeys {
+			md, known := dues[k]
+			if !known {
+				a, ok := ci.resolve(metrics[k], "", month)
+				md = metricDue{a.Due, ok}
+				dues[k] = md
+			}
+			if !md.ok || !acc.canRead(row.SubjectId, []string{k}, month) {
+				continue
+			}
+			if o := closing.OwnerOf(ci.cfg, ci.dir, k, row.SubjectId); o.Source != closing.FromNone && !seen[o.UserID] {
+				seen[o.UserID] = true
+				row.Owners = append(row.Owners, apiOwner(o))
+			}
+			if md.due.Source != closing.DueNone && (due.IsZero() || md.due.Date.Before(due)) {
+				due = md.due.Date
+			}
+		}
+		if !due.IsZero() {
+			row.DueDate = &Date{Time: due.Time}
+		}
 	}
 }
 

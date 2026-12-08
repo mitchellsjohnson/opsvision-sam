@@ -840,9 +840,7 @@ func (s *Server) GetDataEntry(ctx context.Context, req GetDataEntryRequestObject
 		for _, m := range vi.v.Content.Metrics {
 			metrics[m.Key] = m
 		}
-		for i := range grid.Rows {
-			ci.entryClose(&grid.Rows[i], metrics, month, acc)
-		}
+		ci.entryClose(grid.Rows, metrics, month, acc)
 	}
 	if len(typedDerived) > 0 {
 		vals, err := s.recordsValues(ctx, *p.Tenant, sc.ID, vi, typedDerived)
