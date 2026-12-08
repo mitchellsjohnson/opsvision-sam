@@ -53,6 +53,15 @@ func (d Directory) Name(userID string) (string, bool) {
 	return UnnamedMember, true
 }
 
+// Owner returns userID as an owner with no Source: OwnerActive with its
+// Name when userID is an active member, else OwnerFormer.
+func (d Directory) Owner(userID string) Owner {
+	if name, ok := d.Name(userID); ok {
+		return Owner{UserID: userID, Name: name, State: OwnerActive}
+	}
+	return Owner{UserID: userID, State: OwnerFormer}
+}
+
 // OwnerState is whether an assigned owner is still a member.
 type OwnerState uint8
 
@@ -138,20 +147,18 @@ func Resolve(cfg domain.CloseConfig, dir Directory, cal period.Calendar, m domai
 // the period gate: the owner does not depend on the period.
 func OwnerOf(cfg domain.CloseConfig, dir Directory, metricKey, subjectID string) Owner {
 	mc := cfg.Metrics[metricKey]
-	var o Owner
+	var userID string
+	var src OwnerSource
 	switch {
 	case mc.BySubject[subjectID] != "":
-		o = Owner{UserID: mc.BySubject[subjectID], Source: FromSubject}
+		userID, src = mc.BySubject[subjectID], FromSubject
 	case mc.Owner != "":
-		o = Owner{UserID: mc.Owner, Source: FromMetric}
+		userID, src = mc.Owner, FromMetric
 	default:
 		return Owner{}
 	}
-	if name, ok := dir.Name(o.UserID); ok {
-		o.Name, o.State = name, OwnerActive
-	} else {
-		o.State = OwnerFormer
-	}
+	o := dir.Owner(userID)
+	o.Source = src
 	return o
 }
 

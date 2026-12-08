@@ -72,11 +72,11 @@ func (ci closeIndex) resolve(m domain.Metric, subjectID string, month period.Per
 	return closing.Resolve(ci.cfg, ci.dir, ci.cal, m, subjectID, month)
 }
 
-func ownerRef(dir closing.Directory, userID string) OwnerRef {
-	if name, ok := dir.Name(userID); ok {
-		return OwnerRef{UserId: userID, Name: name, State: OwnerStateActive}
+func apiOwner(o closing.Owner) OwnerRef {
+	if o.State == closing.OwnerActive {
+		return OwnerRef{UserId: o.UserID, Name: o.Name, State: OwnerStateActive}
 	}
-	return OwnerRef{UserId: userID, State: OwnerStateFormer}
+	return OwnerRef{UserId: o.UserID, State: OwnerStateFormer}
 }
 
 func apiDueRule(r domain.DueRule) *DueRule {
@@ -112,7 +112,7 @@ func apiCloseConfig(cfg domain.CloseConfig, dir closing.Directory, f *closeFilte
 		if f == nil || f.metric(k) {
 			row.DueRule = apiDueRule(mc.Due)
 			if mc.Owner != "" {
-				o := ownerRef(dir, mc.Owner)
+				o := apiOwner(dir.Owner(mc.Owner))
 				row.Owner = &o
 			}
 		}
@@ -124,7 +124,7 @@ func apiCloseConfig(cfg domain.CloseConfig, dir closing.Directory, f *closeFilte
 		}
 		sort.Strings(subjects)
 		for _, sub := range subjects {
-			row.SubjectOwners = append(row.SubjectOwners, SubjectOwner{SubjectId: sub, Owner: ownerRef(dir, mc.BySubject[sub])})
+			row.SubjectOwners = append(row.SubjectOwners, SubjectOwner{SubjectId: sub, Owner: apiOwner(dir.Owner(mc.BySubject[sub]))})
 		}
 		if row.DueRule == nil && row.Owner == nil && len(row.SubjectOwners) == 0 {
 			continue
@@ -490,7 +490,7 @@ func (ci closeIndex) entryClose(row *EntryRow, metrics map[string]domain.Metric,
 		}
 		if a.Owner.Source != closing.FromNone && !seen[a.Owner.UserID] {
 			seen[a.Owner.UserID] = true
-			row.Owners = append(row.Owners, ownerRef(ci.dir, a.Owner.UserID))
+			row.Owners = append(row.Owners, apiOwner(a.Owner))
 		}
 		if a.Due.Source != closing.DueNone && (due.IsZero() || a.Due.Date.Before(due)) {
 			due = a.Due.Date
@@ -516,7 +516,7 @@ func (ci closeIndex) viewClose(v *ScorecardView, asOf period.Period) {
 		}
 		if asOf.Grain == period.Month {
 			if o := closing.OwnerOf(ci.cfg, ci.dir, row.MetricKey, row.SubjectId); o.Source != closing.FromNone {
-				ref := ownerRef(ci.dir, o.UserID)
+				ref := apiOwner(o)
 				row.Owner = &ref
 			}
 		}
