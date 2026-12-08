@@ -455,7 +455,6 @@ export function useInviteMember() {
 async function refreshClose(queryClient: ReturnType<typeof useQueryClient>, sc: string, config: CloseConfig) {
   queryClient.setQueryData(keys.closeConfig(sc), config)
   await Promise.all([
-    queryClient.invalidateQueries({ queryKey: keys.closeConfig(sc) }),
     queryClient.invalidateQueries({ queryKey: ['entry', sc] }),
     queryClient.invalidateQueries({ queryKey: ['view', sc] }),
   ])

@@ -47,6 +47,7 @@ interface Harness {
   afterAssign?: (config: CloseConfig) => CloseConfig
   assignFails?: () => Response
   putGate?: Promise<void>
+  gets: number
 }
 
 let h: Harness
@@ -54,10 +55,13 @@ let h: Harness
 beforeEach(() => {
   const fake = newAdminFake()
   fake.members.push(member('dev|contrib', 'Casey Contributor', 'casey@example.test', 'contributor'))
-  h = { config: storedConfig(), puts: [], assigns: [], changed: 3 }
+  h = { config: storedConfig(), puts: [], assigns: [], changed: 3, gets: 0 }
   server.use(
     ...adminHandlers(fake),
-    http.get(`${API}/v1/scorecards/sc-main/close-config`, () => HttpResponse.json(h.config)),
+    http.get(`${API}/v1/scorecards/sc-main/close-config`, () => {
+      h.gets++
+      return HttpResponse.json(h.config)
+    }),
     http.put(`${API}/v1/scorecards/sc-main/close-config`, async ({ request }) => {
       const body = (await request.json()) as {
         expectedRevision: number
@@ -148,11 +152,13 @@ describe('ClosePage', () => {
     await user.selectOptions(screen.getByLabelText(/^Default due date/), '5')
     await user.selectOptions(screen.getByLabelText('Due date for On-time delivery'), '3')
     await user.selectOptions(screen.getByLabelText('Due date for Defect rate'), '0')
+    const gets = h.gets
     await user.click(screen.getByRole('button', { name: 'Save due dates' }))
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Saved the due dates.'))
     expect(h.puts).toEqual([
       { dueRule: rule(5), metricDueRules: [{ metricKey: 'on_time_pct', dueRule: rule(3) }], expectedRevision: 4 },
     ])
+    expect(h.gets).toBe(gets)
   })
 
   it('saves twice in a row against the revision each save returned', async () => {
