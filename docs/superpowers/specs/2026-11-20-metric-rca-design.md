@@ -638,9 +638,12 @@ One component, `WhyButton` (`web/src/features/rca/WhyButton.tsx`). Text 12/16, 5
 | summary written | company-standing surfaces | `Why:` + the summary's first line, `truncate` (12, `ink/80`) | `Why {metric} is {display} in {period}: exec summary by {author}` (excerpt as description) |
 | summary missing, **admin** | company-standing surfaces | `Why?` + tag `Exec summary needed` (11/16 600, `text-status-r`, 1px `status-r` border, `rounded px-1.5`) | `… exec summary needed` |
 | summary missing, others | company-standing surfaces | `Why?` + tag `No exec summary yet` (11/16 600, `ink/70`, 1px dashed `ink/40` border) | `… no exec summary yet` |
-| stale | company-standing surfaces | as written + tag `Review` for admins | `… exec summary may be out of date` |
+| stale | company-standing surfaces | as written + tag `Review` for admins | admins: `… Review: exec summary may be out of date`; others: as written |
+| compact, summary missing | Monthly values | `Needed`, or `Why` when another month needs it | `Needed`: `… exec summary needed`, for everyone; `Why`: as the missing rows above |
 
 Unlike the earlier design, the missing tag shows to **everyone** on company-standing surfaces (the summary is required for the whole company and blocks the report); only admins get the call to action. `{subject}` is dropped when the surface names it.
+
+Every word a `WhyButton` shows, except the summary excerpt, is in its accessible name, so voice-control users can say what they see (WCAG 2.5.3). The excerpt is the summary's content, not the control's label, and is read as the description.
 
 Placement:
 
@@ -689,7 +692,7 @@ Mockup `why-edit-*.png`. The card's Exec summary section swaps to a form (focus 
 
 - `label` `Exec summary for Uptime, Oct 2026` (14/600); hint (12, `ink/70`) `Plain text, up to 280 characters, for executives. Say what drove the month and what is not explained.`
 - `textarea` (3 rows, grows to 6), counter `212 / 280` (code points of NFC text; `aria-live` only within 20); past the limit `12 over` (`text-status-r`) and Save disabled.
-- **Links (optional, up to 25)**: rows of `Title` + `https://…` (side by side ≥ 480px, stacked below), a 32px `Remove link` icon button, `Add link`; and **`Paste links`** (secondary 28px), which opens a textarea that takes several URLs, one per line: each valid https URL becomes a row whose title is pre-filled with the URL's last path segment (`INC-2041`, `88412`) or its host, editable; invalid lines are listed (`2 lines are not https links: …`) and not added; the 25 cap and the 16 KB budget are enforced with the spec's messages. The list shows a count `12 / 25 links`.
+- **Links (optional, up to 25)**: rows of `Title` + `https://…` (side by side ≥ 480px, stacked below), a 32px `Remove link` icon button, `Add link` (shown while fewer than 25 links are filled; it focuses the first blank row if there is one, else adds a row and focuses it, so there are never more than 25 rows); and **`Paste links`** (secondary 28px), which opens a textarea that takes several URLs, one per line: each valid https URL becomes a row whose title is pre-filled with the URL's last path segment (`INC-2041`, `88412`) or its host, editable; invalid lines are listed (`2 lines are not https links: …`) and not added; the 25 cap and the 16 KB budget are enforced with the spec's messages. The list shows a count `12 / 25 links`.
 - Hint (12) `Imported incidents and records appear under Attribution; add anything else as a link.`
 - Footer: `Save`, `Cancel`, and for an existing summary at the far left `Delete exec summary` (ghost, `text-status-r`) with a two-button confirm: `Delete this exec summary? Oct 2026 can't be published again until a new one is written. The audit log keeps it.` `Delete` / `Keep` (the second sentence only when the summary is required).
 - 409: `Someone else changed this exec summary while you were editing.` with `Show theirs` (the admin's text stays in a `Your text` block with `Copy`).

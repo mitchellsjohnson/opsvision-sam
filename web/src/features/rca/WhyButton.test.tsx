@@ -84,7 +84,7 @@ describe('WhyButton: exec summary states on company-standing surfaces', () => {
     const admin = renderButton({ summary: { ...written, state: 'stale', canEdit: true } })
     expect(screen.getByText('Review').className).toContain('border-status-y')
     expect(admin.button?.getAttribute('aria-label')).toBe(
-      'Why Uptime is 99.06% in Oct 2026: exec summary by Avery Admin. Exec summary may be out of date',
+      'Why Uptime is 99.06% in Oct 2026: exec summary by Avery Admin. Review: exec summary may be out of date',
     )
     admin.unmount()
     renderButton({ summary: { ...written, state: 'stale', canEdit: false } })
@@ -114,6 +114,62 @@ describe('WhyButton: the summary prefix on attention cards', () => {
   it('falls back to Why? where there is no summary state', () => {
     const { button } = renderButton({ prefix: 'summary' })
     expect(button?.textContent).toBe('Why?')
+  })
+})
+
+describe('WhyButton: WCAG 2.5.3 label in name', () => {
+  const states: [string, SummaryDisplay | undefined][] = [
+    ['attribution only', undefined],
+    ['missing, admin', { state: 'missing', canEdit: true }],
+    ['missing, admin, needed for another month', { state: 'missing', canEdit: true, neededFor: 'Jun 2026' }],
+    ['missing, viewer', { state: 'missing', canEdit: false }],
+    ['missing, viewer, needed for another month', { state: 'missing', canEdit: false, neededFor: 'Jun 2026' }],
+    ['written, admin', { ...written, canEdit: true }],
+    ['written, viewer', written],
+    ['stale, admin', { ...written, state: 'stale', canEdit: true }],
+    ['stale, viewer', { ...written, state: 'stale', canEdit: false }],
+  ]
+  const variants = [
+    { prefix: 'why', compact: false },
+    { prefix: 'summary', compact: false },
+    { prefix: 'why', compact: true },
+    { prefix: 'summary', compact: true },
+  ] as const
+  const cases = variants.flatMap((v) => states.map(([state, summary]) => ({ ...v, state, summary })))
+  const ignoringPunctuation = (s: string) => s.toLowerCase().replace(/[?:.,]/g, ' ').replace(/\s+/g, ' ').trim()
+
+  it.each(cases)('prefix $prefix, compact $compact, $state: the name holds each visible label but the excerpt, ignoring case and punctuation, in order', ({ prefix, compact, summary }) => {
+    renderButton({ prefix, compact, summary })
+    let name = ''
+    const button = screen.getByRole('button', {
+      name: (n) => {
+        name = n
+        return true
+      },
+    })
+    const excerpt = summary && summary.state !== 'missing' ? summary.excerpt : null
+    const labels = Array.from(button.childNodes, (n) => n.textContent ?? '').filter((t) => t !== excerpt)
+    expect(labels.length).toBeGreaterThan(0)
+    let from = 0
+    for (const label of labels) {
+      const at = ignoringPunctuation(name).indexOf(ignoringPunctuation(label), from)
+      expect(at, `"${label}" in "${name}"`).toBeGreaterThanOrEqual(0)
+      from = at + ignoringPunctuation(label).length
+    }
+  })
+
+  it('has no axe violations in any combination', async () => {
+    const { container } = render(
+      <div>
+        {cases.map(({ prefix, compact, summary }, i) => (
+          <WhyButton key={i} prefix={prefix} compact={compact} summary={summary} onOpen={() => {}} {...common} />
+        ))}
+      </div>,
+    )
+    // jsdom has no canvas or layout, so these two rules cannot run; the it.each above is the 2.5.3 check.
+    const results = await axe(container, { rules: { 'label-content-name-mismatch': { enabled: false }, 'color-contrast': { enabled: false } } })
+    expect(results.violations).toEqual([])
+    expect(results.incomplete.map((r) => r.id)).toEqual([])
   })
 })
 
