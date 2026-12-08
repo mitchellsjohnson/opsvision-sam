@@ -24,6 +24,11 @@ const (
 	subjectIDColumn  = "B"
 	firstValueColumn = 3
 	firstDataRow     = 4
+	// maxNameRunes bounds each name BuildSheet writes, well under the text an
+	// upload reader takes per cell, so a served sheet always opens again.
+	// ParseSheet reads only the ID and value columns and the meta sheet, so a
+	// cut name changes nothing it imports.
+	maxNameRunes = 1000
 )
 
 // Layout is a one-metric sheet: one row per subject, one column per measure
@@ -67,7 +72,7 @@ func BuildSheet(l Layout) []xlsx.OutSheet {
 	width := firstValueColumn - 1 + len(l.Columns)
 
 	title := make([]any, width)
-	title[0] = fmt.Sprintf("%s, FY%d. Type a number or NA in each cell to change. An import saves only the month selected on Enter data and lists differences in other months without saving them. A blank cell keeps the saved value. Do not edit the ID column.", l.MetricName, l.FiscalYear)
+	title[0] = fmt.Sprintf("%s, FY%d. Type a number or NA in each cell to change. An import saves only the month selected on Enter data and lists differences in other months without saving them. A blank cell keeps the saved value. Do not edit the ID column.", xlsx.Cut(l.MetricName, maxNameRunes), l.FiscalYear)
 	groups := make([]any, width)
 	headers := make([]any, width)
 	headers[0], headers[1] = "Subject", "ID (do not edit)"
@@ -84,7 +89,7 @@ func BuildSheet(l Layout) []xlsx.OutSheet {
 	for i, c := range l.Columns {
 		ci := firstValueColumn - 1 + i
 		if i == 0 || l.Columns[i-1].Measure != c.Measure {
-			groups[ci] = c.MeasureName
+			groups[ci] = xlsx.Cut(c.MeasureName, maxNameRunes)
 		}
 		headers[ci] = c.Label
 		meta = append(meta, []any{"column", xlsx.ColumnName(ci + 1), c.Measure, c.Period.String()})
@@ -93,7 +98,7 @@ func BuildSheet(l Layout) []xlsx.OutSheet {
 	rows := [][]any{title, groups, headers}
 	for _, s := range l.Rows {
 		row := make([]any, width)
-		row[0], row[1] = s.Name, s.ID
+		row[0], row[1] = xlsx.Cut(s.Name, maxNameRunes), s.ID
 		for i, c := range l.Columns {
 			r, ok := l.Values[Key{Measure: c.Measure, Subject: s.ID, Period: c.Period}]
 			if !ok {
