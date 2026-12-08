@@ -233,8 +233,9 @@ describe('RcaEditForm: races, deletes and drafts (Review Focus 2, 3)', () => {
 
   it('keeps focus on Save through a 409, holding it with aria-disabled while the save runs', async () => {
     let release = () => {}
+    const released = new Promise<void>((r) => (release = r))
     capturePut(async () => {
-      await new Promise<void>((r) => (release = r))
+      await released
       return HttpResponse.json(
         { error: { code: 'conflict', message: 'Someone else changed this exec summary while you were editing.' }, current: uptimeSummary },
         { status: 409 },
@@ -254,9 +255,11 @@ describe('RcaEditForm: races, deletes and drafts (Review Focus 2, 3)', () => {
   })
 
   it('keeps focus on Draft with SAM while SAM drafts and once the draft is ready', async () => {
+    let release = () => {}
+    const released = new Promise<void>((r) => (release = r))
     server.use(
       http.post(`${PUT_PATH}/draft`, async () => {
-        await delay(50)
+        await released
         return HttpResponse.json({ id: 'd1', pending: false, text: 'INC-2041 saturated the queue.', createdAt: '2026-11-20T12:00:00Z', warnings: [] }, { status: 202 })
       }),
     )
@@ -268,8 +271,11 @@ describe('RcaEditForm: races, deletes and drafts (Review Focus 2, 3)', () => {
     expect(draft.getAttribute('aria-disabled')).toBe('true')
     expect((draft as HTMLButtonElement).disabled).toBe(false)
     expect(document.activeElement).toBe(draft)
+    release()
     await screen.findByRole('region', { name: 'Suggested by SAM' })
     expect(document.activeElement).toBe(draft)
+    await waitFor(() => expect(draft.getAttribute('aria-disabled')).toBeNull())
+    expect(draft.textContent).toBe('Draft with SAM')
   })
 
   it('says only admins write exec summaries on a 403', async () => {
