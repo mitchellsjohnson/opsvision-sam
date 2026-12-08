@@ -113,6 +113,12 @@ func BuildSheet(l Layout) []xlsx.OutSheet {
 	}
 }
 
+// GridCells is the most cells a person can fill in on BuildSheet's data
+// sheet: every cell of its header and subject rows, across all its columns.
+func GridCells(l Layout) int {
+	return (firstDataRow - 1 + len(l.Rows)) * (firstValueColumn - 1 + len(l.Columns))
+}
+
 func naText(reason string) string {
 	if reason == "" {
 		return "NA"

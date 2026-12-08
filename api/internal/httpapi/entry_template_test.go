@@ -1,11 +1,9 @@
 package httpapi
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
 	"fmt"
-	"io"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -56,44 +54,45 @@ func TestEntryTemplateRefusesAMetricWiderThanASheetTakes(t *testing.T) {
 	e.expectError(t, 400, "invalid", e.tokens["t1-contributor"], "GET", "/scorecards/ops/entry/template?metric=wide&fiscalYear=2026", nil)
 }
 
-func TestEntryTemplateServesOnlySheetsAnImportTakesBack(t *testing.T) {
+func TestEntryTemplateServesOnlySheetsAnImportTakesBackFilledIn(t *testing.T) {
 	e := newTestEnv(t)
 	seedEntry(t, e)
 	c := e.tokens["t1-contributor"]
-	_, raw, _ := e.template(t, c, "on_time_pct", 2026)
-	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
-	if err != nil {
-		t.Fatal(err)
+	wb, _, _ := e.template(t, c, "on_time_pct", 2026)
+	sh := wb.Sheets[0]
+	rowNums := sh.RowNumbers()
+	last, width := rowNums[len(rowNums)-1], 0
+	for sh.Cells[columnLetters(width+1)+"3"].Text != "" {
+		width++
 	}
-	most := 0
-	for _, f := range zr.File {
-		if !strings.HasPrefix(f.Name, "xl/worksheets/") {
-			continue
+	grid := last * width
+	filled := map[string]any{}
+	for r := 1; r <= last; r++ {
+		for col := 1; col <= width; col++ {
+			ref := columnLetters(col) + strconv.Itoa(r)
+			if _, ok := sh.Cells[ref]; ok {
+				continue
+			}
+			if r < 4 {
+				filled[ref] = "note"
+			} else {
+				filled[ref] = 1.0
+			}
 		}
-		rc, err := f.Open()
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, err := io.ReadAll(rc)
-		rc.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
-		most = max(most, strings.Count(string(b), "<c "))
+	}
+	if len(filled) == 0 {
+		t.Fatal("the sheet has no blank cell, so filling it in proves nothing")
 	}
 	old := entryImportLimits
 	t.Cleanup(func() { entryImportLimits = old })
 
-	entryImportLimits.MaxCells = most
-	_, raw, _ = e.template(t, c, "on_time_pct", 2026)
-	id := e.upload(t, c, raw)
-	if pv := e.preview(t, c, id, "2026-M10"); pv.Counts.Problems != 0 {
-		t.Errorf("the unchanged sheet of %d cells previews with problems: %+v", most, pv.Problems)
-	}
+	entryImportLimits.MaxCells = grid
+	wb, _, _ = e.template(t, c, "on_time_pct", 2026)
+	e.preview(t, c, e.upload(t, c, edit(t, wb, filled)), "2026-M10")
 
-	entryImportLimits.MaxCells = most - 1
+	entryImportLimits.MaxCells = grid - 1
 	got := e.expectError(t, 400, "invalid", c, "GET", "/scorecards/ops/entry/template?metric=on_time_pct&fiscalYear=2026", nil)
-	if len(got.Error.Details) != 1 || !strings.Contains(got.Error.Details[0].Message, fmt.Sprintf("would have %d cells, more than an import from Enter data takes (%d)", most, most-1)) {
-		t.Errorf("error = %+v, want it to say the sheet has more cells than an import takes", got.Error)
+	if len(got.Error.Details) != 1 || !strings.Contains(got.Error.Details[0].Message, fmt.Sprintf("would have %d cells when filled in, more than an import from Enter data takes (%d)", grid, grid-1)) {
+		t.Errorf("error = %+v, want it to say the filled-in sheet has more cells than an import takes", got.Error)
 	}
 }
