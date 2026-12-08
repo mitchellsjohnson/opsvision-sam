@@ -36,8 +36,7 @@ elif [ -f .denylist ]; then
   terms="$(cat .denylist)"
 fi
 
-# Drop CR characters, trim blanks around each term, and drop blank lines (an
-# empty pattern would match everything).
+# An empty pattern would match everything, so blank lines go.
 terms="$(printf '%s\n' "$terms" | tr -d '\r' | sed -e 's/^[[:blank:]]*//' -e 's/[[:blank:]]*$//' -e '/^[[:space:]]*$/d')"
 
 if [ -z "$terms" ] && [ "$quiet" -eq 1 ]; then

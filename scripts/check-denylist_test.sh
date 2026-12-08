@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Test for scripts/check-denylist.sh. Run: bash scripts/check-denylist_test.sh
 set -u
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-denylist.sh"
 FAILED=0
@@ -98,6 +99,16 @@ out="$(OPSVISION_DENYLIST="$(printf 'other-term\r\n  zz-canary-term-7f3a\t\r\nla
 rc=$?
 if [ "$rc" -eq 1 ]; then pass "CRLF list with a padded middle term exits 1"; else fail "CRLF list with a padded middle term: expected exit 1, got $rc"; fi
 if [ "$out" = "$PERIOD_FILE:1:zz-canary-term-7f3a" ]; then pass "CRLF list with a padded middle term matches the bare name"; else fail "CRLF list with a padded middle term: output is not the trimmed file:line:term"; fi
+
+printf 'other-term\r\n  zz-canary-term-7f3a\t\r\n' > .denylist
+out="$(env -u OPSVISION_DENYLIST bash "$SCRIPT" "$PERIOD_FILE" 2>/dev/null)"
+rc=$?
+if [ "$rc" -eq 1 ]; then pass ".denylist file exits 1"; else fail ".denylist file: expected exit 1, got $rc"; fi
+if [ "$out" = "$PERIOD_FILE:1:zz-canary-term-7f3a" ]; then pass ".denylist file matches the bare name"; else fail ".denylist file: output is not the trimmed file:line:term"; fi
+OPSVISION_DENYLIST=definitely-absent-term bash "$SCRIPT" "$PERIOD_FILE" >/dev/null 2>&1
+rc=$?
+if [ "$rc" -eq 0 ]; then pass "OPSVISION_DENYLIST wins over .denylist"; else fail "OPSVISION_DENYLIST over .denylist: expected exit 0, got $rc"; fi
+rm -f .denylist
 
 NO_TERMS_MSG='check-denylist: the denylist has no terms, so nothing was scanned'
 out="$(OPSVISION_DENYLIST="$(printf '  \n\t\n')" bash "$SCRIPT" --quiet 2>&1)"
