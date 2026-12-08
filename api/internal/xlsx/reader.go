@@ -977,6 +977,21 @@ func canonicalRef(ref string) string {
 	return ref
 }
 
+// ColumnNumber parses upper-case column letters such as "AB" into a 1-based
+// column number, refusing any other text and a column past the last one.
+func ColumnNumber(s string) (int, bool) {
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] < 'A' || s[i] > 'Z' {
+			return 0, false
+		}
+		if n = n*26 + int(s[i]-'A'+1); n > maxCol {
+			return 0, false
+		}
+	}
+	return n, n > 0
+}
+
 // ColumnName converts a 1-based column number to letters (1 -> A, 27 -> AA).
 func ColumnName(n int) string {
 	var b []byte

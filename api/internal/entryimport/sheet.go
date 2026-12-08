@@ -155,7 +155,6 @@ func metaSheet(wb *xlsx.Workbook) *xlsx.Sheet {
 var ErrOtherScorecard = errors.New("this sheet is for another scorecard")
 
 type metaColumn struct {
-	col     string
 	num     int
 	measure string
 	period  period.Period
@@ -200,7 +199,7 @@ func ParseSheet(wb *xlsx.Workbook, scorecardID string) (Offer, error) {
 	}
 	kv := map[string][]string{}
 	var cols []metaColumn
-	seenCol := map[string]bool{}
+	seenCol := map[int]bool{}
 	for _, r := range ms.RowNumbers() {
 		key := cellText(ms, "A", r)
 		vals := []string{cellText(ms, "B", r), cellText(ms, "C", r), cellText(ms, "D", r)}
@@ -209,19 +208,19 @@ func ParseSheet(wb *xlsx.Workbook, scorecardID string) (Offer, error) {
 			continue
 		}
 		col := strings.ToUpper(vals[0])
+		num, ok := xlsx.ColumnNumber(col)
 		per, err := period.Parse(vals[2])
-		if !validColumn(col) || vals[1] == "" || err != nil {
+		if !ok || vals[1] == "" || err != nil {
 			return Offer{}, fmt.Errorf("%s!A%d does not describe a column", MetaSheet, r)
 		}
-		if seenCol[col] {
+		if seenCol[num] {
 			return Offer{}, fmt.Errorf("%s names column %s twice", MetaSheet, col)
 		}
-		seenCol[col] = true
+		seenCol[num] = true
 		if len(cols) == MaxColumns {
 			return Offer{}, fmt.Errorf("%s names more than %d columns; download a new sheet from Enter data", MetaSheet, MaxColumns)
 		}
-		num, _, _ := xlsx.SplitRef(col + "1")
-		cols = append(cols, metaColumn{col: col, num: num, measure: vals[1], period: per})
+		cols = append(cols, metaColumn{num: num, measure: vals[1], period: per})
 	}
 	meta := func(k string) string {
 		if v, ok := kv[k]; ok {
@@ -237,7 +236,7 @@ func ParseSheet(wb *xlsx.Workbook, scorecardID string) (Offer, error) {
 	}
 	idCol := strings.ToUpper(meta("subjectIdColumn"))
 	firstRow, err := strconv.Atoi(meta("firstDataRow"))
-	if !validColumn(idCol) || err != nil || firstRow < 1 {
+	if _, ok := xlsx.ColumnNumber(idCol); !ok || err != nil || firstRow < 1 {
 		return Offer{}, fmt.Errorf("%s does not say where the data starts", MetaSheet)
 	}
 	var data *xlsx.Sheet
@@ -284,7 +283,7 @@ func ParseSheet(wb *xlsx.Workbook, scorecardID string) (Offer, error) {
 		var cells []Cell
 		for _, p := range byRow[r] {
 			mc := cols[p.col]
-			origin := sheet + "!" + mc.col + rowText
+			origin := sheet + "!" + xlsx.ColumnName(mc.num) + rowText
 			reading, ok, msg := readCell(p.cell)
 			switch {
 			case msg != "":
@@ -303,12 +302,9 @@ func ParseSheet(wb *xlsx.Workbook, scorecardID string) (Offer, error) {
 }
 
 var (
-	colRe    = regexp.MustCompile(`^[A-Z]{1,3}$`)
 	numberRe = regexp.MustCompile(`^-?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)$`)
 	naRe     = regexp.MustCompile(`(?is)^(?:n/?a)(?:\s*[:\-]\s*(.*))?$`)
 )
-
-func validColumn(s string) bool { return colRe.MatchString(s) }
 
 func readCell(c xlsx.Cell) (r Reading, ok bool, msg string) {
 	if c.Number != nil {

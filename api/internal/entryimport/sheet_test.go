@@ -169,6 +169,8 @@ func TestParseSheetRefusesAnUnusableMetaSheet(t *testing.T) {
 		{"data sheet", func(m [][]any) [][]any { m[5][1] = "Gone"; return m }, `"Gone" is missing`},
 		{"first row", func(m [][]any) [][]any { m[7][1] = "zero"; return m }, "where the data starts"},
 		{"column", func(m [][]any) [][]any { m[8][3] = "someday"; return m }, "does not describe a column"},
+		{"column past the last one", func(m [][]any) [][]any { m[8][1] = "XFE"; return m }, "does not describe a column"},
+		{"subject ID column past the last one", func(m [][]any) [][]any { m[6][1] = "XFE"; return m }, "where the data starts"},
 		{"repeated column", func(m [][]any) [][]any { m[9][1] = m[8][1]; return m }, "names column C twice"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

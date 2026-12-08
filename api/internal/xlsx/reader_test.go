@@ -728,3 +728,16 @@ func TestACellOverTheTextLimitNamesItsSheetAndCell(t *testing.T) {
 	}
 	mustContain(t, err, "xl/worksheets/sheet1.xml", "cell B3 holds more than 9 bytes of text")
 }
+
+func TestColumnNumber(t *testing.T) {
+	for in, want := range map[string]int{"A": 1, "Z": 26, "AA": 27, "XFD": 16384} {
+		if got, ok := ColumnNumber(in); !ok || got != want {
+			t.Errorf("ColumnNumber(%q) = %d, %v, want %d", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"", "XFE", "ZZZ", "AAAA", "a", "A1", "A "} {
+		if got, ok := ColumnNumber(in); ok {
+			t.Errorf("ColumnNumber(%q) = %d, want it refused", in, got)
+		}
+	}
+}
