@@ -15,6 +15,7 @@ import (
 	"opsvision/internal/domain"
 	"opsvision/internal/importer"
 	"opsvision/internal/objects"
+	"opsvision/internal/periodlock"
 	"opsvision/internal/store"
 	"opsvision/internal/xlsx"
 )
@@ -357,6 +358,11 @@ func (s *Server) ApplyImport(ctx context.Context, req ApplyImportRequestObject) 
 		return nil, badRequest("the change set no longer fits the methodology; parse the import again", problemList...)
 	}
 
+	locks, err := periodlock.Load(ctx, s.store, tenantID, stored.ScorecardID)
+	if err != nil {
+		return nil, err
+	}
+
 	res, err := changeset.ApplyVia(ctx, s.store, tenantID, stored.ScorecardID, cs, p.UserID, p.Channel)
 	if err != nil {
 		return nil, fmt.Errorf("httpapi: apply import %s: %w", im.ID, err)
@@ -366,6 +372,11 @@ func (s *Server) ApplyImport(ctx context.Context, req ApplyImportRequestObject) 
 		return nil, err
 	}
 	// changeset.Apply records the import.apply audit entry itself.
+	if res.DataPoints+res.Overrides > 0 {
+		if err := s.auditLockedWrites(ctx, p, stored.ScorecardID, revisionImportApply, im.ID, locks, points(cs.Data), cs.Overrides); err != nil {
+			return nil, err
+		}
+	}
 
 	counts := ImportCounts{DataPoints: res.DataPoints, Overrides: res.Overrides, VersionText: res.VersionText, LegacyNotes: len(cs.Notes)}
 	findings := append(slices.Clone(cs.Findings), res.Findings...)

@@ -9,11 +9,9 @@ import (
 	"opsvision/internal/store"
 )
 
-func never(period.Period) bool { return false }
-
 func (f *fixture) recalc(use []CellRef) []store.DataWrite {
 	f.t.Helper()
-	ws, err := Recalculate(f.ctx, f.st, acme, scID, never, use)
+	ws, err := Recalculate(f.ctx, f.st, acme, scID, use, nil)
 	if err != nil {
 		f.t.Fatalf("Recalculate: %v", err)
 	}
@@ -273,7 +271,7 @@ func TestApplyRecalculatesEveryScorecard(t *testing.T) {
 			t.Errorf("scorecard %s: epics_on_time checkout October missing or wrong in %+v", sc, pts)
 		}
 	}
-	if ws, err := Recalculate(f.ctx, f.st, acme, "sc2", never, nil); err != nil || len(ws) != 0 {
+	if ws, err := Recalculate(f.ctx, f.st, acme, "sc2", nil, nil); err != nil || len(ws) != 0 {
 		t.Errorf("sc2 recalculation after apply = %+v, %v; want nothing to do", ws, err)
 	}
 }

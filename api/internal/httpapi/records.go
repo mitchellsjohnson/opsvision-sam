@@ -22,6 +22,7 @@ import (
 	"opsvision/internal/formula"
 	"opsvision/internal/objects"
 	"opsvision/internal/period"
+	"opsvision/internal/periodlock"
 	"opsvision/internal/rca"
 	"opsvision/internal/recordimport"
 	"opsvision/internal/records"
@@ -1043,13 +1044,14 @@ func apiRecordsPreview(p recordimport.Plan) RecordsPreview {
 		PlanId: p.Snapshot.ID,
 		Counts: apiRecordCounts(p.Counts),
 		Story: RecordStory{
-			NothingChanged: p.Story.NothingChanged,
-			SameRecords:    p.Story.SameRecords,
-			Lines:          apiStoryLines(p.Story.Lines),
-			More:           p.Story.More,
-			Typed:          make([]TypedVsRecords, 0, len(p.Story.Typed)),
-			LockedWaiting:  apiStoryLines(p.Story.LockedWaiting),
-			Warnings:       strs(p.Story.Warnings),
+			NothingChanged:    p.Story.NothingChanged,
+			SameRecords:       p.Story.SameRecords,
+			Lines:             apiStoryLines(p.Story.Lines),
+			More:              p.Story.More,
+			Typed:             make([]TypedVsRecords, 0, len(p.Story.Typed)),
+			LockedWaiting:     apiStoryLines(p.Story.LockedWaiting),
+			LockedWaitingMore: p.Story.LockedWaitingMore,
+			Warnings:          strs(p.Story.Warnings),
 		},
 		Problems:       make([]RecordRowProblem, 0, len(p.Problems)),
 		Unmatched:      apiSubjectSuggestions(p.Unmatched),
@@ -1366,7 +1368,7 @@ func (s *Server) ListRecordContributions(ctx context.Context, req ListRecordCont
 	if err != nil {
 		return nil, err
 	}
-	acc := newAccess(p, in)
+	acc := newAccess(p, in, periodlock.Set{})
 	if _, ok := acc.unitOf(q.Subject); !ok {
 		return nil, notFound("subject not found")
 	}

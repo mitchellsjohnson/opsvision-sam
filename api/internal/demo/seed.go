@@ -1563,7 +1563,7 @@ func seedRecords(ctx context.Context, st store.Store) error {
 // seedDerived writes the values the records give the derived measures, as an
 // import would have left them.
 func seedDerived(ctx context.Context, st store.Store, tenant domain.Tenant) error {
-	writes, err := recordimport.Recalculate(ctx, st, tenant, ScorecardID, func(period.Period) bool { return false }, nil)
+	writes, err := recordimport.Recalculate(ctx, st, tenant, ScorecardID, nil, nil)
 	if err != nil {
 		return fmt.Errorf("demo: derive from records: %w", err)
 	}

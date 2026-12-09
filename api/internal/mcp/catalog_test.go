@@ -23,6 +23,10 @@ var secretOps = []string{
 // delete and SAM's drafts.
 var summaryOps = []string{"deleteMetricSummary", "draftMetricSummary", "getMetricSummaryDraft"}
 
+// lockOps are the period lock operations MCP leaves out: the unlock, which
+// reopens a month to edits.
+var lockOps = []string{"unlockPeriod"}
+
 var fileOps = []string{"getEntryTemplate"}
 
 // webAppOps grant roles, create tenants or change the assistant settings.
@@ -63,7 +67,7 @@ func TestCatalogHasOneToolPerOperation(t *testing.T) {
 		for _, op := range spec.Paths.Value(path).Operations() {
 			name := mcp.SnakeCase(op.OperationID)
 			excluded := func(t string) bool { return mcp.SnakeCase(t) == name }
-			if !slices.ContainsFunc(secretOps, excluded) && !slices.ContainsFunc(summaryOps, excluded) && !slices.ContainsFunc(fileOps, excluded) && !slices.ContainsFunc(webAppOps, excluded) {
+			if !slices.ContainsFunc(secretOps, excluded) && !slices.ContainsFunc(summaryOps, excluded) && !slices.ContainsFunc(lockOps, excluded) && !slices.ContainsFunc(fileOps, excluded) && !slices.ContainsFunc(webAppOps, excluded) {
 				want = append(want, name)
 			}
 		}

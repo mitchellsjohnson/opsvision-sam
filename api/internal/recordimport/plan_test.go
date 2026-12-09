@@ -733,7 +733,7 @@ func TestOrphanRevisionsIgnored(t *testing.T) {
 	if again.Counts != (Counts{New: 1}) {
 		t.Errorf("counts = %+v, want CHK-1 new (its only revision is an orphan)", again.Counts)
 	}
-	ws, err := Recalculate(f.ctx, f.st, acme, scID, never, nil)
+	ws, err := Recalculate(f.ctx, f.st, acme, scID, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

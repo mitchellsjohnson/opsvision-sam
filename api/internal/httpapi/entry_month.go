@@ -9,11 +9,15 @@ import (
 	"opsvision/internal/engine"
 	"opsvision/internal/entryimport"
 	"opsvision/internal/period"
+	"opsvision/internal/periodlock"
 )
 
-func writeDenial(acc *access, vi *versionIndex, admin bool, subjectID, measure string, month period.Period) entryimport.Denial {
+func writeDenial(acc *access, vi *versionIndex, admin bool, subjectID, measure string, endMonth period.Period) entryimport.Denial {
+	_, locked := acc.locks.Covering(endMonth)
 	switch {
-	case !acc.canWrite(subjectID, vi.uses[measure], month):
+	case locked && !admin:
+		return entryimport.DeniedLocked
+	case !acc.canWrite(subjectID, vi.uses[measure], endMonth):
 		return entryimport.DeniedScope
 	case vi.derived(measure) && !admin:
 		return entryimport.DeniedDerived
@@ -52,14 +56,18 @@ func (s *Server) loadEntryMonth(ctx context.Context, p auth.Principal, scorecard
 	if err != nil {
 		return nil, err
 	}
-	return entryMonthOf(p, in, month), nil
+	locks, err := periodlock.Load(ctx, s.store, p.Tenant.ID, scorecardID)
+	if err != nil {
+		return nil, err
+	}
+	return entryMonthOf(p, in, locks, month), nil
 }
 
 // entryMonthOf lists the slots Enter data shows the caller in month. A
 // quarterly, half-year or yearly metric is entered in the last month of its
 // period, and its slots carry that period rather than the month.
-func entryMonthOf(p auth.Principal, in *engine.Input, month period.Period) *entryMonth {
-	em := &entryMonth{in: in, acc: newAccess(p, in), month: month}
+func entryMonthOf(p auth.Principal, in *engine.Input, locks periodlock.Set, month period.Period) *entryMonth {
+	em := &entryMonth{in: in, acc: newAccess(p, in, locks), month: month}
 	vi, ok := newVersionLookup(in).at(month)
 	if !ok {
 		return em

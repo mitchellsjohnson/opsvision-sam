@@ -95,6 +95,10 @@ func TestKeys(t *testing.T) {
 		{"RCA SK period prefix", rcaPeriodPrefix(m), "RCA#2026-03#2026-M03#"},
 		{"RCA range low", rcaLo, "RCA#2025-11#"},
 		{"RCA range high", rcaHi, "RCA#2026-10#~"},
+
+		{"period lock SK", periodLockSK("sc1", period.Period{Grain: period.Month, FY: 2026, Index: 10}), "LOCK#sc1#2026-M10"},
+		{"period lock SK single digit month", periodLockSK("sc1", m), "LOCK#sc1#2026-M03"},
+		{"period lock SK prefix", periodLockPrefix("sc1"), "LOCK#sc1#"},
 	}
 	for _, c := range cases {
 		if c.got != c.want {
@@ -121,6 +125,7 @@ func TestSKPrefixes(t *testing.T) {
 		prefixLayout:      "LAYOUT#",
 		prefixLayoutDef:   "LAYOUTDEFAULT#",
 		prefixPreferences: "PREFS#",
+		prefixPeriodLock:  "LOCK#",
 	}
 	for got, want := range cases {
 		if got != want {

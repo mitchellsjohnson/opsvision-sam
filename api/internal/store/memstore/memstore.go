@@ -93,6 +93,7 @@ type tenantData struct {
 	threads         map[threadKey]*storedThread
 	drafts          map[draftKey]domain.AssistantDraft
 	rcas            map[rcaKey]domain.CellRCA
+	locks           map[lockKey]domain.PeriodLock
 }
 
 type snapshotKey struct{ recordType, id string }
@@ -616,11 +617,22 @@ func live(h []domain.DataPoint) *domain.DataPoint {
 
 // PutDataPoints implements store.DataStore. The batch is applied to scratch
 // histories first, so writes later in a batch see earlier ones, and nothing is
-// stored unless every write passes its revision check.
-func (s *Store) PutDataPoints(_ context.Context, tenantID, scorecardID string, pts []store.DataWrite) ([]domain.DataPoint, error) {
+// stored unless every write passes its revision check and every guard holds.
+func (s *Store) PutDataPoints(_ context.Context, tenantID, scorecardID string, pts []store.DataWrite, guards ...store.WriteGuard) ([]domain.DataPoint, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	td := s.tenant(tenantID)
+	if slices.Contains(guards, store.RequireUnlocked) {
+		var locked []period.Period
+		for _, m := range store.WriteMonths(pts) {
+			if _, ok := td.locks[lockKey{scorecardID, m}]; ok {
+				locked = append(locked, m)
+			}
+		}
+		if len(locked) > 0 {
+			return nil, &store.PeriodLockedError{Months: locked}
+		}
+	}
 	sd := td.scorecardData(scorecardID)
 
 	scratch := map[pointKey][]domain.DataPoint{}

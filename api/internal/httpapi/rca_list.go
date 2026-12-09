@@ -14,6 +14,7 @@ import (
 	"opsvision/internal/engine"
 	"opsvision/internal/objects"
 	"opsvision/internal/period"
+	"opsvision/internal/periodlock"
 	"opsvision/internal/report"
 )
 
@@ -310,7 +311,7 @@ func (s *Server) loadFrozen(ctx context.Context, p auth.Principal, sc string, pe
 	if err != nil {
 		return frozen{}, err
 	}
-	return frozen{doc: doc, acc: newAccess(p, in), root: reportRoot(in, month), month: month,
+	return frozen{doc: doc, acc: newAccess(p, in, periodlock.Set{}), root: reportRoot(in, month), month: month,
 		admin: auth.Can(p, auth.ActionTenantAdmin, auth.Resource{}, nil, period.Period{})}, nil
 }
 

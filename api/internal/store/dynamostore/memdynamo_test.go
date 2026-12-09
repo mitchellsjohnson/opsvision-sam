@@ -132,7 +132,11 @@ func (d *memDynamo) DeleteItem(_ context.Context, in *dynamodb.DeleteItemInput, 
 	if !ok {
 		return nil, &types.ConditionalCheckFailedException{}
 	}
+	old := d.items[idOf(in.Key)]
 	delete(d.items, idOf(in.Key))
+	if in.ReturnValues == types.ReturnValueAllOld {
+		return &dynamodb.DeleteItemOutput{Attributes: old}, nil
+	}
 	return &dynamodb.DeleteItemOutput{}, nil
 }
 
@@ -294,6 +298,11 @@ func (d *memDynamo) TransactWriteItems(_ context.Context, in *dynamodb.TransactW
 			key, cond, names, values = it.Put.Item, it.Put.ConditionExpression, it.Put.ExpressionAttributeNames, it.Put.ExpressionAttributeValues
 		case it.Delete != nil:
 			key, cond, names, values = it.Delete.Key, it.Delete.ConditionExpression, it.Delete.ExpressionAttributeNames, it.Delete.ExpressionAttributeValues
+		case it.ConditionCheck != nil:
+			if it.ConditionCheck.ConditionExpression == nil {
+				return nil, fmt.Errorf("memDynamo: ValidationException: a condition check needs a condition")
+			}
+			key, cond, names, values = it.ConditionCheck.Key, it.ConditionCheck.ConditionExpression, it.ConditionCheck.ExpressionAttributeNames, it.ConditionCheck.ExpressionAttributeValues
 		default:
 			return nil, fmt.Errorf("memDynamo: unsupported transaction item")
 		}

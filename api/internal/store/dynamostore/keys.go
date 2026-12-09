@@ -61,6 +61,7 @@ const (
 	prefixThreadMsg     = "AMSG#"
 	prefixDraft         = "ADRAFT#"
 	prefixRCA           = "RCA#"
+	prefixPeriodLock    = "LOCK#"
 
 	versionMarker = "#VER#"
 )
@@ -194,6 +195,11 @@ func rcaSK(p period.Period, metric, subject string) string {
 // from's first month through to's last month; '~' sorts after every period.
 func rcaRangeBounds(from, to period.Period) (lo, hi string) {
 	return prefixRCA + rcaMonth(store.RCAPeriodStart(from)) + "#", prefixRCA + rcaMonth(store.RCAPeriodEnd(to)) + "#~"
+}
+
+func periodLockPrefix(scID string) string { return prefixPeriodLock + scID + "#" }
+func periodLockSK(scID string, month period.Period) string {
+	return periodLockPrefix(scID) + month.String()
 }
 
 // auditPK is the partition of one calendar month (UTC) of audit entries.

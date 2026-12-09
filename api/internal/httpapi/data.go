@@ -19,6 +19,7 @@ import (
 	"opsvision/internal/formula"
 	"opsvision/internal/orgtree"
 	"opsvision/internal/period"
+	"opsvision/internal/periodlock"
 	"opsvision/internal/recordimport"
 	"opsvision/internal/records"
 	"opsvision/internal/store"
@@ -143,10 +144,11 @@ type access struct {
 	p     auth.Principal
 	tree  *orgtree.Tree
 	items map[string]domain.TrackedItem
+	locks periodlock.Set
 }
 
-func newAccess(p auth.Principal, in *engine.Input) *access {
-	a := &access{p: p, tree: in.Tree, items: make(map[string]domain.TrackedItem, len(in.Items))}
+func newAccess(p auth.Principal, in *engine.Input, locks periodlock.Set) *access {
+	a := &access{p: p, tree: in.Tree, items: make(map[string]domain.TrackedItem, len(in.Items)), locks: locks}
 	for _, it := range in.Items {
 		a.items[it.ID] = it
 	}
@@ -229,11 +231,14 @@ type writeSet struct {
 	vers    *versionLookup
 	writes  []store.DataWrite
 	periods []period.Period
+	guards  []store.WriteGuard
 }
 
 // prepareWrites validates every write of a batch and authorizes the caller
-// for each. Validation problems are a 400 with per-row details; any row the
-// caller may not write makes the whole batch a 403 that lists those rows.
+// for each. A caller without the contributor or admin role is a 403; then
+// validation problems are a 400 with per-row details; then a non-admin row in
+// a locked month makes the whole batch a 409 period_locked, and any other row
+// the caller may not write a 403, each listing those rows.
 // withData also loads the stored data of the affected fiscal years (and the
 // year before each), which a preview recomputes against.
 func (s *Server) prepareWrites(ctx context.Context, p auth.Principal, scorecardID string, body *DataBatchRequest, withData bool) (*writeSet, error) {
@@ -314,9 +319,15 @@ func (s *Server) prepareWrites(ctx context.Context, p auth.Principal, scorecardI
 	if err != nil {
 		return nil, err
 	}
-	ws.in, ws.acc, ws.vers = in, newAccess(p, in), newVersionLookup(in)
+	locks, err := periodlock.Load(ctx, s.store, p.Tenant.ID, scorecardID)
+	if err != nil {
+		return nil, err
+	}
+	ws.in, ws.acc, ws.vers = in, newAccess(p, in, locks), newVersionLookup(in)
 
-	var forbiddenRows []detail
+	admin := p.Membership.Role == domain.RoleAdmin
+	var forbiddenRows, lockedRows []detail
+	var lockedPeriods []period.Period
 	for i, w := range ws.writes {
 		path := indexPath("writes", i)
 		per := ws.periods[i]
@@ -333,9 +344,11 @@ func (s *Server) prepareWrites(ctx context.Context, p auth.Principal, scorecardI
 		if len(pr.list) > 0 {
 			continue
 		}
-		admin := p.Membership.Role == domain.RoleAdmin
 		denial := writeDenial(ws.acc, vi, admin, w.Point.SubjectID, w.Point.MeasureKey, month)
 		switch {
+		case denial == entryimport.DeniedLocked:
+			lockedRows = append(lockedRows, detail{Path: path, Message: month.String() + " is locked"})
+			lockedPeriods = append(lockedPeriods, per)
 		case denial == entryimport.DeniedScope:
 			forbiddenRows = append(forbiddenRows, detail{Path: path, Message: fmt.Sprintf("not permitted to write %s for %s", w.Point.MeasureKey, w.Point.SubjectID)})
 		case w.Delete && !admin:
@@ -347,9 +360,13 @@ func (s *Server) prepareWrites(ctx context.Context, p auth.Principal, scorecardI
 	if err := pr.err(); err != nil {
 		return nil, err
 	}
+	if len(lockedRows) > 0 {
+		return nil, refuseLocked(locks.Months(lockedPeriods...), lockedRows)
+	}
 	if len(forbiddenRows) > 0 {
 		return nil, &apiError{status: http.StatusForbidden, code: codeForbidden, message: "you may not write one or more of these data points", details: forbiddenRows}
 	}
+	ws.guards = lockGuards(admin)
 	return ws, nil
 }
 
@@ -421,7 +438,7 @@ func (s *Server) BatchSaveData(ctx context.Context, req BatchSaveDataRequestObje
 		return nil, err
 	}
 
-	saved, err := s.store.PutDataPoints(ctx, p.Tenant.ID, sc.ID, ws.writes)
+	saved, err := s.store.PutDataPoints(ctx, p.Tenant.ID, sc.ID, ws.writes, ws.guards...)
 	var ce *store.ConflictError
 	if errors.As(err, &ce) {
 		out := DataBatchConflicts{Conflicts: make([]DataConflict, 0, len(ce.Conflicts))}
@@ -452,6 +469,9 @@ func (s *Server) BatchSaveData(ctx context.Context, req BatchSaveDataRequestObje
 	if err := s.audit(ctx, p, p.Tenant.ID, "data.batch", "scorecard", sc.ID, nil, after); err != nil {
 		return nil, err
 	}
+	if err := s.auditLockedWrites(ctx, p, sc.ID, revisionDataBatch, "", ws.acc.locks, saved, nil); err != nil {
+		return nil, err
+	}
 
 	// A cleared derived value comes back from records at once. The clear
 	// stands if that fails; the next upload or publish recalculates.
@@ -469,18 +489,19 @@ func (s *Server) BatchSaveData(ctx context.Context, req BatchSaveDataRequestObje
 
 // restoreCleared recalculates a scorecard's derived values when the batch
 // cleared a derived measure's point, and returns the points written, by
-// writeKey.
+// writeKey. In a locked month only the cells the batch cleared are
+// recalculated.
 func (s *Server) restoreCleared(ctx context.Context, p auth.Principal, scorecardID string, ws *writeSet) (map[string]domain.DataPoint, error) {
-	cleared := false
+	var cleared []recordimport.CellRef
 	for i, w := range ws.writes {
 		if vi, ok := ws.vers.at(ws.periods[i]); ok && w.Delete && vi.derived(w.Point.MeasureKey) {
-			cleared = true
+			cleared = append(cleared, recordimport.CellRef{MeasureKey: w.Point.MeasureKey, SubjectID: w.Point.SubjectID, Period: w.Point.Period})
 		}
 	}
-	if !cleared {
+	if len(cleared) == 0 {
 		return nil, nil
 	}
-	writes, err := recordimport.Recalculate(ctx, s.store, *p.Tenant, scorecardID, func(period.Period) bool { return false }, nil)
+	writes, err := recordimport.Recalculate(ctx, s.store, *p.Tenant, scorecardID, nil, cleared)
 	if err != nil || len(writes) == 0 {
 		return nil, err
 	}
@@ -644,7 +665,7 @@ func (s *Server) GetDataHistory(ctx context.Context, req GetDataHistoryRequestOb
 	if err != nil {
 		return nil, err
 	}
-	acc := newAccess(p, in)
+	acc := newAccess(p, in, periodlock.Set{})
 	if _, ok := acc.unitOf(req.Params.Subject); !ok {
 		return nil, notFound("subject not found")
 	}
@@ -756,6 +777,10 @@ func (s *Server) GetDataEntry(ctx context.Context, req GetDataEntryRequestObject
 		return nil, err
 	}
 	grid := EntryGrid{Period: month.String(), Rows: []EntryRow{}}
+	if l, locked := em.acc.locks.Covering(month); locked {
+		pl := apiPeriodLock(l)
+		grid.Lock = &pl
+	}
 	if em.vi == nil {
 		return GetDataEntry200JSONResponse(grid), nil
 	}
@@ -906,7 +931,7 @@ func (s *Server) PutOverride(ctx context.Context, req PutOverrideRequestObject) 
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := newAccess(p, in).unitOf(b.SubjectId); !ok {
+	if _, ok := newAccess(p, in, periodlock.Set{}).unitOf(b.SubjectId); !ok {
 		pr.add("subjectId", "subject %q is not an org unit or tracked item", b.SubjectId)
 	}
 	if periodOK {
@@ -930,11 +955,18 @@ func (s *Server) PutOverride(ctx context.Context, req PutOverrideRequestObject) 
 		By:        p.UserID,
 		At:        s.now(),
 	}
+	locks, err := periodlock.Load(ctx, s.store, p.Tenant.ID, sc.ID)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.store.PutOverride(ctx, p.Tenant.ID, sc.ID, o); err != nil {
 		return nil, err
 	}
 	out := apiOverride(o)
 	if err := s.audit(ctx, p, p.Tenant.ID, "override.put", "override", overrideTarget(o), nil, out); err != nil {
+		return nil, err
+	}
+	if err := s.auditLockedWrites(ctx, p, sc.ID, revisionOverridePut, "", locks, nil, []domain.Override{o}); err != nil {
 		return nil, err
 	}
 	return PutOverride200JSONResponse(out), nil
@@ -960,6 +992,10 @@ func (s *Server) DeleteOverride(ctx context.Context, req DeleteOverrideRequestOb
 	if err := pr.err(); err != nil {
 		return nil, err
 	}
+	locks, err := periodlock.Load(ctx, s.store, p.Tenant.ID, sc.ID)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.store.DeleteOverride(ctx, p.Tenant.ID, sc.ID, req.Params.MetricKey, req.Params.SubjectId, per); err != nil {
 		return nil, err // ErrNotFound is a 404
 	}
@@ -970,6 +1006,9 @@ func (s *Server) DeleteOverride(ctx context.Context, req DeleteOverrideRequestOb
 		Period    string `json:"period"`
 	}{target.MetricKey, target.SubjectID, per.String()}
 	if err := s.audit(ctx, p, p.Tenant.ID, "override.delete", "override", overrideTarget(target), before, nil); err != nil {
+		return nil, err
+	}
+	if err := s.auditLockedWrites(ctx, p, sc.ID, revisionOverrideDelete, "", locks, nil, []domain.Override{target}); err != nil {
 		return nil, err
 	}
 	return DeleteOverride204Response{}, nil

@@ -126,7 +126,11 @@ func newTestEnvDeps(t *testing.T, wrap func(store.Store) store.Store, configure 
 		configure(&deps)
 	}
 	s := NewServer(deps)
-	srv := httptest.NewServer(NewHandler(s, authMW))
+	h := NewHandler(s, authMW)
+	if rec, ok := recorderFor(t); ok {
+		h = rec.wrap(t, h, st)
+	}
+	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	return &testEnv{srv: srv, api: s, store: st, objs: objs, tokens: tokens}
 }
@@ -187,9 +191,10 @@ func (e *testEnv) expect(t *testing.T, want int, token, method, path string, bod
 // apiErrorBody is the decoded error envelope.
 type apiErrorBody struct {
 	Error struct {
-		Code    string   `json:"code"`
-		Message string   `json:"message"`
-		Details []detail `json:"details"`
+		Code          string   `json:"code"`
+		Message       string   `json:"message"`
+		Details       []detail `json:"details"`
+		LockedPeriods []string `json:"lockedPeriods"`
 	} `json:"error"`
 }
 
