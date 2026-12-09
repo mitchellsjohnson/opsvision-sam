@@ -19,6 +19,8 @@ import {
   PublishBlockedError,
   useApplyImport,
   useCellAttribution,
+  useClearOverride,
+  useCloseBoard,
   useDeleteMetricSummary,
   useEntry,
   useMetricSummaries,
@@ -28,6 +30,7 @@ import {
   usePublishReport,
   usePublishVersion,
   usePutMetricSummary,
+  usePutOverride,
   useReportDocument,
   useSetMetricSummary,
   useSaveData,
@@ -153,6 +156,44 @@ describe('queries', () => {
     await waitFor(() => expect(result.current.apply.isSuccess).toBe(true))
     await waitFor(() => expect(client.getQueryState(['view', 'sc', req])?.dataUpdateCount).toBe(2))
     await waitFor(() => expect(client.getQueryState(['entry', 'sc', '2026-M10'])?.dataUpdateCount).toBe(2))
+  })
+
+  it('useCloseBoard sends the filters, repeating state, and data writes refresh it', async () => {
+    const { wrapper } = setup()
+    const asked: string[] = []
+    server.use(
+      http.get(`${API}/v1/scorecards/sc/close-board`, ({ request }) => {
+        asked.push(new URL(request.url).search)
+        return HttpResponse.json({
+          period: '2026-M10',
+          asOf: '2026-11-20',
+          lock: { locked: false },
+          counts: { total: 0, missing: 0, late: 0, received: 0, overridden: 0, notApplicable: 0 },
+          rows: [],
+          execSummaries: { counts: { required: 0, missing: 0, stale: 0, written: 0, optional: 0 }, needed: [] },
+        })
+      }),
+      http.put(`${API}/v1/scorecards/sc/overrides`, () =>
+        HttpResponse.json({ metricKey: 'm', subjectId: 's', period: '2026-M10', reason: 'r', by: 'u', at: '2026-11-01T00:00:00Z' }),
+      ),
+      http.delete(`${API}/v1/scorecards/sc/overrides`, () => new HttpResponse(null, { status: 204 })),
+      http.post(`${API}/v1/scorecards/sc/data:batch`, () => HttpResponse.json({ saved: [] })),
+    )
+    const q = { period: '2026-M10', owner: 'me', scope: 'unit-a', state: ['missing' as const, 'late' as const] }
+    const { result } = renderHook(
+      () => ({ board: useCloseBoard('sc', q), idle: useCloseBoard('sc', null), save: useSaveData('sc'), put: usePutOverride('sc'), clear: useClearOverride('sc') }),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.board.isSuccess).toBe(true))
+    expect(asked).toEqual(['?period=2026-M10&owner=me&scope=unit-a&state=missing&state=late'])
+    expect(result.current.idle.fetchStatus).toBe('idle')
+
+    result.current.save.mutate({ writes: [] })
+    await waitFor(() => expect(asked).toHaveLength(2))
+    result.current.put.mutate({ metricKey: 'm', subjectId: 's', period: '2026-M10', reason: 'r' })
+    await waitFor(() => expect(asked).toHaveLength(3))
+    result.current.clear.mutate({ metricKey: 'm', subjectId: 's', period: '2026-M10' })
+    await waitFor(() => expect(asked).toHaveLength(4))
   })
 
   describe('Exec summaries and attribution', () => {

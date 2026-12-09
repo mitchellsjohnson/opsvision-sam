@@ -533,6 +533,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scorecards/{sc}/close-board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A month's close, item by item, and the exec summaries still needed
+         * @description One row per expected data point of the month: each metric whose data
+         *     period the month closes, at each subject it is reported at (the rows
+         *     of Enter data, one per metric instead of one per measure), in
+         *     methodology order then subject order. Each row has one `state`, the
+         *     first that applies: `not_applicable` (no input is blank and at least
+         *     one is not applicable), `overridden` (an admin override is recorded),
+         *     `received` (every input has a value), `late` (an input is blank and
+         *     today, UTC, is after the due date) or `missing` (an input is blank and
+         *     it is not late, or there is no due rule).
+         *
+         *     Any member may read. Rows, counts and exec summaries cover only what
+         *     the caller may read. `owner`, `scope` and `state` narrow the rows;
+         *     `counts` are over the rows after `owner` and `scope`, before `state`.
+         *     `execSummaries` is the month's exec summary standing at company scope
+         *     with the same counts listMetricSummaries returns; `owner`, `scope` and
+         *     `state` do not apply to it. Not paged.
+         */
+        get: operations["getCloseBoard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scorecards/{sc}/reports": {
         parameters: {
             query?: never;
@@ -3006,6 +3044,60 @@ export interface components {
             source: "user" | "default" | "empty";
             defaultRevision: number;
         };
+        /**
+         * @description A close board row's state, the first that applies:
+         *     `not_applicable` (no input is blank and at least one is not
+         *     applicable), `overridden` (an admin override is recorded),
+         *     `received` (every input has a value), `late` (an input is blank and
+         *     today, UTC, is after the due date), `missing` (an input is blank and
+         *     it is not late).
+         * @enum {string}
+         */
+        CloseState: "missing" | "late" | "received" | "overridden" | "not_applicable";
+        /** @description Rows by state, after the owner and scope filters and before the state filter. */
+        CloseBoardCounts: {
+            total: number;
+            missing: number;
+            late: number;
+            received: number;
+            overridden: number;
+            notApplicable: number;
+        };
+        /**
+         * @description One expected data point: a metric at a subject. Open it in Enter data
+         *     with the board's month, `metricKey` and `subjectId`.
+         */
+        CloseBoardRow: {
+            metricKey: components["schemas"]["Key"];
+            metricName: string;
+            subjectId: components["schemas"]["Id"];
+            subjectName: string;
+            /** @description The data period, the month or the quarter, half or fiscal year ending in it. */
+            period: components["schemas"]["Period"];
+            /** @description Absent when no owner is assigned. */
+            owner?: components["schemas"]["OwnerRef"];
+            /** @description Absent when no due rule applies. */
+            dueDate?: components["schemas"]["Date"];
+            state: components["schemas"]["CloseState"];
+            /** @description The caller may edit at least one of this row's inputs in Enter data. */
+            canEnter: boolean;
+        };
+        CloseBoardSummaries: {
+            /** @description The counts listMetricSummaries returns for the caller and month. */
+            counts: components["schemas"]["MetricSummaryCounts"];
+            /** @description The missing and stale exec summary slots, in listMetricSummaries order, as excerpts. */
+            needed: components["schemas"]["MetricSummary"][];
+        };
+        CloseBoard: {
+            period: components["schemas"]["MonthPeriod"];
+            /** @description Today's UTC date, the date `late` is judged against. */
+            asOf: components["schemas"]["Date"];
+            /** @description The month's lock when the board was built, or null for an open month. */
+            lock: components["schemas"]["PeriodLock"] | null;
+            counts: components["schemas"]["CloseBoardCounts"];
+            rows: components["schemas"]["CloseBoardRow"][];
+            execSummaries: components["schemas"]["CloseBoardSummaries"];
+        };
         /** @description When a period's data is due. */
         DueRule: {
             /**
@@ -3255,15 +3347,16 @@ export interface components {
             url: string;
             pointsDisplay: string;
         };
+        MetricSummaryCounts: {
+            required: number;
+            missing: number;
+            stale: number;
+            written: number;
+            optional: number;
+        };
         MetricSummaryList: {
             period: components["schemas"]["Period"];
-            counts: {
-                required: number;
-                missing: number;
-                stale: number;
-                written: number;
-                optional: number;
-            };
+            counts: components["schemas"]["MetricSummaryCounts"];
             /** @description Empty when countsOnly=true. Without full: an excerpt (at most 64 characters) in text and the first 3 links of at most 2,048 bytes as JSON. With full: the whole text and all links, 16 per page. */
             items: components["schemas"]["MetricSummary"][];
             nextCursor?: string;
@@ -4616,6 +4709,48 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    getCloseBoard: {
+        parameters: {
+            query: {
+                period: components["schemas"]["MonthPeriod"];
+                /**
+                 * @description Rows owned by this user ID. `me` is the caller; `unassigned` is
+                 *     rows with no owner. A former member's ID matches the rows still
+                 *     assigned to them.
+                 */
+                owner?: string;
+                /**
+                 * @description An org unit active in the month: rows at it, at the units below it
+                 *     as of the month, and at tracked items attached to any of them.
+                 */
+                scope?: components["schemas"]["Id"];
+                /** @description Rows in any of these states. Repeat for several. */
+                state?: components["schemas"]["CloseState"][];
+            };
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The close board */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloseBoard"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listReportMonths: {

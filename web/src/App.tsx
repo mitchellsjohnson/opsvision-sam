@@ -22,6 +22,7 @@ import { AccessTokensPage } from './features/settings/AccessTokensPage'
 import { AskSamSettingsPage } from './features/settings/AskSamSettingsPage'
 import { AssistantAdminPage } from './features/admin/AssistantAdminPage'
 import { ClosePage } from './features/admin/ClosePage'
+import { CloseBoardPage } from './features/close/CloseBoardPage'
 
 export function App() {
   return (
@@ -35,6 +36,7 @@ export function App() {
           <Route path="table" element={<TablePageRoute />} />
           <Route path="report" element={<ReportPage />} />
           <Route path="exec-summaries" element={<ExecSummariesPage />} />
+          <Route path="close" element={<CloseBoardPage />} />
         </Route>
         <Route path="entry" element={<EntryPage />} />
         <Route path="settings">

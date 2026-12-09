@@ -22,7 +22,7 @@ import {
   Upload,
   Users,
 } from 'lucide-react'
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactElement } from 'react'
 import { Link, NavLink, Outlet, useLocation, useMatch, useResolvedPath, useSearchParams } from 'react-router'
 import { useMe, useScorecards } from '../api/queries'
 import { useAuth } from '../auth/context'
@@ -30,6 +30,7 @@ import { AskSamProvider } from '../features/assistant/AskSamDrawer'
 import { useAskSam, usePageAssistantContext } from '../features/assistant/useAssistant'
 import { focusOnDark, menuItemHighlight } from '../ui/focus'
 import { Sam } from '../ui/Sam'
+import { usePhone } from '../ui/usePhone'
 import { NavDrawer } from './NavDrawer'
 import { PeriodPicker } from './PeriodPicker'
 import { TenantSwitcher } from './TenantSwitcher'
@@ -50,20 +51,6 @@ const ADMIN_LINKS: { to: string; label: string; icon: LucideIcon }[] = [
 ]
 
 const NAV_LINKS_ID = 'main-nav-links'
-
-/** Tailwind's `sm`: below it is a phone. Without matchMedia, assume a wider screen. */
-const SM_UP = '(min-width: 640px)'
-
-function subscribePhone(onChange: () => void): () => void {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {}
-  const query = window.matchMedia(SM_UP)
-  query.addEventListener('change', onChange)
-  return () => query.removeEventListener('change', onChange)
-}
-
-function phoneSnapshot(): boolean {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? !window.matchMedia(SM_UP).matches : false
-}
 
 /** The top bar is never sticky (it scrolls away), so sticky content below it offsets by nothing. */
 const SHELL_ROOT_STYLE = { ['--top-bar-h' as string]: '0px' } as CSSProperties
@@ -225,7 +212,7 @@ function AppShellBody() {
   const location = useLocation()
   const { pathname } = location
   const [params] = useSearchParams()
-  const phone = useSyncExternalStore(subscribePhone, phoneSnapshot, () => false)
+  const phone = usePhone()
   const menuButtonRef = useRef<HTMLButtonElement>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   // Any route change, or widening past a phone, closes the drawer.

@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { Copy, Search } from 'lucide-react'
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import {
   useMe,
@@ -12,6 +12,7 @@ import {
 } from '../../api/queries'
 import { parsePeriod, periodLabel } from '../../lib/period'
 import { usePeriodState } from '../../shell/usePeriodState'
+import { usePhone } from '../../ui/usePhone'
 import { primaryButton, secondaryButton } from '../admin/formUi'
 import { defaultStatusScale } from '../scorecard/charts/chartTheme'
 import { SpokenChip } from '../scorecard/report/ReportStatusList'
@@ -29,20 +30,6 @@ const STATES: { value: ListState; label: string }[] = [
   { value: 'written', label: 'Written' },
   { value: 'all', label: 'All' },
 ]
-
-/** Tailwind's `sm`: below it is a phone. Without matchMedia, assume a wider screen. */
-const SM_UP = '(min-width: 640px)'
-
-function subscribePhone(onChange: () => void): () => void {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {}
-  const query = window.matchMedia(SM_UP)
-  query.addEventListener('change', onChange)
-  return () => query.removeEventListener('change', onChange)
-}
-
-function phoneSnapshot(): boolean {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? !window.matchMedia(SM_UP).matches : false
-}
 
 /** The list's name for a state: `Exec summaries needed for Oct 2026`. */
 function listName(state: ListState, month: string): string {
@@ -219,7 +206,7 @@ export function ExecSummariesPage() {
   const statusLabel = (key: string) => scale.find((s) => s.key === key)?.label || key
   const why = useWhyCard()
   const announce = useWhyCardAnnounce()
-  const phone = useSyncExternalStore(subscribePhone, phoneSnapshot, () => false)
+  const phone = usePhone()
   const headingRef = useRef<HTMLHeadingElement>(null)
   const filterId = useId()
 
