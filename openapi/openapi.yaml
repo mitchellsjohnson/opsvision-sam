@@ -885,6 +885,70 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /scorecards/{sc}/close-board:
+    parameters:
+      - $ref: '#/components/parameters/ScorecardId'
+    get:
+      operationId: getCloseBoard
+      tags: [Scorecards]
+      summary: A month's close, item by item, and the exec summaries still needed
+      description: |
+        One row per expected data point of the month: each metric whose data
+        period the month closes, at each subject it is reported at (the rows
+        of Enter data, one per metric instead of one per measure), in
+        methodology order then subject order. Each row has one `state`, the
+        first that applies: `not_applicable` (no input is blank and at least
+        one is not applicable), `overridden` (an admin override is recorded),
+        `received` (every input has a value), `late` (an input is blank and
+        today, UTC, is after the due date) or `missing` (an input is blank and
+        it is not late, or there is no due rule).
+
+        Any member may read. Rows, counts and exec summaries cover only what
+        the caller may read. `owner`, `scope` and `state` narrow the rows;
+        `counts` are over the rows after `owner` and `scope`, before `state`.
+        `execSummaries` is the month's exec summary standing at company scope
+        with the same counts listMetricSummaries returns; `owner`, `scope` and
+        `state` do not apply to it. Not paged.
+      parameters:
+        - name: period
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/MonthPeriod' }
+        - name: owner
+          in: query
+          required: false
+          description: |
+            Rows owned by this user ID. `me` is the caller; `unassigned` is
+            rows with no owner. A former member's ID matches the rows still
+            assigned to them.
+          schema: { type: string, minLength: 1 }
+        - name: scope
+          in: query
+          required: false
+          description: |
+            An org unit active in the month: rows at it, at the units below it
+            as of the month, and at tracked items attached to any of them.
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: state
+          in: query
+          required: false
+          description: Rows in any of these states. Repeat for several.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/CloseState' }
+      responses:
+        '200':
+          description: The close board
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CloseBoard' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /scorecards/{sc}/reports:
     parameters:
       - $ref: '#/components/parameters/ScorecardId'
@@ -4406,6 +4470,80 @@ components:
           minimum: 0
 
     # ---- Close -------------------------------------------------------------
+    CloseState:
+      type: string
+      description: |
+        A close board row's state, the first that applies:
+        `not_applicable` (no input is blank and at least one is not
+        applicable), `overridden` (an admin override is recorded),
+        `received` (every input has a value), `late` (an input is blank and
+        today, UTC, is after the due date), `missing` (an input is blank and
+        it is not late).
+      enum: [missing, late, received, overridden, not_applicable]
+      x-enum-varnames: [CloseStateMissing, CloseStateLate, CloseStateReceived, CloseStateOverridden, CloseStateNotApplicable]
+    CloseBoardCounts:
+      type: object
+      description: Rows by state, after the owner and scope filters and before the state filter.
+      required: [total, missing, late, received, overridden, notApplicable]
+      properties:
+        total: { type: integer, minimum: 0 }
+        missing: { type: integer, minimum: 0 }
+        late: { type: integer, minimum: 0 }
+        received: { type: integer, minimum: 0 }
+        overridden: { type: integer, minimum: 0 }
+        notApplicable: { type: integer, minimum: 0 }
+    CloseBoardRow:
+      type: object
+      description: |
+        One expected data point: a metric at a subject. Open it in Enter data
+        with the board's month, `metricKey` and `subjectId`.
+      required: [metricKey, metricName, subjectId, subjectName, period, state, canEnter]
+      properties:
+        metricKey: { $ref: '#/components/schemas/Key' }
+        metricName: { type: string }
+        subjectId: { $ref: '#/components/schemas/Id' }
+        subjectName: { type: string }
+        period:
+          allOf: [{ $ref: '#/components/schemas/Period' }]
+          description: The data period, the month or the quarter, half or fiscal year ending in it.
+        owner:
+          allOf: [{ $ref: '#/components/schemas/OwnerRef' }]
+          description: Absent when no owner is assigned.
+        dueDate:
+          allOf: [{ $ref: '#/components/schemas/Date' }]
+          description: Absent when no due rule applies.
+        state: { $ref: '#/components/schemas/CloseState' }
+        canEnter:
+          type: boolean
+          description: The caller may edit at least one of this row's inputs in Enter data.
+    CloseBoardSummaries:
+      type: object
+      required: [counts, needed]
+      properties:
+        counts:
+          allOf: [{ $ref: '#/components/schemas/MetricSummaryCounts' }]
+          description: The counts listMetricSummaries returns for the caller and month.
+        needed:
+          type: array
+          description: The missing and stale exec summary slots, in listMetricSummaries order, as excerpts.
+          items: { $ref: '#/components/schemas/MetricSummary' }
+    CloseBoard:
+      type: object
+      required: [period, asOf, lock, counts, rows, execSummaries]
+      properties:
+        period: { $ref: '#/components/schemas/MonthPeriod' }
+        asOf:
+          allOf: [{ $ref: '#/components/schemas/Date' }]
+          description: Today's UTC date, the date `late` is judged against.
+        lock:
+          allOf: [{ $ref: '#/components/schemas/PeriodLock' }]
+          nullable: true
+          description: The month's lock when the board was built, or null for an open month.
+        counts: { $ref: '#/components/schemas/CloseBoardCounts' }
+        rows:
+          type: array
+          items: { $ref: '#/components/schemas/CloseBoardRow' }
+        execSummaries: { $ref: '#/components/schemas/CloseBoardSummaries' }
     DueRule:
       type: object
       description: When a period's data is due.
@@ -4751,20 +4889,21 @@ components:
         title: { type: string }
         url: { type: string, description: 'https only; empty when the record has none.' }
         pointsDisplay: { type: string }
+    MetricSummaryCounts:
+      type: object
+      required: [required, missing, stale, written, optional]
+      properties:
+        required: { type: integer }
+        missing: { type: integer }
+        stale: { type: integer }
+        written: { type: integer }
+        optional: { type: integer }
     MetricSummaryList:
       type: object
       required: [period, counts, items]
       properties:
         period: { $ref: '#/components/schemas/Period' }
-        counts:
-          type: object
-          required: [required, missing, stale, written, optional]
-          properties:
-            required: { type: integer }
-            missing: { type: integer }
-            stale: { type: integer }
-            written: { type: integer }
-            optional: { type: integer }
+        counts: { $ref: '#/components/schemas/MetricSummaryCounts' }
         items: { type: array, items: { $ref: '#/components/schemas/MetricSummary' }, description: 'Empty when countsOnly=true. Without full: an excerpt (at most 64 characters) in text and the first 3 links of at most 2,048 bytes as JSON. With full: the whole text and all links, 16 per page.' }
         nextCursor: { type: string }
     MetricSummaryState:

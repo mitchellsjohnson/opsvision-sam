@@ -3,6 +3,7 @@ import { useEntry, useScorecards } from '../../api/queries'
 import { endMonth, parsePeriod, periodLabel } from '../../lib/period'
 import { usePeriodState } from '../../shell/usePeriodState'
 import { EntryLockStatus, PeriodLockControl, type PeriodLockProps } from '../locks/PeriodLock'
+import { CELL_PARAM, parseCell } from '../close/closeBoard'
 import { EntryGrid } from './EntryGrid'
 
 /** The URL parameter that remembers which scorecard is being entered. */
@@ -43,6 +44,7 @@ export function EntryPage() {
                 setParams((prev) => {
                   const next = new URLSearchParams(prev)
                   next.set(SCORECARD_PARAM, e.target.value)
+                  next.delete(CELL_PARAM)
                   return next
                 })
               }
@@ -67,6 +69,7 @@ export function EntryPage() {
               scorecardName={chosen.name}
               period={month}
               periodLabel={label}
+              target={parseCell(params.get(CELL_PARAM))}
             />
           </div>
         </>

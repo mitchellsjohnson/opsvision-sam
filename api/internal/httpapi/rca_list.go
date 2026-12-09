@@ -166,30 +166,11 @@ func (s *Server) ListMetricSummaries(ctx context.Context, req ListMetricSummarie
 	if err != nil {
 		return nil, err
 	}
-	its, err := e.items(month)
+	rows, counts, err := e.readableItems(month)
 	if err != nil {
 		return nil, err
 	}
-	var rows []metricItem
-	for _, it := range its {
-		if !e.acc.canRead(it.root, []string{it.m.Key}, month) {
-			continue
-		}
-		rows = append(rows, it)
-		if it.facts.req.Required {
-			out.Counts.Required++
-		}
-		switch it.state {
-		case SummaryStateMissing:
-			out.Counts.Missing++
-		case SummaryStateStale:
-			out.Counts.Stale++
-		case SummaryStateWritten:
-			out.Counts.Written++
-		case SummaryStateOptional:
-			out.Counts.Optional++
-		}
-	}
+	out.Counts = counts
 	if countsOnly {
 		return ListMetricSummaries200JSONResponse(out), nil
 	}
@@ -206,6 +187,35 @@ func (s *Server) ListMetricSummaries(ctx context.Context, req ListMetricSummarie
 		return nil, err
 	}
 	return ListMetricSummaries200JSONResponse(out), nil
+}
+
+func (e *explainer) readableItems(month period.Period) ([]metricItem, MetricSummaryCounts, error) {
+	its, err := e.items(month)
+	if err != nil {
+		return nil, MetricSummaryCounts{}, err
+	}
+	var rows []metricItem
+	var c MetricSummaryCounts
+	for _, it := range its {
+		if !e.acc.canRead(it.root, []string{it.m.Key}, month) {
+			continue
+		}
+		rows = append(rows, it)
+		if it.facts.req.Required {
+			c.Required++
+		}
+		switch it.state {
+		case SummaryStateMissing:
+			c.Missing++
+		case SummaryStateStale:
+			c.Stale++
+		case SummaryStateWritten:
+			c.Written++
+		case SummaryStateOptional:
+			c.Optional++
+		}
+	}
+	return rows, c, nil
 }
 
 // sortItems sorts summary slots as the list serves them: missing, stale,

@@ -174,9 +174,10 @@ describe('ControlBar', () => {
         state.role = role
         const { unmount } = renderScorecard('/scorecards/sc-main/overview?period=2026-M10')
         const views = await screen.findByRole('navigation', { name: 'Scorecard views' })
-        expect(within(views).getAllByRole('link').map((l) => l.textContent)).toEqual(['Overview', 'Table', 'Report', 'Exec summaries3'])
+        expect(within(views).getAllByRole('link').map((l) => l.textContent)).toEqual(['Overview', 'Table', 'Report', 'Exec summaries3', 'Close'])
         const tab = await within(views).findByRole('link', { name: 'Exec summaries, 3 needed' })
         expect(tab.getAttribute('href')).toBe('/scorecards/sc-main/exec-summaries?period=2026-M10')
+        expect(within(views).getByRole('link', { name: 'Close' }).getAttribute('href')).toBe('/scorecards/sc-main/close?period=2026-M10')
         unmount()
       }
     })

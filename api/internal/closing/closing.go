@@ -123,15 +123,8 @@ type Assignment struct {
 // override beats the metric default owner; an owner who is not in dir is
 // OwnerFormer, with no fall back to the default.
 func Resolve(cfg domain.CloseConfig, dir Directory, cal period.Calendar, m domain.Metric, subjectID string, month period.Period) (Assignment, bool) {
-	if month.Grain != period.Month {
-		return Assignment{}, false
-	}
-	g, ok := m.Frequency.Grain()
+	data, ok := DataPeriod(cal, m, month)
 	if !ok {
-		return Assignment{}, false
-	}
-	data := cal.Parent(month, g)
-	if ms := cal.Months(data); len(ms) == 0 || ms[len(ms)-1] != month {
 		return Assignment{}, false
 	}
 	return Assignment{

@@ -2,7 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import * as Popover from '@radix-ui/react-popover'
 import clsx from 'clsx'
 import { ChevronDown, ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react'
-import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { NavLink, useLocation, useParams } from 'react-router'
 import { useMe, useMetricSummaryCounts, useOrgUnits, useVersions } from '../../api/queries'
 import {
@@ -17,6 +17,7 @@ import {
 } from '../../lib/period'
 import { Sam } from '../../ui/Sam'
 import { useElementHeight } from '../../ui/useElementHeight'
+import { usePhone } from '../../ui/usePhone'
 import { usePeriodState } from '../../shell/usePeriodState'
 import { useAskSam, usePageAssistantContext } from '../assistant/useAssistant'
 import { GlobalFilters } from './GlobalFilters'
@@ -53,20 +54,6 @@ function viewLinkClass({ isActive }: { isActive: boolean }) {
   )
 }
 
-/** Tailwind's `sm`: below it is a phone. Without matchMedia, assume a wider screen. */
-const SM_UP = '(min-width: 640px)'
-
-function subscribePhone(onChange: () => void): () => void {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {}
-  const query = window.matchMedia(SM_UP)
-  query.addEventListener('change', onChange)
-  return () => query.removeEventListener('change', onChange)
-}
-
-function phoneSnapshot(): boolean {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? !window.matchMedia(SM_UP).matches : false
-}
-
 /**
  * Shared bar: global filters, view links, period, view options, and Ask SAM.
  * Sticky from 640px up; on phones one 40px summary row that opens the full
@@ -83,7 +70,7 @@ export function ControlBar({ scorecardId }: { scorecardId: string }) {
   const [view, update] = usePeriodState()
   const sam = useAskSam()
   const samContext = usePageAssistantContext()
-  const phone = useSyncExternalStore(subscribePhone, phoneSnapshot, () => false)
+  const phone = usePhone()
   const [sheetOpen, setSheetOpen] = useState(false)
   const [ref, height] = useElementHeight<HTMLElement>()
 
@@ -153,6 +140,13 @@ export function ControlBar({ scorecardId }: { scorecardId: string }) {
               {needed}
             </span>
           )}
+        </NavLink>
+        <NavLink
+          to={{ pathname: `/scorecards/${sc}/close`, search }}
+          className={viewLinkClass}
+          onClick={() => setSheetOpen(false)}
+        >
+          Close
         </NavLink>
       </nav>
 

@@ -10,7 +10,7 @@ import {
 import { useCallback, useRef } from 'react'
 import { endMonth, type ViewRequest } from '../lib/period'
 import { ApiError, apiErrorFromResponse, isPeriodLocked } from './errors'
-import type { components } from './schema'
+import type { components, operations } from './schema'
 import { useApi } from './useApi'
 
 type Schemas = components['schemas']
@@ -70,6 +70,10 @@ export type DueRule = Schemas['DueRule']
 export type OwnerRef = Schemas['OwnerRef']
 export type PutCloseConfigRequest = Schemas['PutCloseConfigRequest']
 export type AssignCloseOwnersRequest = Schemas['AssignCloseOwnersRequest']
+export type CloseState = Schemas['CloseState']
+export type CloseBoard = Schemas['CloseBoard']
+export type CloseBoardRow = Schemas['CloseBoardRow']
+export type CloseBoardQuery = operations['getCloseBoard']['parameters']['query']
 export type RcaLink = Schemas['RcaLink']
 export type PeriodLock = Schemas['PeriodLock']
 /** One metric cell whose attribution a card shows. */
@@ -106,6 +110,8 @@ export const keys = {
   items: ['items'] as const,
   members: ['members'] as const,
   closeConfig: (sc: string) => ['closeConfig', sc] as const,
+  closeBoard: (sc: string, q: CloseBoardQuery) =>
+    ['closeBoard', sc, q.period, { owner: q.owner ?? '', scope: q.scope ?? '', state: [...(q.state ?? [])].sort() }] as const,
   view: (sc: string, req: ViewRequest) => ['view', sc, req] as const,
   entry: (sc: string, period: string) => ['entry', sc, period] as const,
   versions: (sc: string) => ['versions', sc] as const,
@@ -207,21 +213,26 @@ export function useEntry(sc: string | undefined, period: string) {
   })
 }
 
-/** Saves a batch of data points; refreshes the scorecard view and entry grid. */
+const DATA_ROOTS = ['view', 'entry', 'contributions', 'closeBoard']
+
+export async function refreshAfterDataChange(queryClient: QueryClient, sc: string) {
+  await Promise.all([
+    ...DATA_ROOTS.map((root) => queryClient.invalidateQueries({ queryKey: [root, sc] })),
+    invalidateReports(queryClient, sc),
+  ])
+}
+
+export async function refreshAllScorecardData(queryClient: QueryClient) {
+  await Promise.all(DATA_ROOTS.map((root) => queryClient.invalidateQueries({ queryKey: [root] })))
+}
+
 export function useSaveData(sc: string) {
   const api = useApi()
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: DataBatchRequest) =>
       unwrap(api.POST('/scorecards/{sc}/data:batch', { params: { path: { sc } }, body })),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['view', sc] }),
-        queryClient.invalidateQueries({ queryKey: ['entry', sc] }),
-        queryClient.invalidateQueries({ queryKey: ['contributions', sc] }),
-        invalidateReports(queryClient, sc),
-      ])
-    },
+    onSuccess: () => refreshAfterDataChange(queryClient, sc),
     onError: (e) => refreshLocksAfterRefusal(queryClient, sc, e),
   })
 }
@@ -238,6 +249,7 @@ async function refreshLocksAfterRefusal(queryClient: QueryClient, sc: string, e:
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: keys.periodLocks(sc) }),
     queryClient.invalidateQueries({ queryKey: ['entry', sc] }),
+    queryClient.invalidateQueries({ queryKey: ['closeBoard', sc] }),
   ])
 }
 
@@ -287,14 +299,7 @@ export function useApplyEntryImport(sc: string) {
       unwrap(
         api.POST('/scorecards/{sc}/entry/imports/{id}/apply', { params: { path: { sc, id } }, body: { planId } }),
       ),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['entry', sc] }),
-        queryClient.invalidateQueries({ queryKey: ['view', sc] }),
-        queryClient.invalidateQueries({ queryKey: ['contributions', sc] }),
-        invalidateReports(queryClient, sc),
-      ])
-    },
+    onSuccess: () => refreshAfterDataChange(queryClient, sc),
     onError: (e) => refreshLocksAfterRefusal(queryClient, sc, e),
   })
 }
@@ -361,25 +366,23 @@ export function useContributions(sc: string, metric: string, subject: string, pe
   })
 }
 
-/** Creates or replaces an override on a metric cell; refreshes the scorecard view. */
 export function usePutOverride(sc: string) {
   const api = useApi()
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: PutOverrideRequest) =>
       unwrap(api.PUT('/scorecards/{sc}/overrides', { params: { path: { sc } }, body })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['view', sc] }),
+    onSuccess: () => refreshAfterDataChange(queryClient, sc),
   })
 }
 
-/** Removes an override from a metric cell; refreshes the scorecard view. */
 export function useClearOverride(sc: string) {
   const api = useApi()
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (cell: OverrideCell) =>
       unwrap(api.DELETE('/scorecards/{sc}/overrides', { params: { path: { sc }, query: cell } })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['view', sc] }),
+    onSuccess: () => refreshAfterDataChange(queryClient, sc),
   })
 }
 
@@ -536,6 +539,7 @@ async function refreshClose(queryClient: ReturnType<typeof useQueryClient>, sc: 
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: ['entry', sc] }),
     queryClient.invalidateQueries({ queryKey: ['view', sc] }),
+    queryClient.invalidateQueries({ queryKey: ['closeBoard', sc] }),
   ])
 }
 
@@ -700,9 +704,7 @@ export function useApplyImport() {
     mutationFn: (id: string) => unwrap(api.POST('/imports/{id}/apply', { params: { path: { id } } })),
     onSuccess: async () => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['view'] }),
-        queryClient.invalidateQueries({ queryKey: ['entry'] }),
-        queryClient.invalidateQueries({ queryKey: ['contributions'] }),
+        refreshAllScorecardData(queryClient),
         queryClient.invalidateQueries({ queryKey: ['versions'] }),
         queryClient.invalidateQueries({ queryKey: ['diff'] }),
       ])
@@ -798,9 +800,7 @@ export function useApplyRecords() {
       // Apply saves answered source keys, shared units and templates, a first tracked-from
       // month, and recalculates derived values.
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['view'] }),
-        queryClient.invalidateQueries({ queryKey: ['entry'] }),
-        queryClient.invalidateQueries({ queryKey: ['contributions'] }),
+        refreshAllScorecardData(queryClient),
         queryClient.invalidateQueries({ queryKey: keys.importTemplates }),
         queryClient.invalidateQueries({ queryKey: keys.recordTypes }),
         queryClient.invalidateQueries({ queryKey: keys.orgUnits }),
@@ -991,6 +991,7 @@ function invalidateAfterLockChange(queryClient: QueryClient, sc: string) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: keys.periodLocks(sc) }),
     queryClient.invalidateQueries({ queryKey: ['entry', sc] }),
+    queryClient.invalidateQueries({ queryKey: ['closeBoard', sc] }),
     invalidateReports(queryClient, sc),
   ])
 }
@@ -1428,6 +1429,7 @@ async function refreshSummary(queryClient: QueryClient, sc: string, metric: stri
     queryClient.invalidateQueries({ predicate: (q) => isAttributionOf(q.queryKey, sc, metric, periods) }),
     queryClient.invalidateQueries({ predicate: (q) => isViewOf(q.queryKey, sc, periods) }),
     queryClient.invalidateQueries({ queryKey: ['report', sc, endMonth(period)] }),
+    queryClient.invalidateQueries({ queryKey: ['closeBoard', sc] }),
   ])
 }
 
@@ -1560,6 +1562,17 @@ export function useMetricSummaryCounts(sc: string | undefined, period: string) {
       unwrap(
         api.GET('/scorecards/{sc}/metric-summaries', { params: { path: { sc: sc ?? '' }, query: { period, countsOnly: true } } }),
       ),
+  })
+}
+
+export function useCloseBoard(sc: string | undefined, q: CloseBoardQuery | null) {
+  const api = useApi()
+  return useQuery({
+    queryKey: keys.closeBoard(sc ?? '', q ?? { period: '' }),
+    enabled: sc !== undefined && q !== null,
+    placeholderData: keepPreviousData,
+    queryFn: () =>
+      unwrap(api.GET('/scorecards/{sc}/close-board', { params: { path: { sc: sc ?? '' }, query: q ?? { period: '' } } })),
   })
 }
 

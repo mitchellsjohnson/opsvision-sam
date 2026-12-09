@@ -690,10 +690,9 @@ func (s *Server) GetDataHistory(ctx context.Context, req GetDataHistoryRequestOb
 
 // ---- entry grid ----------------------------------------------------------------------
 
-// entrySubject is a candidate subject of the entry grid.
 type entrySubject struct {
-	id, name, level, kind string
-	order                 int
+	id, name, level, kind, unit string
+	order                       int
 }
 
 func (sub entrySubject) reports(m domain.Metric) bool {
@@ -707,7 +706,7 @@ func entrySubjects(in *engine.Input, month period.Period) []entrySubject {
 	var walk func(id string)
 	walk = func(id string) {
 		if u, ok := in.Tree.Unit(id); ok {
-			out = append(out, entrySubject{id: id, name: u.Name, level: u.LevelID, order: len(out)})
+			out = append(out, entrySubject{id: id, name: u.Name, level: u.LevelID, unit: id, order: len(out)})
 		}
 		for _, c := range in.Tree.ChildrenAt(id, month) {
 			walk(c)
@@ -728,7 +727,7 @@ func entrySubjects(in *engine.Input, month period.Period) []entrySubject {
 		return a.ID < b.ID
 	})
 	for _, it := range items {
-		out = append(out, entrySubject{id: it.ID, name: it.Name, kind: it.KindID, order: len(out)})
+		out = append(out, entrySubject{id: it.ID, name: it.Name, kind: it.KindID, unit: it.OrgUnitID, order: len(out)})
 	}
 	return out
 }

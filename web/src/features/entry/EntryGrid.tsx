@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import clsx from 'clsx'
-import { Check, Lock, Pencil, TriangleAlert, UserCheck } from 'lucide-react'
+import { Check, Link2, Lock, Pencil, TriangleAlert, UserCheck } from 'lucide-react'
 import {
   Fragment,
   useCallback,
@@ -19,6 +19,7 @@ import { useEntry, useMe, usePreview, useSaveData, useView, type PeriodLock } fr
 import type { components } from '../../api/schema'
 import { OwnerName, ownerLabel } from '../../ui/OwnerName'
 import { StatusBadge } from '../../ui/StatusBadge'
+import type { EntryTarget } from '../close/closeBoard'
 import { shortDate } from '../scorecard/format'
 import { plainNumber } from '../scorecard/viewHelpers'
 import {
@@ -92,6 +93,7 @@ export interface EntryGridProps {
   period: string
   /** Human label for the month, e.g. `Oct 2026`. */
   periodLabel: string
+  target?: EntryTarget | null
 }
 
 /** A row joined with what is saved, what is typed, and what that means. */
@@ -160,7 +162,7 @@ const inputBase =
  * blocks paste in, edits preview their effect, and one Save sends everything
  * together with the revisions the rows were loaded at.
  */
-export function EntryGrid({ scorecardId, scorecardName, period, periodLabel }: EntryGridProps) {
+export function EntryGrid({ scorecardId, scorecardName, period, periodLabel, target }: EntryGridProps) {
   const entry = useEntry(scorecardId, period)
   if (entry.isPending) return <p role="status">Loading…</p>
   if (entry.isError) {
@@ -190,6 +192,7 @@ export function EntryGrid({ scorecardId, scorecardName, period, periodLabel }: E
       scorecardName={scorecardName}
       period={period}
       periodLabel={periodLabel}
+      target={target}
       rows={entry.data.rows}
       closeUnavailable={entry.data.closeUnavailable === true}
       lock={entry.data.lock}
@@ -202,6 +205,7 @@ function GridBody({
   scorecardName,
   period,
   periodLabel,
+  target,
   rows,
   closeUnavailable,
   lock,
@@ -313,7 +317,33 @@ function GridBody({
   const columns = closeUnavailable ? COLUMNS - 2 : COLUMNS
   const needsAttention = (i: Item) =>
     i.analysis.dirty || i.analysis.issue !== undefined || i.key in conflicts || i.key in serverMessages
-  const isVisible = (i: Item) => !filtering || isMine(i.row) || needsAttention(i)
+  const isTarget = (i: Item) =>
+    !!target && i.row.subjectId === target.subjectId && i.row.metricKeys.includes(target.metricKey)
+  const isVisible = (i: Item) => isTarget(i) || !filtering || isMine(i.row) || needsAttention(i)
+
+  const firstTarget = items.find(isTarget)
+  const targetKey = target ? `${target.metricKey}:${target.subjectId}` : ''
+  const shownTarget = useRef('')
+  const targetFound = firstTarget !== undefined
+  const targetEditable = firstTarget?.row.canEdit === true
+  const targetSubject = firstTarget?.row.subjectName
+  const targetMetric = target ? (metricNames.get(target.metricKey) ?? target.metricKey) : ''
+  useEffect(() => {
+    if (!targetKey || shownTarget.current === targetKey || view.isPending) return
+    const timer = setTimeout(() => {
+      shownTarget.current = targetKey
+      if (!targetFound) {
+        setStatus('That item is not in this month’s entry grid.')
+        return
+      }
+      const tr = tableRef.current?.querySelector<HTMLElement>('tr[data-target]')
+      tr?.scrollIntoView?.({ block: 'center' })
+      const input = targetEditable ? tr?.querySelector<HTMLInputElement>('input[data-col="value"]') : null
+      ;(input ?? tr?.querySelector<HTMLElement>('th[scope="row"]'))?.focus()
+      setStatus(`Showing ${targetMetric} for ${targetSubject}.`)
+    })
+    return () => clearTimeout(timer)
+  }, [targetKey, targetFound, targetEditable, targetMetric, targetSubject, view.isPending])
 
   // Debounced preview of what the edits would do to the metrics.
   const { mutate: requestPreview } = preview
@@ -895,6 +925,7 @@ function GridBody({
     const derived = derivedLabel(item)
     const typedOverRecords = row.derived === true && row.source !== undefined && row.source !== 'records'
     const dirty = analysis.dirty
+    const linked = isTarget(item)
     const conflict = conflicts[item.key]
     const notes = noteFor(item)
     const hasNote = notes.length > 0 || conflict !== undefined
@@ -942,9 +973,19 @@ function GridBody({
 
     return (
       <Fragment key={item.key}>
-        <tr data-dirty={dirty || undefined} className={clsx('border-t border-ink/10', dirty && 'bg-cream/50')}>
-          <th scope="row" className="px-3 py-2 text-left font-medium">
+        <tr
+          data-dirty={dirty || undefined}
+          data-target={linked || undefined}
+          className={clsx('border-t border-ink/10', dirty && 'bg-cream/50', linked && !dirty && 'bg-accent/[0.06]')}
+        >
+          <th scope="row" tabIndex={linked ? -1 : undefined} className="px-3 py-2 text-left font-medium">
             {row.subjectName}
+            {linked && (
+              <span className="ml-2 inline-flex items-center gap-1 rounded border border-accent-deep px-1.5 text-xs font-semibold text-accent-deep">
+                <Link2 aria-hidden="true" size={12} />
+                Linked
+              </span>
+            )}
             {dirty && (
               <span className="ml-2 inline-flex items-center gap-1 text-xs font-semibold text-accent-deep">
                 <Pencil aria-hidden="true" size={12} />

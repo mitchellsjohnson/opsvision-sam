@@ -114,6 +114,22 @@ describe('EntryPage', () => {
     await waitFor(() => expect(requested).toContain('sc-two:2026-M03'))
   })
 
+  it('brings the cell of a close board link into view, and a scorecard change drops it', async () => {
+    const { user } = setup('/entry?period=2026-M10&scorecard=sc-main&cell=on_time_pct:unit-a', [
+      { id: 'sc-main', name: 'Main scorecard' },
+      { id: 'sc-two', name: 'Second scorecard' },
+    ])
+    const input = await screen.findByRole('textbox', { name: 'Value, Closed items, Unit A' })
+    await waitFor(() => expect(document.activeElement).toBe(input))
+    expect(screen.getByText('Linked')).toBeTruthy()
+    expect(await screen.findByText('Showing On-time delivery for Unit A.')).toBeTruthy()
+
+    await user.selectOptions(screen.getByLabelText('Scorecard'), 'sc-two')
+    await screen.findByRole('table', { name: 'Second scorecard, Oct 2026' })
+    expect(new URLSearchParams(screen.getByTestId('search').textContent ?? '').get('cell')).toBeNull()
+    expect(screen.queryByText('Linked')).toBeNull()
+  })
+
   it('says so when there are no scorecards', async () => {
     setup('/entry?period=2026-M10', [])
     expect(await screen.findByText(/no scorecards to enter data for/i)).toBeTruthy()

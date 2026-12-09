@@ -10,6 +10,7 @@ import { deferred, lockHandlers, periodLock, periodLockedResponse } from '../../
 import { API, server, state } from '../../test/server'
 import { renderApp } from '../../test/utils'
 import { viewHandlers } from '../../test/viewFixtures'
+import type { EntryTarget } from '../close/closeBoard'
 import { EntryGrid, PREVIEW_DEBOUNCE_MS } from './EntryGrid'
 
 type EntryRow = components['schemas']['EntryRow']
@@ -105,7 +106,7 @@ function LocationProbe() {
   )
 }
 
-function setup(rows: EntryRow[] = baseRows(), lock: PeriodLock | null = null, closeUnavailable?: boolean) {
+function setup(rows: EntryRow[] = baseRows(), lock: PeriodLock | null = null, closeUnavailable?: boolean, target: EntryTarget | null = null) {
   const h: Harness = {
     rows,
     lock,
@@ -187,7 +188,7 @@ function setup(rows: EntryRow[] = baseRows(), lock: PeriodLock | null = null, cl
   )
   const view = renderApp(
     <>
-      <EntryGrid scorecardId="sc-main" scorecardName="Main scorecard" period={PERIOD} periodLabel="Oct 2026" />
+      <EntryGrid scorecardId="sc-main" scorecardName="Main scorecard" period={PERIOD} periodLabel="Oct 2026" target={target} />
       <LocationProbe />
     </>,
     { route: '/entry' },
@@ -1414,6 +1415,14 @@ describe('owners and due dates', () => {
     expect(message.closest('tr')?.id).toBe(value('Defects', 'Unit C').getAttribute('aria-describedby'))
   })
 
+  it('keeps a linked row in view under My metrics', async () => {
+    const { user } = setup(ownedRows(), null, undefined, { metricKey: 'defect_rate', subjectId: 'unit-c' })
+    await ready()
+    await waitFor(() => expect((myMetrics() as HTMLButtonElement).disabled).toBe(false))
+    await user.click(myMetrics())
+    expect(value('Defects', 'Unit C')).toBeTruthy()
+    expect(screen.queryByRole('textbox', { name: 'Value, Closed items, Unit B' })).toBeNull()
+  })
   it('disables My metrics with a reason when no row is mine', async () => {
     setup()
     await ready()
@@ -1446,5 +1455,33 @@ describe('owners and due dates', () => {
     const groupHeader = screen.getAllByRole('rowheader').find((h) => h.getAttribute('scope') === 'rowgroup') as HTMLTableCellElement
     expect(groupHeader.colSpan).toBe(screen.getAllByRole('columnheader').length)
     expect((await axe(container)).violations).toEqual([])
+  })
+})
+
+describe('a linked metric and subject', () => {
+  it('focuses the first editable value, tags the rows Linked and announces it', async () => {
+    const { container } = setup(baseRows(), null, undefined, { metricKey: 'on_time_pct', subjectId: 'unit-a' })
+    await ready()
+    await waitFor(() => expect(document.activeElement).toBe(value('Closed items', 'Unit A')))
+    expect(screen.getByRole('status').textContent).toBe('Showing On-time delivery for Unit A.')
+    const linked = screen.getAllByText('Linked').map((t) => t.closest('tr')!)
+    expect(linked.map((tr) => within(tr).getByRole('rowheader').firstChild?.textContent)).toEqual(['Unit A', 'Unit A'])
+    expect(linked.every((tr) => tr.hasAttribute('data-target'))).toBe(true)
+    expect(value('Closed items', 'Unit B').closest('tr')!.hasAttribute('data-target')).toBe(false)
+    expect((await axe(container)).violations).toEqual([])
+  })
+
+  it('focuses the row header of a read-only row', async () => {
+    setup(baseRows(), null, undefined, { metricKey: 'on_time_pct', subjectId: 'unit-d' })
+    await ready()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('rowheader', { name: /Unit D/ })))
+    expect(screen.getByRole('status').textContent).toBe('Showing On-time delivery for Unit D.')
+  })
+
+  it('announces a target that is not in the grid', async () => {
+    setup(baseRows(), null, undefined, { metricKey: 'on_time_pct', subjectId: 'unit-z' })
+    await ready()
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('That item is not in this month’s entry grid.'))
+    expect(screen.queryByText('Linked')).toBeNull()
   })
 })
