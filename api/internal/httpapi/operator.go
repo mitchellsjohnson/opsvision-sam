@@ -35,6 +35,9 @@ func (s *Server) CreateOperatorTenant(ctx context.Context, req CreateOperatorTen
 	if err != nil {
 		return nil, err
 	}
+	if err := inWebApp(p, "tenants can only be created in the web app"); err != nil {
+		return nil, err
+	}
 	if req.Body == nil {
 		return nil, badRequest("request body is required")
 	}

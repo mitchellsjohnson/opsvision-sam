@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/auth0/go-jwt-middleware/v3/core"
 	"github.com/auth0/go-jwt-middleware/v3/jwks"
@@ -270,6 +271,25 @@ type verified struct {
 
 var errInvalidToken = errors.New("invalid token")
 
+// errUnusableSubject marks a token whose sub fails store.ValidUserID.
+var errUnusableSubject = fmt.Errorf("%w: sub is not a usable user ID", errInvalidToken)
+
+// maxLoggedSubject bounds how much of a refused sub reaches the log; a signed
+// token can carry a sub of any length. The cut falls on a character
+// boundary; the caller quotes the result, which escapes control characters.
+const maxLoggedSubject = 256
+
+func clipSubject(s string) string {
+	if len(s) <= maxLoggedSubject {
+		return s
+	}
+	cut := maxLoggedSubject
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return fmt.Sprintf("%s...(%d bytes)", s[:cut], len(s))
+}
+
 // verify validates tokenString and returns its identity. Beyond the
 // validator's checks (signature, algorithm, issuer, audience, exp/nbf with
 // leeway) it requires an expiry and a subject, which the validator treats as
@@ -303,6 +323,9 @@ func verify(ctx context.Context, v tokenValidator, tokenString string) (verified
 	// token must never be able to name one as its own identity.
 	if strings.HasPrefix(vc.RegisteredClaims.Subject, store.PendingUserPrefix) {
 		return verified{}, fmt.Errorf("%w: reserved sub prefix", errInvalidToken)
+	}
+	if !store.ValidUserID(vc.RegisteredClaims.Subject) {
+		return verified{}, fmt.Errorf("%w: %q", errUnusableSubject, clipSubject(vc.RegisteredClaims.Subject))
 	}
 	return verified{
 		subject: vc.RegisteredClaims.Subject,

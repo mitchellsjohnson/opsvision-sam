@@ -192,6 +192,7 @@ func TestLoadRejectsBadReferences(t *testing.T) {
 		"item unit":  func(m map[string]any) { slice(t, m, "items")[0].(map[string]any)["orgUnitId"] = "ghost" },
 		"version sc": func(m map[string]any) { slice(t, m, "versions")[0].(map[string]any)["scorecardId"] = "ghost" },
 		"user role":  func(m map[string]any) { slice(t, m, "users")[0].(map[string]any)["role"] = "owner" },
+		"user id":    func(m map[string]any) { slice(t, m, "users")[0].(map[string]any)["userId"] = "idp|abc#x" },
 		"user scope": func(m map[string]any) {
 			slice(t, m, "users")[2].(map[string]any)["scope"] = map[string]any{"orgUnitIds": []any{"ghost"}}
 		},

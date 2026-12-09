@@ -51,23 +51,6 @@ func TestValidKey(t *testing.T) {
 	}
 }
 
-func TestValidUserID(t *testing.T) {
-	for _, tc := range []struct {
-		in string
-		ok bool
-	}{
-		{"auth0|abc123", true},
-		{"pending:admin@example.test", true},
-		{"", false},
-		{"a#b", false},
-		{"#", false},
-	} {
-		if got := validUserID(tc.in); got != tc.ok {
-			t.Errorf("validUserID(%q) = %v, want %v", tc.in, got, tc.ok)
-		}
-	}
-}
-
 func TestProblemsMonth(t *testing.T) {
 	for _, tc := range []struct {
 		in string
