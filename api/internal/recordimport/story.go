@@ -72,7 +72,9 @@ type IncidentLine struct {
 // import changes, by period, metric and subject name; IncidentsMore counts
 // those beyond the first 50. Typed lists, for each subject and period where a
 // typed value disagrees with records, every typed derived measure there.
-// LockedWaiting is empty in phase 1, which has no month lock.
+// LockedWaiting lists, the same way as Lines, what applying would change in
+// locked months but leaves alone until they are unlocked; LockedWaitingMore
+// counts those beyond the first 50.
 //
 // NothingChanged is true only when applying would change nothing at all,
 // not even how far the data runs. SameRecords is true when the upload has
@@ -81,16 +83,17 @@ type IncidentLine struct {
 // language, what derivation worked around (a priority with no weight) or
 // could not derive. Rows still waiting for an answer rule out SameRecords.
 type Story struct {
-	NothingChanged bool
-	SameRecords    bool
-	PreviousAsOf   *domain.Date
-	Lines          []StoryLine
-	More           int
-	Incidents      []IncidentLine
-	IncidentsMore  int
-	Typed          []TypedVsRecords
-	LockedWaiting  []StoryLine
-	Warnings       []string
+	NothingChanged    bool
+	SameRecords       bool
+	PreviousAsOf      *domain.Date
+	Lines             []StoryLine
+	More              int
+	Incidents         []IncidentLine
+	IncidentsMore     int
+	Typed             []TypedVsRecords
+	LockedWaiting     []StoryLine
+	LockedWaitingMore int
+	Warnings          []string
 }
 
 type storyInput struct {
@@ -102,6 +105,7 @@ type storyInput struct {
 	use                   map[CellRef]bool
 	wantBefore, wantAfter derived
 	writes                []store.DataWrite
+	waiting               []store.DataWrite
 	newIDs                map[string]bool
 }
 
@@ -122,8 +126,16 @@ func buildStory(in storyInput) (Story, error) {
 	if s.Incidents, s.IncidentsMore, err = incidentLines(in); err != nil {
 		return s, err
 	}
-	if len(in.writes) == 0 {
-		return s, nil
+	if s.Lines, s.More, err = in.lines(in.writes); err != nil {
+		return s, err
+	}
+	s.LockedWaiting, s.LockedWaitingMore, err = in.lines(in.waiting)
+	return s, err
+}
+
+func (in storyInput) lines(writes []store.DataWrite) ([]StoryLine, int, error) {
+	if len(writes) == 0 {
+		return nil, 0, nil
 	}
 	w := in.after
 
@@ -133,7 +145,7 @@ func buildStory(in storyInput) (Story, error) {
 	affected := map[metricCell]domain.Metric{}
 	subjects, periods := map[string]bool{}, map[period.Period]bool{}
 	uses := map[string]map[string][]domain.Metric{}
-	for _, wr := range in.writes {
+	for _, wr := range writes {
 		p := wr.Point.Period
 		v, ok := w.versionFor(p)
 		if !ok {
@@ -159,7 +171,7 @@ func buildStory(in storyInput) (Story, error) {
 		}
 	}
 	if len(affected) == 0 {
-		return s, nil
+		return nil, 0, nil
 	}
 
 	vr := engine.ViewRequest{Structure: engine.StructureAsOf}
@@ -180,14 +192,14 @@ func buildStory(in storyInput) (Story, error) {
 	beforeIn := &engine.Input{Cal: w.cal, Tree: in.before.tree, Items: in.before.items, Versions: versions,
 		Data: in.data, Overrides: in.overrides}
 	afterIn := &engine.Input{Cal: w.cal, Tree: w.tree, Items: w.items, Versions: versions,
-		Data: mergeWrites(in.data, in.writes), Overrides: in.overrides}
+		Data: mergeWrites(in.data, writes), Overrides: in.overrides}
 	beforeView, err := engine.Compute(beforeIn, vr)
 	if err != nil {
-		return s, err
+		return nil, 0, err
 	}
 	afterView, err := engine.Compute(afterIn, vr)
 	if err != nil {
-		return s, err
+		return nil, 0, err
 	}
 	type rowCell struct {
 		cell engine.Cell
@@ -228,8 +240,8 @@ func buildStory(in storyInput) (Story, error) {
 			before: b.cell.Value, after: a.cell.Value,
 		})
 	}
-	s.Lines, s.More = orderLines(lines, statusRanks(in.tenant), maxStoryLines)
-	return s, nil
+	out, more := orderLines(lines, statusRanks(in.tenant), maxStoryLines)
+	return out, more, nil
 }
 
 // lastMonth is the last month of p.

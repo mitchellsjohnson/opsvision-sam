@@ -274,7 +274,7 @@ describe('RecordsImport: the story', () => {
   it('says when nothing changed, in place of Apply', async () => {
     fake.previews['defects.csv'] = emptyPreview({
       counts: { new: 0, changed: 0, unchanged: 1204, skipped: 0, missing: 0, unmatched: 0, errors: 0 },
-      story: { nothingChanged: true, sameRecords: false, warnings: [], lines: [], more: 0, typed: [], lockedWaiting: [] },
+      story: { nothingChanged: true, sameRecords: false, warnings: [], lines: [], more: 0, typed: [], lockedWaiting: [], lockedWaitingMore: 0 },
     })
     await renderImportPage()
     dropOn(dropZone(), [csv('defects.csv')])
@@ -286,7 +286,7 @@ describe('RecordsImport: the story', () => {
   it('offers Apply when only the date moves, saying so first', async () => {
     fake.previews['defects.csv'] = emptyPreview({
       counts: { new: 0, changed: 0, unchanged: 1204, skipped: 0, missing: 0, unmatched: 0, errors: 0 },
-      story: { nothingChanged: false, sameRecords: true, previousAsOf: '2026-10-31', warnings: [], lines: [], more: 0, typed: [], lockedWaiting: [] },
+      story: { nothingChanged: false, sameRecords: true, previousAsOf: '2026-10-31', warnings: [], lines: [], more: 0, typed: [], lockedWaiting: [], lockedWaitingMore: 0 },
     })
     await renderImportPage()
     dropOn(dropZone(), [csv('defects.csv')])
@@ -741,6 +741,35 @@ describe('Scorecard page: upload records', () => {
     dropOn(screen.getByRole('heading', { level: 1 }), [xlsx('epics.xlsx')])
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(requestsTo(fake, 'POST', '/imports/uploads')).toHaveLength(0)
+  })
+})
+
+describe('RecordsImport changes waiting for locked months', () => {
+  it('lists them with the count beyond the list, with no axe violations', async () => {
+    const base = fake.previews['defects.csv'] as components['schemas']['RecordsPreview']
+    const waiting = {
+      period: '2026-M09',
+      metricKey: 'defect_score',
+      metricName: 'Defect score',
+      subjectId: 'checkout',
+      subjectName: 'Checkout',
+      beforeDisplay: '2.0',
+      afterDisplay: '5.5',
+      beforeStatus: 'G',
+      afterStatus: 'Y',
+      reasons: {},
+    }
+    fake.previews['defects.csv'] = { ...base, story: { ...base.story, lockedWaiting: [waiting], lockedWaitingMore: 12 } }
+    const { container } = await renderImportPage()
+    dropOn(dropZone(), [csv('defects.csv')])
+    const region = await previewed('defects.csv')
+    const list = within(region).getByText('Waiting for locked months').parentElement!
+    const items = within(list).getAllByRole('listitem')
+    expect(items).toHaveLength(1)
+    expect(items[0]?.textContent).toMatch(/^Sep 2026 · Checkout · Defect score /)
+    expect(items[0]?.textContent).toMatch(/2\.0.*5\.5/)
+    expect(within(list).getByText('And 12 more changes.')).toBeTruthy()
+    expect((await axe(container)).violations).toEqual([])
   })
 })
 

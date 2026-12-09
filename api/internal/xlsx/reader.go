@@ -18,6 +18,7 @@ import (
 	"io"
 	"math"
 	"path"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -75,27 +76,75 @@ type Comment struct {
 	At     *time.Time
 }
 
-type limits struct {
-	maxPart, maxTotal int64
-	maxSheets         int
-	maxCells          int
-	maxWbCells        int
+// Limits are the bounds a read enforces. Open uses DefaultLimits; a caller
+// that expects small workbooks passes tighter ones to OpenWithLimits. Every
+// field must be positive.
+type Limits struct {
+	// MaxPart is the most uncompressed bytes of any one package part.
+	MaxPart int64
+	// MaxTotal is the most uncompressed bytes read across all parts.
+	MaxTotal int64
+	// MaxSheets is the most sheets in the workbook.
+	MaxSheets int
+	// MaxCells is the most <c> elements in one sheet.
+	MaxCells int
+	// MaxWbCells is the most <c> elements across all sheets.
+	MaxWbCells int
+	// MaxCellBytes is the most bytes of text in one cell.
+	MaxCellBytes int
 }
 
-var defaultLimits = limits{
-	maxPart:    MaxPartBytes,
-	maxTotal:   MaxTotalBytes,
-	maxSheets:  MaxSheets,
-	maxCells:   MaxCellsPerSheet,
-	maxWbCells: MaxCellsPerWorkbook,
+// ErrLimit is what errors.Is finds in an error of a read that stopped at
+// one of its Limits.
+var ErrLimit = errors.New("xlsx: the workbook exceeds a read limit")
+
+type limitError struct{ msg string }
+
+func (e limitError) Error() string        { return e.msg }
+func (e limitError) Is(target error) bool { return target == ErrLimit }
+
+func limitErr(format string, a ...any) error {
+	return limitError{fmt.Sprintf(format, a...)}
+}
+
+// CellTextError is the ErrLimit error of a cell holding more than
+// MaxCellBytes of text.
+type CellTextError struct {
+	// Sheet is the sheet's name, Part its path in the archive.
+	Sheet, Part string
+	// Cell is the cell's canonical reference, such as "C7".
+	Cell string
+	Max  int
+}
+
+func (e *CellTextError) Error() string {
+	return fmt.Sprintf("xlsx: %s: cell %s holds more than %d bytes of text", e.Part, e.Cell, e.Max)
+}
+
+// Is reports whether target is ErrLimit.
+func (e *CellTextError) Is(target error) bool { return target == ErrLimit }
+
+// DefaultLimits are the limits of Open. MaxCellBytes is MaxPartBytes, the
+// most any cell could hold anyway.
+func DefaultLimits() Limits {
+	return Limits{
+		MaxPart:      MaxPartBytes,
+		MaxTotal:     MaxTotalBytes,
+		MaxSheets:    MaxSheets,
+		MaxCells:     MaxCellsPerSheet,
+		MaxWbCells:   MaxCellsPerWorkbook,
+		MaxCellBytes: MaxPartBytes,
+	}
 }
 
 // Open reads the workbook in r (an .xlsx zip of the given size).
 func Open(r io.ReaderAt, size int64) (*Workbook, error) {
-	return openWithLimits(r, size, defaultLimits)
+	return OpenWithLimits(r, size, DefaultLimits())
 }
 
-func openWithLimits(r io.ReaderAt, size int64, lim limits) (*Workbook, error) {
+// OpenWithLimits is Open with the given limits, which may be tighter than
+// the defaults.
+func OpenWithLimits(r io.ReaderAt, size int64, lim Limits) (*Workbook, error) {
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
 		return nil, fmt.Errorf("xlsx: not a valid zip archive: %w", err)
@@ -116,7 +165,7 @@ func openWithLimits(r io.ReaderAt, size int64, lim limits) (*Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
-	sheetRefs, err := parseWorkbook(wbPath, wbData, lim.maxSheets)
+	sheetRefs, err := parseWorkbook(wbPath, wbData, lim.MaxSheets)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +205,7 @@ func openWithLimits(r io.ReaderAt, size int64, lim limits) (*Workbook, error) {
 			if err != nil {
 				return nil, err
 			}
-			sh.Cells, err = parseSheet(sheetPath, data, sst, lim.maxCells, &wbCells, lim.maxWbCells)
+			sh.Cells, err = parseSheet(sheetPath, sr.name, data, sst, lim.MaxCells, lim.MaxCellBytes, &wbCells, lim.MaxWbCells)
 			if err != nil {
 				return nil, err
 			}
@@ -174,7 +223,7 @@ func openWithLimits(r io.ReaderAt, size int64, lim limits) (*Workbook, error) {
 
 type pkg struct {
 	files map[string]*zip.File
-	lim   limits
+	lim   Limits
 	total int64
 }
 
@@ -185,22 +234,22 @@ func (p *pkg) read(name string) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("xlsx: required part %q is missing", name)
 	}
-	if f.UncompressedSize64 > uint64(p.lim.maxPart) {
-		return nil, fmt.Errorf("xlsx: part %q declares %d bytes, exceeding MaxPartBytes (%d)",
-			name, f.UncompressedSize64, p.lim.maxPart)
+	if f.UncompressedSize64 > uint64(p.lim.MaxPart) {
+		return nil, limitErr("xlsx: part %q declares %d bytes, exceeding MaxPartBytes (%d)",
+			name, f.UncompressedSize64, p.lim.MaxPart)
 	}
 	rc, err := f.Open()
 	if err != nil {
 		return nil, fmt.Errorf("xlsx: open part %q: %w", name, err)
 	}
 	defer rc.Close()
-	data, err := readLimited(rc, p.lim.maxPart, name)
+	data, err := readLimited(rc, p.lim.MaxPart, name)
 	if err != nil {
 		return nil, err
 	}
 	p.total += int64(len(data))
-	if p.total > p.lim.maxTotal {
-		return nil, fmt.Errorf("xlsx: reading part %q exceeds MaxTotalBytes (%d)", name, p.lim.maxTotal)
+	if p.total > p.lim.MaxTotal {
+		return nil, limitErr("xlsx: reading part %q exceeds MaxTotalBytes (%d)", name, p.lim.MaxTotal)
 	}
 	return data, nil
 }
@@ -214,7 +263,7 @@ func readLimited(r io.Reader, limit int64, name string) ([]byte, error) {
 		return nil, fmt.Errorf("xlsx: read part %q: %w", name, err)
 	}
 	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("xlsx: part %q exceeds MaxPartBytes (%d)", name, limit)
+		return nil, limitErr("xlsx: part %q exceeds MaxPartBytes (%d)", name, limit)
 	}
 	return data, nil
 }
@@ -599,7 +648,7 @@ func parseWorkbook(name string, data []byte, maxSheets int) ([]sheetRef, error) 
 			continue
 		}
 		if len(out) >= maxSheets {
-			return nil, fmt.Errorf("xlsx: %s has more than MaxSheets (%d) sheets", name, maxSheets)
+			return nil, limitErr("xlsx: %s has more than MaxSheets (%d) sheets", name, maxSheets)
 		}
 		var sr sheetRef
 		for _, a := range se.Attr {
@@ -637,9 +686,11 @@ func parseSharedStrings(name string, data []byte) ([]string, error) {
 	}
 }
 
-// parseSheet parses one worksheet. wbCells is the running count of <c>
-// elements across all sheets of the workbook, capped at maxWbCells.
-func parseSheet(name string, data []byte, sst []string, maxCells int, wbCells *int, maxWbCells int) (map[string]Cell, error) {
+// parseSheet parses one worksheet, the part name of the sheet named sheet.
+// wbCells is the running count of <c> elements across all sheets of the
+// workbook, capped at maxWbCells. A cell's text and formula are each capped
+// at maxText bytes.
+func parseSheet(name, sheet string, data []byte, sst []string, maxCells, maxText int, wbCells *int, maxWbCells int) (map[string]Cell, error) {
 	dec := newDecoder(data)
 	cells := map[string]Cell{}
 	rowNum, colNum, count := 0, 0, 0
@@ -671,11 +722,11 @@ func parseSheet(name string, data []byte, sst []string, maxCells int, wbCells *i
 		case "c":
 			count++
 			if count > maxCells {
-				return nil, fmt.Errorf("xlsx: %s has more than MaxCellsPerSheet (%d) cells", name, maxCells)
+				return nil, limitErr("xlsx: %s has more than MaxCellsPerSheet (%d) cells", name, maxCells)
 			}
 			*wbCells++
 			if *wbCells > maxWbCells {
-				return nil, fmt.Errorf("xlsx: %s: workbook has more than MaxCellsPerWorkbook (%d) cells", name, maxWbCells)
+				return nil, limitErr("xlsx: %s: workbook has more than MaxCellsPerWorkbook (%d) cells", name, maxWbCells)
 			}
 			var ref, typ string
 			for _, a := range se.Attr {
@@ -687,7 +738,7 @@ func parseSheet(name string, data []byte, sst []string, maxCells int, wbCells *i
 				}
 			}
 			if ref != "" {
-				col, row, ok := splitRef(ref)
+				col, row, ok := SplitRef(ref)
 				if !ok {
 					return nil, fmt.Errorf("xlsx: %s: invalid cell reference %q", name, ref)
 				}
@@ -702,12 +753,15 @@ func parseSheet(name string, data []byte, sst []string, maxCells int, wbCells *i
 				}
 			}
 			// Canonical key: upper-case letters, no padding, built from (col,row).
-			ref = colName(colNum) + strconv.Itoa(rowNum)
+			ref = ColumnName(colNum) + strconv.Itoa(rowNum)
 			cell, has, err := parseCell(dec, ref, typ, sst)
 			if err != nil {
 				return nil, parseErr(name, err)
 			}
 			if has {
+				if len(cell.Text) > maxText || len(cell.Formula) > maxText {
+					return nil, &CellTextError{Sheet: sheet, Part: name, Cell: ref, Max: maxText}
+				}
 				cells[ref] = cell
 			}
 		}
@@ -873,8 +927,9 @@ const (
 	maxRow = 1048576
 )
 
-// splitRef parses "AB12" into 1-based column and row.
-func splitRef(ref string) (col, row int, ok bool) {
+// SplitRef parses a cell reference such as "AB12" into its 1-based column
+// and row.
+func SplitRef(ref string) (col, row int, ok bool) {
 	i := 0
 	for i < len(ref) && (ref[i] >= 'A' && ref[i] <= 'Z' || ref[i] >= 'a' && ref[i] <= 'z') {
 		c := int(ref[i] &^ 0x20) // upper-case
@@ -916,19 +971,51 @@ func parseIndex(s string, max int) (int, bool) {
 // canonicalRef returns ref upper-cased and normalised when it is a valid cell
 // reference, otherwise ref unchanged.
 func canonicalRef(ref string) string {
-	if col, row, ok := splitRef(ref); ok {
-		return colName(col) + strconv.Itoa(row)
+	if col, row, ok := SplitRef(ref); ok {
+		return ColumnName(col) + strconv.Itoa(row)
 	}
 	return ref
 }
 
-// colName converts a 1-based column number to letters (1 -> A, 27 -> AA).
-func colName(n int) string {
+// ColumnNumber parses upper-case column letters such as "AB" into a 1-based
+// column number, refusing any other text and a column past the last one.
+func ColumnNumber(s string) (int, bool) {
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] < 'A' || s[i] > 'Z' {
+			return 0, false
+		}
+		if n = n*26 + int(s[i]-'A'+1); n > maxCol {
+			return 0, false
+		}
+	}
+	return n, n > 0
+}
+
+// ColumnName converts a 1-based column number to letters (1 -> A, 27 -> AA).
+func ColumnName(n int) string {
 	var b []byte
 	for ; n > 0; n = (n - 1) / 26 {
 		b = append([]byte{byte('A' + (n-1)%26)}, b...)
 	}
 	return string(b)
+}
+
+// RowNumbers returns the numbers of the sheet's non-empty rows in ascending
+// order.
+func (s *Sheet) RowNumbers() []int {
+	seen := map[int]bool{}
+	for ref := range s.Cells {
+		if _, row, ok := SplitRef(ref); ok {
+			seen[row] = true
+		}
+	}
+	rows := make([]int, 0, len(seen))
+	for n := range seen {
+		rows = append(rows, n)
+	}
+	sort.Ints(rows)
+	return rows
 }
 
 // ---- dates -----------------------------------------------------------------

@@ -281,6 +281,9 @@ export function StoryPreview({
                 </li>
               ))}
             </ul>
+            {story.lockedWaitingMore > 0 && (
+              <p className="text-sm text-ink/80">And {formatCount(story.lockedWaitingMore)} more changes.</p>
+            )}
           </div>
         )}
       </Section>

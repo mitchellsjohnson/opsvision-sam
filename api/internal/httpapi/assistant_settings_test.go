@@ -482,9 +482,10 @@ func TestAssistantCredentialOperationsNotInMCPCatalog(t *testing.T) {
 			t.Errorf("%s is in the MCP catalog", n)
 		}
 	}
-	for _, n := range []string{"get_assistant_settings", "put_assistant_settings"} {
-		if !names[n] {
-			t.Errorf("%s is missing from the MCP catalog", n)
-		}
+	if !names["get_assistant_settings"] {
+		t.Error("get_assistant_settings is missing from the MCP catalog")
+	}
+	if names["put_assistant_settings"] {
+		t.Error("put_assistant_settings is in the MCP catalog")
 	}
 }

@@ -260,8 +260,8 @@ func (f File) validate(opts LoadOptions) []error {
 	for i, u := range f.Users {
 		path := fmt.Sprintf("users[%d]", i)
 		switch {
-		case u.UserID == "" || strings.Contains(u.UserID, "#"):
-			bad("%s: userId %q must be non-empty and not contain '#'", path, u.UserID)
+		case !store.ValidUserID(u.UserID):
+			bad("%s: userId %q %s", path, u.UserID, store.UserIDRule)
 		case userSeen[u.UserID]:
 			bad("%s: duplicate userId %q", path, u.UserID)
 		}

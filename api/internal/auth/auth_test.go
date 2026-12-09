@@ -1,6 +1,7 @@
 package auth_test
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/hmac"
@@ -12,6 +13,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"log/slog"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -718,6 +720,117 @@ func TestRejectsPendingPrefixedSubject(t *testing.T) {
 	if p != nil {
 		t.Error("dev mode accepted a pending: subject")
 	}
+}
+
+// The table store separates the parts of its keys with '#', so a sub
+// containing one would put the caller's keys inside another member's range.
+func TestRejectsSubjectWithKeySeparator(t *testing.T) {
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	f := newRSAFixture(t, "kid-1")
+	u := newUserInfoFixture(t, verifiedEmail("pat@example.test"))
+	for _, sub := range []string{"idp|abc#x", "#", "idp|abc#"} {
+		rec, p := run(t, auth0Config(f), newStore(t), f.token(t, tokOpts{subject: sub, extra: orgClaims(nil)}))
+		wantError(t, rec, http.StatusUnauthorized, "unauthorized", "")
+		if p != nil {
+			t.Errorf("hosted sign-in accepted sub %q", sub)
+		}
+
+		rec, p = run(t, singleOrgConfig(f, u), newStore(t), f.token(t, tokOpts{subject: trustedPrefix + sub}))
+		wantError(t, rec, http.StatusUnauthorized, "unauthorized", "")
+		if p != nil {
+			t.Errorf("single-organization mode accepted sub %q", trustedPrefix+sub)
+		}
+
+		dev, err := auth.IssueDevToken(devSecret, sub, "", "", "org_1", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec, p = run(t, auth.Config{Mode: "dev", DevSecret: devSecret}, newStore(t), dev)
+		wantError(t, rec, http.StatusUnauthorized, "unauthorized", "")
+		if p != nil {
+			t.Errorf("dev mode accepted sub %q", sub)
+		}
+	}
+	if !hasLogLine(logs.String(), "level=WARN", `\"idp|abc#x\"`) {
+		t.Errorf("no warning line naming the rejected sub: %s", logs.String())
+	}
+}
+
+// The warning quotes the sub, which a signed token can make arbitrarily
+// long; the log line stays bounded.
+func TestRejectedSubjectLogIsBounded(t *testing.T) {
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	sub := "idp|" + strings.Repeat("a", 100_000) + "#x"
+	dev, err := auth.IssueDevToken(devSecret, sub, "", "", "org_1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := run(t, auth.Config{Mode: "dev", DevSecret: devSecret}, newStore(t), dev)
+	wantError(t, rec, http.StatusUnauthorized, "unauthorized", "")
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if strings.Contains(line, "token rejected") && len(line) > 1024 {
+			t.Fatalf("warning line is %d bytes", len(line))
+		}
+	}
+	if !hasLogLine(logs.String(), "level=WARN", "token rejected") {
+		t.Errorf("no warning for the long sub: %.300s", logs.String())
+	}
+}
+
+// TestRejectedSubjectLogIsReadable: the logged sub is cut on a character
+// boundary, and control characters in it cannot break or color the line.
+func TestRejectedSubjectLogIsReadable(t *testing.T) {
+	for name, sub := range map[string]string{
+		// Byte 256 falls inside a two-byte character.
+		"multi-byte": "idp|a" + strings.Repeat("\u00e9", 300) + "#x",
+		"control":    "idp|a\nlevel=INFO msg=forged\x1b[31m#x",
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logs bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
+			dev, err := auth.IssueDevToken(devSecret, sub, "", "", "org_1", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec, _ := run(t, auth.Config{Mode: "dev", DevSecret: devSecret}, newStore(t), dev)
+			wantError(t, rec, http.StatusUnauthorized, "unauthorized", "")
+			out := logs.String()
+			if !hasLogLine(out, "level=WARN", "token rejected", "idp|a") {
+				t.Fatalf("no single warning line for the sub: %.400s", out)
+			}
+			if strings.Contains(out, `\xc3`) {
+				t.Errorf("the logged sub is cut inside a character: %.400s", out)
+			}
+			if strings.ContainsRune(out, '\x1b') || strings.Contains(out, "\nlevel=INFO msg=forged") {
+				t.Errorf("a control character reached the log raw: %q", out)
+			}
+		})
+	}
+}
+
+// hasLogLine reports whether one line of logs contains every part.
+func hasLogLine(logs string, parts ...string) bool {
+	for _, line := range strings.Split(logs, "\n") {
+		ok := true
+		for _, p := range parts {
+			ok = ok && strings.Contains(line, p)
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
 }
 
 func TestRejectsHS256SignedWithRSAPublicKey(t *testing.T) {

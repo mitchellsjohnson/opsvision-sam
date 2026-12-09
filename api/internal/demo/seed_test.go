@@ -1392,7 +1392,7 @@ func TestSeedAttributionExamples(t *testing.T) {
 func TestSeedIncidentsMoveNothing(t *testing.T) {
 	st, id := seeded(t)
 	tn, _ := st.GetTenant(context.Background(), id)
-	writes, err := recordimport.Recalculate(context.Background(), st, tn, demo.ScorecardID, func(period.Period) bool { return false }, nil)
+	writes, err := recordimport.Recalculate(context.Background(), st, tn, demo.ScorecardID, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

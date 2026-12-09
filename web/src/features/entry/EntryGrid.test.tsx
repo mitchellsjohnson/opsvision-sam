@@ -1,11 +1,13 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { focusManager } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { Link, useLocation } from 'react-router'
 import { axe } from 'vitest-axe'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { components } from '../../api/schema'
-import { API, server } from '../../test/server'
+import { deferred, lockHandlers, periodLock, periodLockedResponse } from '../../test/lockFixtures'
+import { API, server, state } from '../../test/server'
 import { renderApp } from '../../test/utils'
 import { viewHandlers } from '../../test/viewFixtures'
 import { EntryGrid, PREVIEW_DEBOUNCE_MS } from './EntryGrid'
@@ -13,6 +15,7 @@ import { EntryGrid, PREVIEW_DEBOUNCE_MS } from './EntryGrid'
 type EntryRow = components['schemas']['EntryRow']
 type DataWrite = components['schemas']['DataWrite']
 type Cell = components['schemas']['Cell']
+type PeriodLock = components['schemas']['PeriodLock']
 
 const PERIOD = '2026-M10'
 
@@ -76,14 +79,20 @@ const previewCell: Cell = {
 interface Harness {
   /** The server's rows: edit them to simulate someone else saving. */
   rows: EntryRow[]
+  /** The month's lock the entry response carries. */
+  lock: PeriodLock | null
   counts: { entry: number; view: number }
   previews: DataWrite[][]
   saves: DataWrite[][]
   /** When set, saves wait for it before answering (to type while a save is in flight). */
   gate?: Promise<void>
+  /** When set, entry reads wait for it before answering. */
+  entryGate?: Promise<void>
   /** Makes the next save fail with this response (once). */
   failNextSave?: () => Response
   externalChange(measureKey: string, subjectId: string, value: number): void
+  /** An admin locks the month: the next entry read carries the lock and read-only rows. */
+  lockMonth(): void
 }
 
 function LocationProbe() {
@@ -96,9 +105,10 @@ function LocationProbe() {
   )
 }
 
-function setup(rows: EntryRow[] = baseRows(), closeUnavailable?: boolean) {
+function setup(rows: EntryRow[] = baseRows(), lock: PeriodLock | null = null, closeUnavailable?: boolean) {
   const h: Harness = {
     rows,
+    lock,
     counts: { entry: 0, view: 0 },
     previews: [],
     saves: [],
@@ -107,12 +117,17 @@ function setup(rows: EntryRow[] = baseRows(), closeUnavailable?: boolean) {
       r.value = value
       r.revision += 1
     },
+    lockMonth() {
+      h.lock = periodLock(PERIOD)
+      for (const r of h.rows) r.canEdit = false
+    },
   }
   server.use(
     ...viewHandlers({ onView: () => (h.counts.view += 1) }),
-    http.get(`${API}/v1/scorecards/sc-main/entry`, () => {
+    http.get(`${API}/v1/scorecards/sc-main/entry`, async () => {
       h.counts.entry += 1
-      return HttpResponse.json({ period: PERIOD, rows: h.rows, closeUnavailable })
+      if (h.entryGate) await h.entryGate
+      return HttpResponse.json({ period: PERIOD, rows: h.rows, lock: h.lock, closeUnavailable })
     }),
     http.post(`${API}/v1/scorecards/sc-main/preview`, async ({ request }) => {
       const body = (await request.json()) as { writes: DataWrite[] }
@@ -196,6 +211,7 @@ async function typeInto(user: ReturnType<typeof userEvent.setup>, input: HTMLInp
 }
 
 afterEach(() => {
+  focusManager.setFocused(undefined)
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -790,6 +806,291 @@ describe('save failures', () => {
   })
 })
 
+describe('a month locked while editing', () => {
+  it('says nothing was saved, offers no Retry, and turns the rows read-only', async () => {
+    state.role = 'contributor'
+    const { h, user } = setup()
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    h.failNextSave = () => {
+      h.lockMonth()
+      return periodLockedResponse([PERIOD])
+    }
+    await user.click(saveButton())
+    expect((await screen.findByText(/was locked while you were editing/)).textContent).toBe(
+      'Oct 2026 was locked while you were editing. Nothing was saved and your edits were discarded.',
+    )
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    await waitFor(() => expect(value('Total items', 'Unit A').getAttribute('aria-readonly')).toBe('true'))
+    expect(h.saves).toHaveLength(1)
+  })
+
+  it('moves focus to the refusal, not the page, so the keyboard user hears why', async () => {
+    state.role = 'contributor'
+    const { h, user, container } = setup()
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    h.failNextSave = () => {
+      h.lockMonth()
+      return periodLockedResponse([PERIOD])
+    }
+    saveButton().focus()
+    await user.keyboard('{Enter}')
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Oct 2026 was locked while you were editing.')
+    await waitFor(() => expect(document.activeElement).toBe(alert))
+    await waitFor(() => expect(saveButton().disabled).toBe(true))
+    expect(document.activeElement).toBe(alert)
+    expect((await axe(container)).violations).toEqual([])
+  })
+
+  it('refreshes the month when the preview is refused, and does not say a save could work', async () => {
+    state.role = 'contributor'
+    const { h, user, container } = setup()
+    server.use(
+      http.post(`${API}/v1/scorecards/sc-main/preview`, () => {
+        h.lockMonth()
+        return periodLockedResponse([PERIOD])
+      }),
+    )
+    await ready()
+    const refresh = deferred()
+    h.entryGate = refresh.promise
+    const entryFetches = h.counts.entry
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    await waitFor(() => expect(h.counts.entry).toBeGreaterThan(entryFetches))
+    expect(screen.queryByText(/The preview could not be computed/)).toBeNull()
+    refresh.release()
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe(
+      'Oct 2026 was locked while you were editing. Nothing was saved and your edits were discarded.',
+    )
+    expect(value('Closed items', 'Unit A').getAttribute('aria-readonly')).toBe('true')
+    expect(screen.queryByText(/The preview could not be computed/)).toBeNull()
+    expect(h.saves).toHaveLength(0)
+    expect((await axe(container)).violations).toEqual([])
+  })
+
+  it('still offers Save when the preview fails for another reason', async () => {
+    const { user } = setup()
+    server.use(
+      http.post(`${API}/v1/scorecards/sc-main/preview`, () =>
+        HttpResponse.json({ error: { code: 'internal', message: 'boom' } }, { status: 500 }),
+      ),
+    )
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    expect(await screen.findByText('The preview could not be computed. You can still save.')).toBeTruthy()
+  })
+
+  it('leaves nothing unsaved once the rows come back read-only', async () => {
+    state.role = 'contributor'
+    const { h, user } = setup()
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    h.failNextSave = () => {
+      h.lockMonth()
+      return periodLockedResponse([PERIOD])
+    }
+    await user.click(saveButton())
+    await waitFor(() => expect(value('Closed items', 'Unit A').getAttribute('aria-readonly')).toBe('true'))
+
+    expect(value('Closed items', 'Unit A').value).toBe('40')
+    expect(saveButton().textContent).toBe('Save changes (0)')
+    expect(saveButton().disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Discard changes' })).toHaveProperty('disabled', true)
+    const reload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(reload)
+    expect(reload.defaultPrevented).toBe(false)
+    await user.click(screen.getByRole('link', { name: 'Go elsewhere' }))
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/elsewhere'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('says the edits were discarded when the rows come back read-only without a save', async () => {
+    state.role = 'contributor'
+    const { h, user, container } = setup()
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    const focused = document.activeElement
+    h.lockMonth()
+    const entryFetches = h.counts.entry
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    await waitFor(() => expect(h.counts.entry).toBeGreaterThan(entryFetches))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe(
+      'Oct 2026 was locked while you were editing. Nothing was saved and your edits were discarded.',
+    )
+    expect(document.activeElement).toBe(focused)
+    expect(value('Closed items', 'Unit A').value).toBe('40')
+    expect(value('Closed items', 'Unit A').getAttribute('aria-readonly')).toBe('true')
+    expect(saveButton().textContent).toBe('Save changes (0)')
+    const reload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(reload)
+    expect(reload.defaultPrevented).toBe(false)
+    expect(h.saves).toHaveLength(0)
+    expect((await axe(container)).violations).toEqual([])
+  })
+})
+
+describe('a row the lock makes read-only', () => {
+  const refetchLocked = async (h: ReturnType<typeof setup>['h']) => {
+    h.lockMonth()
+    const entryFetches = h.counts.entry
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    await waitFor(() => expect(h.counts.entry).toBeGreaterThan(entryFetches))
+    await waitFor(() => expect(value('Closed items', 'Unit A').getAttribute('aria-readonly')).toBe('true'))
+  }
+
+  it('drops its conflict, so nothing asks to resolve it', async () => {
+    state.role = 'contributor'
+    const { h, user, container } = setup()
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    h.externalChange('closed', 'unit-a', 77)
+    await user.click(saveButton())
+    await screen.findByText(/Changed by someone else: now 77/)
+    await refetchLocked(h)
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Oct 2026 was locked while you were editing. Nothing was saved and your edits were discarded.',
+    )
+    expect(screen.queryByText(/Changed by someone else/)).toBeNull()
+    expect(screen.queryByText(/Resolve the conflicts/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Keep mine/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Discard changes' })).toHaveProperty('disabled', true)
+    expect((await axe(container)).violations).toEqual([])
+  })
+
+  it('drops the message a refused save left on it', async () => {
+    state.role = 'contributor'
+    const { h, user } = setup()
+    await ready()
+    h.failNextSave = () =>
+      HttpResponse.json(
+        {
+          error: {
+            code: 'forbidden',
+            message: 'you may not write one or more of these data points',
+            details: [{ path: 'writes[0]', message: 'not permitted to write closed for unit-a' }],
+          },
+        },
+        { status: 403 },
+      )
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    await user.click(saveButton())
+    await screen.findByText('not permitted to write closed for unit-a')
+    await refetchLocked(h)
+
+    expect(screen.queryByText('not permitted to write closed for unit-a')).toBeNull()
+  })
+})
+
+describe('rows that turn read-only on an open month', () => {
+  const refetchReadOnly = async (h: ReturnType<typeof setup>['h']) => {
+    for (const r of h.rows) r.canEdit = false
+    const entryFetches = h.counts.entry
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    await waitFor(() => expect(h.counts.entry).toBeGreaterThan(entryFetches))
+    await waitFor(() => expect(value('Closed items', 'Unit A').getAttribute('aria-readonly')).toBe('true'))
+  }
+
+  it('says the edits were discarded without blaming a lock', async () => {
+    state.role = 'contributor'
+    const { h, user } = setup()
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    await refetchReadOnly(h)
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Some rows can no longer be edited, so your unsaved changes to them were discarded.',
+    )
+    expect(value('Closed items', 'Unit A').value).toBe('40')
+    expect(saveButton().textContent).toBe('Save changes (0)')
+  })
+
+  it('takes the reason from the entry month, not from the lock list', async () => {
+    state.role = 'contributor'
+    server.use(...lockHandlers([periodLock(PERIOD)]).handlers)
+    const { h, user, container } = setup()
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await user.tab()
+    await refetchReadOnly(h)
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Some rows can no longer be edited, so your unsaved changes to them were discarded.',
+    )
+    expect((await axe(container)).violations).toEqual([])
+  })
+
+  it('says an unreadable entry was discarded too', async () => {
+    state.role = 'contributor'
+    const { h, user, container } = setup()
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), 'abc')
+    await user.tab()
+    await screen.findByText('1 entry needs fixing')
+    await refetchReadOnly(h)
+
+    expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
+      'Some rows can no longer be edited, so your unsaved changes to them were discarded.',
+    ])
+    expect(value('Closed items', 'Unit A').value).toBe('40')
+    expect((await axe(container)).violations).toEqual([])
+  })
+
+  it('says nothing when the edit was typed back to the stored value', async () => {
+    state.role = 'contributor'
+    const { h, user } = setup()
+    await ready()
+    await typeInto(user, value('Closed items', 'Unit A'), '45')
+    await typeInto(user, value('Closed items', 'Unit A'), '40')
+    await user.tab()
+    await refetchReadOnly(h)
+
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
+describe('a grid with no editable rows', () => {
+  const readOnlyRows = () => baseRows().map((r) => ({ ...r, canEdit: false }))
+  const viewOnly = 'You can view these values but not change them.'
+
+  it('says the values can only be viewed in an open month', async () => {
+    state.role = 'contributor'
+    setup(readOnlyRows())
+    expect(await screen.findByText(viewOnly)).toBeTruthy()
+  })
+
+  it('does not say it in a locked month, where the lock says why', async () => {
+    state.role = 'contributor'
+    setup(readOnlyRows(), periodLock(PERIOD))
+    await ready()
+    expect(screen.queryByText(viewOnly)).toBeNull()
+  })
+})
+
 describe('unsaved changes', () => {
   const location = () => screen.getByTestId('location').textContent
 
@@ -1124,7 +1425,7 @@ describe('owners and due dates', () => {
   })
 
   it('says owners and due dates could not be loaded instead of showing none, and hides My metrics', async () => {
-    const { container } = setup(baseRows(), true)
+    const { container } = setup(baseRows(), null, true)
     await ready()
     expect(
       screen.getByText('Owners and due dates could not be loaded. Reload the page to try again.').getAttribute('role'),

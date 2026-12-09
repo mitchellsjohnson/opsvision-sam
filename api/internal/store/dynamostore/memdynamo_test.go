@@ -40,36 +40,56 @@ func newMemDynamo() *memDynamo { return &memDynamo{items: map[string]avMap{}} }
 func idOf(m avMap) string { return keyID(strAttr(m, "PK"), strAttr(m, "SK")) }
 
 // check evaluates a condition expression against the existing item (nil if
-// absent).
+// absent). It supports the forms the store uses: attribute_exists(PK),
+// attribute_not_exists(PK) and #name = :value, joined by AND.
 func check(cond *string, names map[string]string, values avMap, existing avMap) (bool, error) {
 	if cond == nil {
 		return true, nil
 	}
-	usedNames := map[string]bool{}
-	var ok bool
-	switch *cond {
-	case "attribute_not_exists(PK)":
-		ok = existing == nil
-	case "attribute_exists(PK)":
-		ok = existing != nil
-	case "#r = :r":
-		usedNames["#r"] = true
-		want, _ := values[":r"].(*types.AttributeValueMemberN)
-		have, _ := existing["Revision"].(*types.AttributeValueMemberN)
-		ok = existing != nil && want != nil && have != nil && want.Value == have.Value
-		_ = names
-	default:
-		return false, fmt.Errorf("memDynamo: unsupported condition %q", *cond)
+	usedNames, usedValues := map[string]bool{}, map[string]bool{}
+	ok := true
+	for _, term := range strings.Split(*cond, " AND ") {
+		switch term {
+		case "attribute_not_exists(PK)":
+			ok = ok && existing == nil
+			continue
+		case "attribute_exists(PK)":
+			ok = ok && existing != nil
+			continue
+		}
+		n, v, found := strings.Cut(term, " = ")
+		attr, named := names[n]
+		want, valued := values[v]
+		if !found || !strings.HasPrefix(n, "#") || !strings.HasPrefix(v, ":") || !named || !valued {
+			return false, fmt.Errorf("memDynamo: unsupported condition %q", *cond)
+		}
+		usedNames[n], usedValues[v] = true, true
+		ok = ok && existing != nil && sameScalar(existing[attr], want)
 	}
 	for n := range names {
 		if !usedNames[n] {
 			return false, fmt.Errorf("memDynamo: ValidationException: unused expression attribute name %s", n)
 		}
 	}
-	if *cond != "#r = :r" && len(values) > 0 {
-		return false, fmt.Errorf("memDynamo: ValidationException: unused expression attribute values")
+	for v := range values {
+		if !usedValues[v] {
+			return false, fmt.Errorf("memDynamo: ValidationException: unused expression attribute value %s", v)
+		}
 	}
 	return ok, nil
+}
+
+// sameScalar reports whether a and b are the same string or number.
+func sameScalar(a, b types.AttributeValue) bool {
+	switch a := a.(type) {
+	case *types.AttributeValueMemberS:
+		b, ok := b.(*types.AttributeValueMemberS)
+		return ok && a.Value == b.Value
+	case *types.AttributeValueMemberN:
+		b, ok := b.(*types.AttributeValueMemberN)
+		return ok && a.Value == b.Value
+	}
+	return false
 }
 
 func validKey(m avMap) error {
@@ -112,7 +132,11 @@ func (d *memDynamo) DeleteItem(_ context.Context, in *dynamodb.DeleteItemInput, 
 	if !ok {
 		return nil, &types.ConditionalCheckFailedException{}
 	}
+	old := d.items[idOf(in.Key)]
 	delete(d.items, idOf(in.Key))
+	if in.ReturnValues == types.ReturnValueAllOld {
+		return &dynamodb.DeleteItemOutput{Attributes: old}, nil
+	}
 	return &dynamodb.DeleteItemOutput{}, nil
 }
 
@@ -274,6 +298,11 @@ func (d *memDynamo) TransactWriteItems(_ context.Context, in *dynamodb.TransactW
 			key, cond, names, values = it.Put.Item, it.Put.ConditionExpression, it.Put.ExpressionAttributeNames, it.Put.ExpressionAttributeValues
 		case it.Delete != nil:
 			key, cond, names, values = it.Delete.Key, it.Delete.ConditionExpression, it.Delete.ExpressionAttributeNames, it.Delete.ExpressionAttributeValues
+		case it.ConditionCheck != nil:
+			if it.ConditionCheck.ConditionExpression == nil {
+				return nil, fmt.Errorf("memDynamo: ValidationException: a condition check needs a condition")
+			}
+			key, cond, names, values = it.ConditionCheck.Key, it.ConditionCheck.ConditionExpression, it.ConditionCheck.ExpressionAttributeNames, it.ConditionCheck.ExpressionAttributeValues
 		default:
 			return nil, fmt.Errorf("memDynamo: unsupported transaction item")
 		}

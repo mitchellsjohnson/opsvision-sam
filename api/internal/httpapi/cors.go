@@ -9,6 +9,9 @@ const (
 	corsMethods = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
 	corsHeaders = "Authorization, Content-Type"
 	corsMaxAge  = "600"
+	// corsExpose are the response headers a cross-origin page may read
+	// besides the safelisted ones: the file name of a download.
+	corsExpose = "Content-Disposition"
 )
 
 // CORS returns middleware that allows cross-origin browser requests from one
@@ -33,6 +36,7 @@ func CORS(allowedOrigin string) func(http.Handler) http.Handler {
 			w.Header().Add("Vary", "Origin")
 			if allowed {
 				w.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
+				w.Header().Set("Access-Control-Expose-Headers", corsExpose)
 			}
 			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
 				if allowed {

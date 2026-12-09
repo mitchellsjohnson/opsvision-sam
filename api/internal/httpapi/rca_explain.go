@@ -13,6 +13,7 @@ import (
 	"opsvision/internal/domain"
 	"opsvision/internal/engine"
 	"opsvision/internal/period"
+	"opsvision/internal/periodlock"
 	"opsvision/internal/rca"
 	"opsvision/internal/records"
 )
@@ -107,7 +108,7 @@ func (s *Server) newExplainer(ctx context.Context, p auth.Principal, sc string, 
 		}
 		e.in = in
 	}
-	e.acc = newAccess(p, e.in)
+	e.acc = newAccess(p, e.in, periodlock.Set{})
 	e.admin = p.Membership != nil && auth.Can(p, auth.ActionTenantAdmin, auth.Resource{}, nil, period.Period{})
 	e.names = map[string]string{}
 	for _, id := range e.in.Tree.UnitIDs() {

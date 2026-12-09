@@ -13,6 +13,7 @@ import (
 	"opsvision/internal/domain"
 	"opsvision/internal/engine"
 	"opsvision/internal/period"
+	"opsvision/internal/periodlock"
 	"opsvision/internal/store"
 )
 
@@ -160,7 +161,7 @@ func apiCloseConfig(cfg domain.CloseConfig, dir closing.Directory, f closeFilter
 }
 
 func readFilter(p auth.Principal, in *engine.Input, month period.Period) closeFilter {
-	acc := newAccess(p, in)
+	acc := newAccess(p, in, periodlock.Set{})
 	readable := map[string]bool{}
 	if vi, ok := newVersionLookup(in).at(month); ok {
 		subjects := entrySubjects(in, month)

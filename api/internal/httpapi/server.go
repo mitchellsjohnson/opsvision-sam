@@ -235,6 +235,18 @@ func tenantAdmin(ctx context.Context) (auth.Principal, error) {
 	return p, nil
 }
 
+// inWebApp refuses p unless it is a person signed in to the web app: not an
+// access token, not MCP, not the assistant. Changes that outlive the request
+// that makes them (access tokens, role grants, tenants, assistant settings and
+// keys) are made only there, so a leaked access token or an agent steered by
+// text it read cannot make one.
+func inWebApp(p auth.Principal, message string) error {
+	if !p.Interactive || p.Channel != "" {
+		return forbidden(message)
+	}
+	return nil
+}
+
 // operator returns the caller if it is a platform operator.
 func operator(ctx context.Context) (auth.Principal, error) {
 	p, err := principal(ctx)

@@ -56,8 +56,8 @@ func (s *Server) CreateMyToken(ctx context.Context, req CreateMyTokenRequestObje
 	if err != nil {
 		return nil, err
 	}
-	if !p.Interactive || p.Channel != "" {
-		return nil, forbidden("access tokens can only be created in the web app")
+	if err := inWebApp(p, "access tokens can only be created in the web app"); err != nil {
+		return nil, err
 	}
 	if req.Body == nil {
 		return nil, badRequest("request body is required")

@@ -1120,11 +1120,11 @@ type failingDataStore struct {
 	fail *bool
 }
 
-func (f failingDataStore) PutDataPoints(ctx context.Context, tenantID, scorecardID string, pts []store.DataWrite) ([]domain.DataPoint, error) {
+func (f failingDataStore) PutDataPoints(ctx context.Context, tenantID, scorecardID string, pts []store.DataWrite, guards ...store.WriteGuard) ([]domain.DataPoint, error) {
 	if *f.fail {
 		return nil, fmt.Errorf("injected data point write failure")
 	}
-	return f.Store.PutDataPoints(ctx, tenantID, scorecardID, pts)
+	return f.Store.PutDataPoints(ctx, tenantID, scorecardID, pts, guards...)
 }
 
 func TestPublishSurvivesRecalculationFailure(t *testing.T) {

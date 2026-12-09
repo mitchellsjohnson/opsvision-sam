@@ -27,6 +27,7 @@ import {
   reportViewWithUptime,
   type ReportHandlerOptions,
 } from '../../test/reportFixtures'
+import { deferred, lockHandlers, periodLock, recordDialogTitles } from '../../test/lockFixtures'
 import { renderApp } from '../../test/utils'
 import { assistantHandlers, newAssistantSeen, type AssistantFakeOptions } from '../../test/assistantFixtures'
 import { viewHandlers } from '../../test/viewFixtures'
@@ -782,6 +783,106 @@ describe('ReportPage: exec summaries and the publish gate', () => {
   it('has no axe violations with the required block and summaries', async () => {
     const { container } = renderReport(ROUTE, { summaries: missingSummaries })
     await screen.findByRole('heading', { name: blockName })
+    expect((await axe(container)).violations).toEqual([])
+  })
+})
+
+describe('ReportPage: month lock', () => {
+  const controls = () => screen.getByRole('toolbar', { name: 'Report controls' })
+  const historyLine = (month: string) =>
+    within(screen.getByRole('region', { name: 'Report history' })).getByRole('link', { name: month }).closest('li')?.textContent
+
+  it('an admin locks an open month with a reason, and Publish then describes the lock', async () => {
+    const fake = lockHandlers()
+    server.use(...fake.handlers)
+    const { container } = renderReport()
+    const user = userEvent.setup()
+    await screen.findByRole('heading', { name: 'Needs attention', level: 2 })
+    const publish = within(controls()).getByRole('button', { name: 'Publish' })
+    await waitFor(() => expect(publish.getAttribute('aria-describedby')).toBeTruthy())
+    const describedBy = () =>
+      (publish.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent).join(' ')
+    expect(await within(controls()).findByText('This month is not locked.')).toBeTruthy()
+    expect(describedBy()).toContain('This month is not locked.')
+    expect((await axe(container)).violations).toEqual([])
+
+    await user.click(within(controls()).getByRole('button', { name: 'Lock month' }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Lock Oct 2026?' })
+    await user.type(within(dialog).getByRole('textbox', { name: 'Reason (optional)' }), 'Board pack sent')
+    expect((await axe(document.body)).violations).toEqual([])
+    await user.click(within(dialog).getByRole('button', { name: 'Lock month' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(fake.requests).toEqual([{ method: 'PUT', period: '2026-M10', body: { reason: 'Board pack sent' } }])
+    expect(await within(controls()).findByRole('button', { name: 'Unlock month' })).toBeTruthy()
+    expect(describedBy()).toContain('Oct 2026 is locked. Data changes are recorded as revisions. Reason: Board pack sent')
+    expect(historyLine('Oct 2026')).toContain('Locked')
+  })
+
+  it('keeps the Lock confirmation, its button disabled, while the report refreshes after the lock', async () => {
+    const fake = lockHandlers()
+    server.use(...fake.handlers)
+    renderReport()
+    const user = userEvent.setup()
+    await screen.findByRole('heading', { name: 'Needs attention', level: 2 })
+    const held = deferred()
+    server.use(
+      http.get(`${API}/v1/scorecards/sc-main/reports/:period`, async () => {
+        await held.promise
+        return HttpResponse.json(reportDocument())
+      }),
+    )
+
+    await user.click(within(controls()).getByRole('button', { name: 'Lock month' }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Lock Oct 2026?' })
+    const shown = recordDialogTitles()
+    await user.click(within(dialog).getByRole('button', { name: 'Lock month' }))
+    expect(await screen.findByText('Oct 2026 is locked. Data changes are recorded as revisions.')).toBeTruthy()
+    const submit = within(dialog).getAllByRole('button').at(-1) as HTMLButtonElement
+    expect(submit.textContent).toBe('Locking…')
+    expect(submit.disabled).toBe(true)
+    await user.click(submit)
+
+    held.release()
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    shown.stop()
+    expect(shown.titles).toEqual(['Lock Oct 2026?'])
+    expect(fake.requests).toEqual([{ method: 'PUT', period: '2026-M10', body: {} }])
+  })
+
+  it('an admin unlocks a locked month', async () => {
+    const fake = lockHandlers([periodLock('2026-M10')])
+    server.use(...fake.handlers)
+    const { container } = renderReport()
+    const user = userEvent.setup()
+    await screen.findByRole('heading', { name: 'Needs attention', level: 2 })
+    expect(await within(controls()).findByText('Oct 2026 is locked. Data changes are recorded as revisions.')).toBeTruthy()
+    expect((await axe(container)).violations).toEqual([])
+
+    await user.click(within(controls()).getByRole('button', { name: 'Unlock month' }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Unlock Oct 2026?' })
+    expect((await axe(document.body)).violations).toEqual([])
+    await user.click(within(dialog).getByRole('button', { name: 'Unlock month' }))
+    expect(await within(controls()).findByText('This month is not locked.')).toBeTruthy()
+    expect(fake.requests).toEqual([{ method: 'DELETE', period: '2026-M10' }])
+    expect(historyLine('Oct 2026')).not.toContain('Locked')
+  })
+
+  it('a contributor sees the lock and its reason, and Locked in the history, with no lock control', async () => {
+    state.role = 'contributor'
+    server.use(
+      ...lockHandlers([periodLock('2026-M10', { reason: 'Board pack sent' }), periodLock('2026-M08')]).handlers,
+    )
+    const { container } = renderReport()
+    expect(await screen.findByText(/^(Live data|Month to date).* · Locked$/)).toBeTruthy()
+    expect(within(controls()).getByRole('status').textContent).toBe(
+      'Oct 2026 is locked. Only an admin can change its values. Reason: Board pack sent',
+    )
+    await screen.findByRole('heading', { name: 'Needs attention', level: 2 })
+    expect(historyLine('Oct 2026')).toContain('Locked')
+    expect(historyLine('Aug 2026')).toContain('Locked')
+    expect(historyLine('Sep 2026')).not.toContain('Locked')
+    expect(within(controls()).queryByRole('button', { name: /lock month/i })).toBeNull()
+    expect(screen.queryByText('This month is not locked.')).toBeNull()
     expect((await axe(container)).violations).toEqual([])
   })
 })

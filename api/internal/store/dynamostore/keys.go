@@ -21,7 +21,8 @@ import (
 //
 // IDs (tenant, scorecard, measure, subject, ...) are concatenated with '#'
 // separators and must not themselves contain '#'; the API layer is
-// responsible for generating or validating IDs that way.
+// responsible for generating or validating IDs that way (store.ValidUserID
+// for user IDs).
 
 // Fixed sort keys and GSI1 partition keys.
 const (
@@ -61,6 +62,7 @@ const (
 	prefixDraft         = "ADRAFT#"
 	prefixRCA           = "RCA#"
 	prefixCloseConfig   = "CLOSECFG#"
+	prefixPeriodLock    = "LOCK#"
 
 	versionMarker = "#VER#"
 )
@@ -195,6 +197,11 @@ func rcaSK(p period.Period, metric, subject string) string {
 // from's first month through to's last month; '~' sorts after every period.
 func rcaRangeBounds(from, to period.Period) (lo, hi string) {
 	return prefixRCA + rcaMonth(store.RCAPeriodStart(from)) + "#", prefixRCA + rcaMonth(store.RCAPeriodEnd(to)) + "#~"
+}
+
+func periodLockPrefix(scID string) string { return prefixPeriodLock + scID + "#" }
+func periodLockSK(scID string, month period.Period) string {
+	return periodLockPrefix(scID) + month.String()
 }
 
 // auditPK is the partition of one calendar month (UTC) of audit entries.

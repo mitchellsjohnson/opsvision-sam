@@ -679,6 +679,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scorecards/{sc}/locks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List the scorecard's locked months
+         * @description Any member. Only admins can change a locked month's data, and
+         *     automatic recalculation leaves it unchanged. A quarter, half, or
+         *     fiscal year counts as locked when its last month is locked.
+         */
+        get: operations["listPeriodLocks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scorecards/{sc}/locks/{period}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+                /** @description Reporting period string such as 2026-M10. */
+                period: components["parameters"]["Period"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Lock a month (admin only)
+         * @description `period` must be a month; another period is 400. Idempotent: locking
+         *     a locked month returns the existing lock unchanged, keeping its
+         *     first reason, and appends no audit entry. A new lock appends a
+         *     `period.lock` audit entry.
+         */
+        put: operations["lockPeriod"];
+        post?: never;
+        /**
+         * Unlock a month (admin only)
+         * @description `period` must be a month; another period is 400. Idempotent:
+         *     unlocking a month that is not locked is 204 and appends no audit
+         *     entry. Removing a lock appends a `period.unlock` audit entry.
+         */
+        delete: operations["unlockPeriod"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scorecards/{sc}/attribution": {
         parameters: {
             query?: never;
@@ -1039,6 +1098,139 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scorecards/{sc}/entry/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Download a one-metric Excel sheet to fill in and import on Enter data
+         * @description Rows are the subjects the caller can edit for the metric in some month
+         *     of the fiscal year. Columns are the metric's data periods in that year,
+         *     grouped by measure, filled in with the saved values. A hidden sheet
+         *     named `_opsvision_meta` lets an upload recognize the file. Derived
+         *     measures are left out for non-admins, and so are locked months and the
+         *     quarters, halves and years ending in one. Contributors and admins only.
+         *     A metric with more than 304 value columns (one per measure and period
+         *     of the fiscal year), or with more cells than an import from Enter data
+         *     reads back, is refused with 400.
+         */
+        get: operations["getEntryTemplate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scorecards/{sc}/entry/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start an Enter data import and get a URL to upload the workbook to
+         * @description The upload URL accepts one .xlsx workbook of at most 20 MiB. The import
+         *     is visible only to the person who created it. Contributors and admins
+         *     only.
+         */
+        post: operations["createEntryImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scorecards/{sc}/entry/imports/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+                /** @description Server-generated identifier. */
+                id: components["parameters"]["ServerIdPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview what the uploaded workbook would change in one month
+         * @description Recognizes the workbook (a one-metric sheet from the template
+         *     download, or the scorecard's legacy workbook template), compares each
+         *     value with what is saved, and keeps the result as the import's plan.
+         *     Nothing is written. Only the selected month can change; differences
+         *     in other months are listed and never written. Values outside the
+         *     caller's scope are skipped. A value in another month that the caller
+         *     may not write, such as a derived measure, is skipped with its reason
+         *     rather than listed in `otherMonths`. A workbook over the read limits
+         *     of an import from Enter data, which are tighter than those of
+         *     Admin > Import, is refused with 400. A cell that cannot be read is a problem
+         *     and blocks only itself. For a non-admin, every value the caller can
+         *     read in a locked month is skipped with reason `locked`, including one
+         *     outside their write scope, and a value for another month that falls
+         *     in a locked month is skipped as `locked` instead of being listed
+         *     under `otherMonths`. Previewing again replaces the plan and
+         *     returns a new `planId`. Lists hold at most 200 entries; counts are
+         *     exact.
+         */
+        post: operations["previewEntryImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scorecards/{sc}/entry/imports/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+                /** @description Server-generated identifier. */
+                id: components["parameters"]["ServerIdPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write the changes of the latest preview
+         * @description Writes exactly the `changes` of the plan named by `planId`, all or
+         *     nothing, each checked against the revision the preview saw. The
+         *     result is one import change set, audited on the caller's channel
+         *     (`import` from the web app). A 409 has the code
+         *     `preview_out_of_date` when a value, the caller's access, or the
+         *     methodology changed since the preview, or when `planId` is not the
+         *     latest preview, and `already_applied` when the import was applied.
+         *     A non-admin's apply into a locked month is refused with 409 and the
+         *     Error envelope with code `period_locked` naming `lockedPeriods`,
+         *     writing nothing; the import stays unapplied, so it applies once the
+         *     month is unlocked. An admin's apply into a locked month is recorded
+         *     as a `period.revise` audit entry.
+         */
+        post: operations["applyEntryImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scorecards/{sc}/data:batch": {
         parameters: {
             query?: never;
@@ -1056,6 +1248,18 @@ export interface paths {
          * @description Each write carries the revision the client last saw. If any write is
          *     stale, nothing is saved and the response is 409 with the conflicting
          *     writes and the current stored data points.
+         *
+         *     A non-admin write into a locked month is refused with 409 and the
+         *     Error envelope instead, with code `period_locked` naming
+         *     `lockedPeriods` and one `details` entry per refused write (path
+         *     `writes[3]`), writing nothing. A batch with any such write saves
+         *     nothing. An admin's write into a locked month is saved and recorded
+         *     as a `period.revise` audit entry.
+         *
+         *     A month locked while a non-admin's batch is being saved also refuses
+         *     it with `period_locked`, but a store that commits a large batch in
+         *     several transactions may already have saved the writes it committed
+         *     before the lock.
          */
         post: operations["batchSaveData"];
         delete?: never;
@@ -1076,7 +1280,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Compute the cells a batch would affect, without saving */
+        /**
+         * Compute the cells a batch would affect, without saving
+         * @description Checks the batch as `batchSaveData` does, so a non-admin write into
+         *     a locked month is refused with 409 `period_locked`.
+         */
         post: operations["previewData"];
         delete?: never;
         options?: never;
@@ -1115,12 +1323,17 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Create or replace an override on a metric cell */
+        /**
+         * Create or replace an override on a metric cell
+         * @description An override on a locked month is also recorded as a `period.revise` audit entry.
+         */
         put: operations["putOverride"];
         post?: never;
         /**
          * Remove an override from a metric cell
          * @description The cell is identified by query parameters; DELETE has no body.
+         *     Removing an override on a locked month is also recorded as a
+         *     `period.revise` audit entry.
          */
         delete: operations["deleteOverride"];
         options?: never;
@@ -1250,6 +1463,11 @@ export interface paths {
          *     was applied. An import can be applied once. Derived values are
          *     recalculated for every scorecard of the tenant, since records belong
          *     to the tenant; `answers.useRecords` names cells of the previewed one.
+         *
+         *     Only admins apply, so a locked month never refuses this apply (a
+         *     non-admin gets 403, not `period_locked`). A workbook written into a
+         *     locked month is recorded as a `period.revise` audit entry.
+         *     Recalculation leaves derived values in locked months unchanged.
          *
          *     A records 409 carries one of these codes: `already_applied` (this
          *     preview was applied already), `preview_out_of_date` (the plan or the
@@ -1457,9 +1675,11 @@ export interface components {
         Error: {
             error: {
                 /** @enum {string} */
-                code: "not_found" | "forbidden" | "conflict" | "invalid" | "unauthorized" | "not_implemented" | "too_large" | "already_applied" | "preview_out_of_date" | "assistant_unavailable" | "summaries_missing";
+                code: "not_found" | "forbidden" | "conflict" | "invalid" | "unauthorized" | "not_implemented" | "too_large" | "already_applied" | "preview_out_of_date" | "assistant_unavailable" | "summaries_missing" | "period_locked";
                 message: string;
                 details?: components["schemas"]["ErrorDetail"][];
+                /** @description The locked months a refused write touched, sorted and distinct. Present only with code `period_locked`. */
+                lockedPeriods?: components["schemas"]["MonthPeriod"][];
             };
         };
         /** @description One validation problem. `path` looks like `metrics[0].formula`. */
@@ -2217,7 +2437,8 @@ export interface components {
             revision: number;
             /**
              * @description Whether the caller's role and scope allow editing this row. A
-             *     derived row is editable by admins only.
+             *     derived row is editable by admins only. False for a non-admin
+             *     when the month is locked.
              */
             canEdit: boolean;
             /**
@@ -2255,6 +2476,8 @@ export interface components {
             rows: components["schemas"]["EntryRow"][];
             /** @description True when owners and due dates could not be loaded. Rows then carry none of them. */
             closeUnavailable?: boolean;
+            /** @description The month's lock when the response was built, or null for an open month. */
+            lock: components["schemas"]["PeriodLock"] | null;
         };
         DataWrite: {
             measureKey: components["schemas"]["Key"];
@@ -2287,6 +2510,75 @@ export interface components {
             importId: components["schemas"]["ServerId"];
             /** @description Pre-signed URL to PUT the file to. */
             uploadUrl: string;
+        };
+        EntryImportPreview: {
+            importId: components["schemas"]["ServerId"];
+            planId: components["schemas"]["ServerId"];
+            period: components["schemas"]["Period"];
+            /** @enum {string} */
+            format: "metric_sheet" | "legacy_workbook";
+            /** @description The legacy workbook template the file matched (legacy_workbook only). */
+            template?: {
+                id: string;
+                name: string;
+            };
+            counts: {
+                changes: number;
+                unchanged: number;
+                skipped: number;
+                otherMonths: number;
+                problems: number;
+            };
+            changes: components["schemas"]["EntryImportChange"][];
+            skipped: components["schemas"]["EntryImportSkip"][];
+            otherMonths: components["schemas"]["EntryImportChange"][];
+            problems: components["schemas"]["EntryImportProblem"][];
+        };
+        /** @description A number, or not available with a reason. Exactly one is set. */
+        EntryImportValue: {
+            /** Format: double */
+            value?: number;
+            naReason?: string;
+        };
+        /** @description A value in the file that differs from the saved one. `from` is absent when nothing is saved. */
+        EntryImportChange: {
+            measureKey: components["schemas"]["Key"];
+            measureName: string;
+            subjectId: string;
+            subjectName: string;
+            period: components["schemas"]["Period"];
+            /** @description Where the value is in the file, such as `Sheet1!C7`. */
+            origin?: string;
+            from?: components["schemas"]["EntryImportValue"];
+            to: components["schemas"]["EntryImportValue"];
+        };
+        /** @description A value for the selected month that the caller may not write. The saved value is never shown. */
+        EntryImportSkip: {
+            measureKey: components["schemas"]["Key"];
+            measureName: string;
+            subjectId: string;
+            subjectName: string;
+            period: components["schemas"]["Period"];
+            origin?: string;
+            to: components["schemas"]["EntryImportValue"];
+            /**
+             * @description `outside_scope`: the subject is outside the caller's scope.
+             *     `derived`: the value is calculated, not entered. `locked`: the
+             *     month is locked and only an admin can change its data.
+             * @enum {string}
+             */
+            reason: "outside_scope" | "derived" | "locked";
+        };
+        /** @description A cell, or the file, that could not be read. It blocks only itself. */
+        EntryImportProblem: {
+            origin?: string;
+            message: string;
+        };
+        EntryImportApplied: {
+            importId: components["schemas"]["ServerId"];
+            period: components["schemas"]["Period"];
+            /** @description The number of data points written. */
+            written: number;
         };
         ParseImportRequest: {
             /** @enum {string} */
@@ -2579,8 +2871,10 @@ export interface components {
         };
         /**
          * @description What an import changes on the scorecard, worst status changes first;
-         *     `more` counts lines beyond the first 50. `lockedWaiting` is empty
-         *     until months can be locked.
+         *     `more` counts lines beyond the first 50. `lockedWaiting` lists the
+         *     changes applying would skip because their month is locked; they stay
+         *     waiting until an admin unlocks the month. `lockedWaitingMore` counts
+         *     those beyond the first 50.
          */
         RecordStory: {
             /** @description True only when applying would change nothing, not even how far the data runs. */
@@ -2601,6 +2895,7 @@ export interface components {
             more: number;
             typed: components["schemas"]["TypedVsRecords"][];
             lockedWaiting: components["schemas"]["RecordStoryLine"][];
+            lockedWaitingMore: number;
         };
         /** @description One thing wrong with one row; `row` is 0 for a problem with the file's columns. */
         RecordRowProblem: {
@@ -2835,7 +3130,26 @@ export interface components {
         };
         PublishReportResponse: {
             revision: number;
+            /** @description False when the published month is locked, true otherwise. */
             unlocked: boolean;
+        };
+        /** @description A locked month. Only admins can change its data. */
+        PeriodLock: {
+            scorecardId: components["schemas"]["Id"];
+            period: components["schemas"]["MonthPeriod"];
+            /** @description User ID of the admin who locked the month. */
+            lockedBy: components["schemas"]["UserId"];
+            /** Format: date-time */
+            lockedAt: string;
+            /** @description Empty when none was given. */
+            reason: string;
+        };
+        PeriodLockList: {
+            /** @description Earliest month first. */
+            locks: components["schemas"]["PeriodLock"][];
+        };
+        PeriodLockRequest: {
+            reason?: string;
         };
         ReportChange: {
             metricKey: components["schemas"]["Key"];
@@ -4542,6 +4856,92 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    listPeriodLocks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The locks, earliest month first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeriodLockList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    lockPeriod: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+                /** @description Reporting period string such as 2026-M10. */
+                period: components["parameters"]["Period"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PeriodLockRequest"];
+            };
+        };
+        responses: {
+            /** @description The lock */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeriodLock"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    unlockPeriod: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+                /** @description Reporting period string such as 2026-M10. */
+                period: components["parameters"]["Period"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The month is not locked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     getCellAttribution: {
         parameters: {
             query: {
@@ -5105,6 +5505,145 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    getEntryTemplate: {
+        parameters: {
+            query: {
+                metric: components["schemas"]["Key"];
+                fiscalYear: number;
+            };
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workbook */
+            200: {
+                headers: {
+                    /** @description attachment; filename="<scorecard>-<metric>-FY<year>.xlsx" */
+                    "Content-Disposition"?: string;
+                    /** @description Always `private, no-store`, because the sheet holds the caller's saved values. */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createEntryImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    filename?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The import and its upload URL */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportUpload"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    previewEntryImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+                /** @description Server-generated identifier. */
+                id: components["parameters"]["ServerIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    period: components["schemas"]["Period"];
+                };
+            };
+        };
+        responses: {
+            /** @description The preview; nothing has been written */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryImportPreview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    applyEntryImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+                /** @description Server-generated identifier. */
+                id: components["parameters"]["ServerIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    planId: components["schemas"]["ServerId"];
+                };
+            };
+        };
+        responses: {
+            /** @description What was written */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryImportApplied"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     batchSaveData: {
         parameters: {
             query?: never;
@@ -5136,7 +5675,11 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description One or more writes were based on a stale revision */
+            /**
+             * @description One or more writes were based on a stale revision. A non-admin
+             *     write into a locked month gets the Error envelope with code
+             *     `period_locked` and `lockedPeriods` instead of this body.
+             */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5178,6 +5721,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description A non-admin write falls in a locked month (`period_locked`, with `lockedPeriods`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     getDataHistory: {

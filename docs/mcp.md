@@ -138,12 +138,18 @@ These operations are not tools:
 - **Access tokens** (`listMyTokens`, `createMyToken`, `deleteMyToken`):
   manage tokens in the web app. A request made with a token cannot create a
   token anyway.
-- **Assistant keys** (`getMyAssistantCredential`, `putMyAssistantCredential`,
-  `deleteMyAssistantCredential`): a key handled by a tool would land in the
-  model's context.
-- **Exec summary deletes and drafts** (`deleteMetricSummary`,
-  `draftMetricSummary`, `getMetricSummaryDraft`): a delete is a hard write
-  that reopens the publish gate, and an MCP client is already a model.
+- **Members, tenants and assistant settings** (`inviteMember`,
+  `updateMember`, `createOperatorTenant`, `putAssistantSettings`): these
+  changes outlive the request that makes them, so only the web app can make
+  them. A request made with an access token gets 403.
+- **Your assistant key** (`getMyAssistantCredential`,
+  `putMyAssistantCredential`, `deleteMyAssistantCredential`): a key handled
+  by a tool would land in the model's context, so set it in the web app. A
+  request made with an access token gets 403 when it changes the key.
+- **Exec summaries** (`draftMetricSummary`, `getMetricSummaryDraft`,
+  `deleteMetricSummary`): an MCP client is already a model, so it needs no
+  drafts run on your assistant key. Deleting a summary is a hard delete that
+  reopens the publish gate, so it stays out of an agent's reach.
 - **Close config writes** (`putCloseConfig`, `assignCloseOwners`): change
   owners and due rules in the web app. They are admin actions; read them
   with `get_close_config`.

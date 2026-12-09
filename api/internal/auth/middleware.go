@@ -140,6 +140,12 @@ func (a *authenticator) authenticate(r *http.Request) (Principal, *httpError) {
 			slog.Error("auth: cannot fetch verification keys", "err", err)
 			return Principal{}, errUnavailable
 		}
+		if errors.Is(err, errUnusableSubject) {
+			// A validly signed token naming such a sub points at a
+			// misconfigured or abused identity provider connection.
+			slog.Warn("auth: token rejected", "err", err)
+			return Principal{}, errUnauthorized
+		}
 		slog.Debug("auth: token rejected", "err", err)
 		return Principal{}, errUnauthorized
 	}

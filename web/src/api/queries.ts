@@ -9,7 +9,7 @@ import {
 } from '@tanstack/react-query'
 import { useCallback, useRef } from 'react'
 import { endMonth, type ViewRequest } from '../lib/period'
-import { ApiError, apiErrorFromResponse } from './errors'
+import { ApiError, apiErrorFromResponse, isPeriodLocked } from './errors'
 import type { components } from './schema'
 import { useApi } from './useApi'
 
@@ -71,6 +71,7 @@ export type OwnerRef = Schemas['OwnerRef']
 export type PutCloseConfigRequest = Schemas['PutCloseConfigRequest']
 export type AssignCloseOwnersRequest = Schemas['AssignCloseOwnersRequest']
 export type RcaLink = Schemas['RcaLink']
+export type PeriodLock = Schemas['PeriodLock']
 /** One metric cell whose attribution a card shows. */
 export type RcaCellRef = { metric: string; subject: string; period: string }
 export type SummaryListState = 'missing' | 'stale' | 'written' | 'optional' | 'all'
@@ -120,6 +121,7 @@ export const keys = {
   layout: (sc: string) => ['layout', sc] as const,
   preferences: ['preferences'] as const,
   reportMonths: (sc: string) => ['reportMonths', sc] as const,
+  periodLocks: (sc: string) => ['periodLocks', sc] as const,
   report: (sc: string, period: string, revision: string) => ['report', sc, period, revision] as const,
   reportSummary: (sc: string, period: string) => ['reportSummary', sc, period] as const,
   attribution: (sc: string, ref: RcaCellRef) => ['attribution', sc, ref] as const,
@@ -217,17 +219,94 @@ export function useSaveData(sc: string) {
         queryClient.invalidateQueries({ queryKey: ['view', sc] }),
         queryClient.invalidateQueries({ queryKey: ['entry', sc] }),
         queryClient.invalidateQueries({ queryKey: ['contributions', sc] }),
+        invalidateReports(queryClient, sc),
       ])
     },
+    onError: (e) => refreshLocksAfterRefusal(queryClient, sc, e),
+  })
+}
+
+function invalidateReports(queryClient: QueryClient, sc: string) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['report', sc] }),
+    queryClient.invalidateQueries({ queryKey: keys.reportMonths(sc) }),
+  ])
+}
+
+async function refreshLocksAfterRefusal(queryClient: QueryClient, sc: string, e: unknown) {
+  if (!isPeriodLocked(e)) return
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: keys.periodLocks(sc) }),
+    queryClient.invalidateQueries({ queryKey: ['entry', sc] }),
+  ])
+}
+
+export function attachmentName(contentDisposition: string | null): string | undefined {
+  const m = /filename="([^"]+)"/.exec(contentDisposition ?? '')
+  return m?.[1]
+}
+
+export function useDownloadEntryTemplate(sc: string) {
+  const api = useApi()
+  return useMutation({
+    mutationFn: async ({ metric, fiscalYear }: { metric: string; fiscalYear: number }) => {
+      const { data, response } = await api.GET('/scorecards/{sc}/entry/template', {
+        params: { path: { sc }, query: { metric, fiscalYear } },
+        parseAs: 'blob',
+      })
+      if (data === undefined) throw await apiErrorFromResponse(response)
+      const fileName = attachmentName(response.headers.get('Content-Disposition')) ?? `${metric}-FY${fiscalYear}.xlsx`
+      return { blob: data, fileName }
+    },
+  })
+}
+
+export function useCreateEntryImport(sc: string) {
+  const api = useApi()
+  return useMutation({
+    mutationFn: (filename: string) =>
+      unwrap(api.POST('/scorecards/{sc}/entry/imports', { params: { path: { sc } }, body: { filename } })),
+  })
+}
+
+export function usePreviewEntryImport(sc: string) {
+  const api = useApi()
+  return useMutation({
+    mutationFn: ({ id, period }: { id: string; period: string }) =>
+      unwrap(
+        api.POST('/scorecards/{sc}/entry/imports/{id}/preview', { params: { path: { sc, id } }, body: { period } }),
+      ),
+  })
+}
+
+export function useApplyEntryImport(sc: string) {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, planId }: { id: string; planId: string }) =>
+      unwrap(
+        api.POST('/scorecards/{sc}/entry/imports/{id}/apply', { params: { path: { sc, id } }, body: { planId } }),
+      ),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['entry', sc] }),
+        queryClient.invalidateQueries({ queryKey: ['view', sc] }),
+        queryClient.invalidateQueries({ queryKey: ['contributions', sc] }),
+        invalidateReports(queryClient, sc),
+      ])
+    },
+    onError: (e) => refreshLocksAfterRefusal(queryClient, sc, e),
   })
 }
 
 /** Computes the cells a batch would affect, without saving it. */
 export function usePreview(sc: string) {
   const api = useApi()
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: DataBatchRequest) =>
       unwrap(api.POST('/scorecards/{sc}/preview', { params: { path: { sc } }, body })),
+    onError: (e) => refreshLocksAfterRefusal(queryClient, sc, e),
   })
 }
 
@@ -496,7 +575,7 @@ export function useAssignCloseOwners(sc: string) {
 // ---- Admin: methodology -----------------------------------------------------
 
 /** Version changes also change what scorecards show and which cells can be entered. */
-async function refreshVersions(queryClient: ReturnType<typeof useQueryClient>, sc: string) {
+async function refreshVersions(queryClient: QueryClient, sc: string) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: keys.versions(sc) }),
     queryClient.invalidateQueries({ queryKey: ['diff', sc] }),
@@ -889,6 +968,55 @@ export function useDeleteToken() {
   return useMutation({
     mutationFn: (id: string) => unwrap(api.DELETE('/me/tokens/{id}', { params: { path: { id } } })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.myTokens }),
+  })
+}
+
+export function usePeriodLocks(sc: string | undefined) {
+  const api = useApi()
+  return useQuery({
+    queryKey: keys.periodLocks(sc ?? ''),
+    enabled: sc !== undefined,
+    queryFn: () => unwrap(api.GET('/scorecards/{sc}/locks', { params: { path: { sc: sc ?? '' } } })),
+  })
+}
+
+/** The lock on one month: `null` when it is open, `undefined` while the list loads. */
+export function usePeriodLock(sc: string | undefined, month: string): PeriodLock | null | undefined {
+  const locks = usePeriodLocks(sc)
+  if (!locks.data) return undefined
+  return locks.data.locks.find((l) => l.period === month) ?? null
+}
+
+function invalidateAfterLockChange(queryClient: QueryClient, sc: string) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: keys.periodLocks(sc) }),
+    queryClient.invalidateQueries({ queryKey: ['entry', sc] }),
+    invalidateReports(queryClient, sc),
+  ])
+}
+
+export function useLockPeriod(sc: string) {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ period, reason }: { period: string; reason?: string }) =>
+      unwrap(
+        api.PUT('/scorecards/{sc}/locks/{period}', {
+          params: { path: { sc, period } },
+          body: reason ? { reason } : {},
+        }),
+      ),
+    onSuccess: () => invalidateAfterLockChange(queryClient, sc),
+  })
+}
+
+export function useUnlockPeriod(sc: string) {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (period: string) =>
+      unwrap(api.DELETE('/scorecards/{sc}/locks/{period}', { params: { path: { sc, period } } })),
+    onSuccess: () => invalidateAfterLockChange(queryClient, sc),
   })
 }
 

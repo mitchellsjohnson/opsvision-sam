@@ -28,10 +28,20 @@ var (
 	ErrNotFound = errors.New("not found")
 	// ErrConflict means a uniqueness or optimistic-concurrency check failed.
 	ErrConflict = errors.New("conflict")
+	// ErrPeriodLocked means a write into a locked month was refused.
+	ErrPeriodLocked = errors.New("period locked")
 )
 
 // PendingUserPrefix is domain.PendingUserPrefix.
 const PendingUserPrefix = domain.PendingUserPrefix
+
+// ValidUserID reports whether s can be a user ID: non-empty and free of '#',
+// which the table store uses to separate the parts of a key. A user ID with a
+// '#' would put that user's keys inside another user's key range.
+func ValidUserID(s string) bool { return s != "" && !strings.Contains(s, "#") }
+
+// UserIDRule describes ValidUserID to a caller whose user ID fails it.
+const UserIDRule = "must be non-empty and must not contain '#'"
 
 // ExpectedRevision values for DataWrite.
 const (
@@ -149,6 +159,34 @@ func (e *ConflictError) Error() string {
 // Is makes errors.Is(err, ErrConflict) true.
 func (e *ConflictError) Is(target error) bool { return target == ErrConflict }
 
+// PeriodLockedError is a write refused because months it touches are locked.
+// It matches ErrPeriodLocked under errors.Is.
+type PeriodLockedError struct {
+	Months []period.Period // sorted, distinct, at least one
+}
+
+func (e *PeriodLockedError) Error() string {
+	ms := make([]string, len(e.Months))
+	for i, m := range e.Months {
+		ms[i] = m.String()
+	}
+	return "period locked: " + strings.Join(ms, ", ")
+}
+
+func (e *PeriodLockedError) Is(target error) bool { return target == ErrPeriodLocked }
+
+// WriteGuard is a condition PutDataPoints checks atomically with its writes.
+type WriteGuard int
+
+const (
+	// RequireUnlocked refuses the writes with a *PeriodLockedError when the
+	// LastMonth of any write's period is locked in the scorecard. A store
+	// that commits a batch in several transactions checks each transaction's
+	// months as it commits, so a month locked part-way leaves the earlier
+	// transactions saved.
+	RequireUnlocked WriteGuard = iota + 1
+)
+
 // DataStore manages data points, their revision history, and overrides.
 type DataStore interface {
 	// PutDataPoints saves points with per-point revision checks. The saved
@@ -158,8 +196,9 @@ type DataStore interface {
 	// A deleted point is returned as its tombstone (Deleted true); a no-op
 	// delete is returned with Deleted true and Revision 0. A point written
 	// after a delete continues the revision numbering past the tombstone and
-	// behaves as new (it satisfies MustNotExist).
-	PutDataPoints(ctx context.Context, tenantID, scorecardID string, pts []DataWrite) ([]domain.DataPoint, error)
+	// behaves as new (it satisfies MustNotExist). Each guard must hold when
+	// the writes commit.
+	PutDataPoints(ctx context.Context, tenantID, scorecardID string, pts []DataWrite, guards ...WriteGuard) ([]domain.DataPoint, error)
 	// ListData returns current points and overrides whose Period.FY is in
 	// fiscalYears. Deleted points are not listed. Both slices are non-nil.
 	ListData(ctx context.Context, tenantID, scorecardID string, fiscalYears []int) ([]domain.DataPoint, []domain.Override, error)
@@ -427,6 +466,20 @@ type RCAStore interface {
 	ListRCAsRange(ctx context.Context, tenantID, scorecardID string, from, to period.Period) ([]domain.CellRCA, error)
 }
 
+// PeriodLockStore holds month locks, at most one per (scorecard, month).
+type PeriodLockStore interface {
+	// ListPeriodLocks returns a scorecard's locks, earliest month first; a
+	// non-nil empty slice when there are none.
+	ListPeriodLocks(ctx context.Context, tenantID, scorecardID string) ([]domain.PeriodLock, error)
+	// PutPeriodLock locks l.Period of l.ScorecardID. When the month is
+	// already locked it changes nothing and returns the stored lock with
+	// created false, so a repeated lock converges.
+	PutPeriodLock(ctx context.Context, tenantID string, l domain.PeriodLock) (stored domain.PeriodLock, created bool, err error)
+	// DeletePeriodLock unlocks a month and returns the lock it removed, with
+	// ok false (and no error) when the month was not locked.
+	DeletePeriodLock(ctx context.Context, tenantID, scorecardID string, month period.Period) (existed domain.PeriodLock, ok bool, err error)
+}
+
 // RCAPeriodEnd returns the last fiscal month of p as (fiscal year, month
 // index 1-12): a quarter's third, a half's sixth, a year's twelfth. It needs
 // no calendar, because periods are numbered in fiscal months.
@@ -440,6 +493,23 @@ func RCAPeriodEnd(p period.Period) (fy, month int) {
 		return p.FY, 12
 	}
 	return p.FY, p.Index
+}
+
+// LastMonth is the month that locks p: p itself for a month, else the last
+// month of the quarter, half, or year.
+func LastMonth(p period.Period) period.Period {
+	fy, idx := RCAPeriodEnd(p)
+	return period.Period{Grain: period.Month, FY: fy, Index: idx}
+}
+
+// WriteMonths returns the LastMonth of every write, sorted and distinct.
+func WriteMonths(ws []DataWrite) []period.Period {
+	out := make([]period.Period, 0, len(ws))
+	for _, w := range ws {
+		out = append(out, LastMonth(w.Point.Period))
+	}
+	slices.SortFunc(out, ComparePeriod)
+	return slices.Compact(out)
 }
 
 // RCAPeriodStart returns the first fiscal month of p as (fiscal year, month
@@ -502,6 +572,7 @@ type Store interface {
 	AssistantDraftStore
 	RCAStore
 	CloseStore
+	PeriodLockStore
 }
 
 // CloseStore holds each scorecard's close config: metric owners and due rules.
@@ -515,6 +586,16 @@ type CloseStore interface {
 	// A cfg that fails cfg.Validate is refused with that error, so one over
 	// the size limits wraps domain.ErrCloseConfigTooLarge.
 	PutCloseConfig(ctx context.Context, tenantID string, cfg domain.CloseConfig, expectedRevision int) (domain.CloseConfig, error)
+}
+
+// SortPeriodLocks sorts locks earliest month first, then by scorecard.
+func SortPeriodLocks(ls []domain.PeriodLock) {
+	slices.SortFunc(ls, func(a, b domain.PeriodLock) int {
+		if c := ComparePeriod(a.Period, b.Period); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ScorecardID, b.ScorecardID)
+	})
 }
 
 // SortDrafts sorts drafts in list order: newest CreatedAt first, then ID
