@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { axe } from 'vitest-axe'
-import { adminHandlers, newAdminFake, type AdminFake } from '../../test/adminFixtures'
+import { adminHandlers, member, newAdminFake, type AdminFake } from '../../test/adminFixtures'
 import { API, server, state } from '../../test/server'
 import { renderApp } from '../../test/utils'
 import { RequireAdmin } from '../../pages/RequireAdmin'
@@ -45,6 +45,7 @@ describe('MembersPage', () => {
       ...fake.members[1]!,
       scope: { orgUnitIds: ['seg-a', 'prod-1'], metricKeys: ['on_time_pct'] },
     }
+    fake.members.push(member('dev|blank', '', '', 'viewer'))
     await setup()
     expect(screen.getByRole('heading', { level: 1, name: 'Members' })).toBeTruthy()
     const admin = row('Test Admin')
@@ -57,6 +58,10 @@ describe('MembersPage', () => {
     await waitFor(() =>
       expect(within(viewer).getByText(/2 org units: Segment A, Product One · 1 metric: On-time delivery/)).toBeTruthy(),
     )
+
+    const unnamed = row('Unnamed member')
+    expect(within(unnamed).getByLabelText('Role for Unnamed member')).toBeTruthy()
+    expect(unnamed.textContent).not.toContain('dev|blank')
 
     const pending = row('new@example.test')
     expect(within(pending).getByText('Invited')).toBeTruthy()

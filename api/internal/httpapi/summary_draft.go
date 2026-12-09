@@ -43,7 +43,7 @@ func (s *Server) draftSlot(ctx context.Context, tenant domain.Tenant, sc, metric
 	if i < 0 {
 		return notFound("metric not found")
 	}
-	if g, ok := frequencyGrain(v.Content.Metrics[i].Frequency); ok && g != per.Grain {
+	if g, ok := v.Content.Metrics[i].Frequency.Grain(); ok && g != per.Grain {
 		return badRequest("request validation failed",
 			detail{Path: "period", Message: fmt.Sprintf("%s is reported for whole %s periods", metric, grainName(g))})
 	}

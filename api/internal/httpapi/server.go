@@ -157,8 +157,13 @@ func DispatchHandler(s *Server) http.Handler {
 		RequestErrorHandlerFunc:  requestErrorHandler,
 		ResponseErrorHandlerFunc: responseErrorHandler,
 	})
+	schemas, err := strictBodySchemas()
+	if err != nil {
+		panic("httpapi: load the strict body schemas: " + err.Error())
+	}
 	api := HandlerWithOptions(si, StdHTTPServerOptions{
-		BaseURL:          "/v1",
+		BaseURL:          apiBaseURL,
+		Middlewares:      []MiddlewareFunc{strictBody(schemas)},
 		ErrorHandlerFunc: requestErrorHandler,
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

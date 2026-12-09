@@ -83,7 +83,7 @@ func entryMonthOf(p auth.Principal, in *engine.Input, locks periodlock.Set, mont
 	byKey := map[rowKey]*entrySlot{}
 	var rows []*entrySlot
 	for mi, m := range vi.v.Content.Metrics {
-		g, ok := frequencyGrain(m.Frequency)
+		g, ok := m.Frequency.Grain()
 		if !ok {
 			continue
 		}

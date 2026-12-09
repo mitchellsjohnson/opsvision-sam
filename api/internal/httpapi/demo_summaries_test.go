@@ -40,7 +40,7 @@ func currentBasis(t *testing.T, e *testEnv, metric string, month period.Period) 
 			continue
 		}
 		per := month
-		if g, ok := frequencyGrain(m.Frequency); ok && g != period.Month {
+		if g, ok := m.Frequency.Grain(); ok && g != period.Month {
 			per = in.Cal.Parent(month, g)
 		}
 		view, err := engine.Compute(in, engine.ViewRequest{Periods: []period.Period{per}, Structure: engine.StructureAsOf})

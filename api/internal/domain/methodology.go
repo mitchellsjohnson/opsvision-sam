@@ -131,6 +131,17 @@ type Subject struct {
 	ID   string `json:"id"`
 }
 
+// ReportsAt reports whether m is reported at the subject of kind
+// (SubjectLevel or SubjectItemKind) and id.
+func (m Metric) ReportsAt(kind, id string) bool {
+	for _, s := range m.ReportedAt {
+		if s.Kind == kind && s.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 // Metric display formats for Metric.Format.
 const (
 	FormatPercent0 = "percent0"

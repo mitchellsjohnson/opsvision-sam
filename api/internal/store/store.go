@@ -32,9 +32,8 @@ var (
 	ErrPeriodLocked = errors.New("period locked")
 )
 
-// PendingUserPrefix prefixes the UserID of an invited member who has not yet
-// signed in. The full UserID is PendingUserPrefix + lowercase(email).
-const PendingUserPrefix = "pending:"
+// PendingUserPrefix is domain.PendingUserPrefix.
+const PendingUserPrefix = domain.PendingUserPrefix
 
 // ValidUserID reports whether s can be a user ID: non-empty and free of '#',
 // which the table store uses to separate the parts of a key. A user ID with a
@@ -572,7 +571,21 @@ type Store interface {
 	AssistantThreadStore
 	AssistantDraftStore
 	RCAStore
+	CloseStore
 	PeriodLockStore
+}
+
+// CloseStore holds each scorecard's close config: metric owners and due rules.
+type CloseStore interface {
+	// GetCloseConfig returns ErrNotFound when none was ever stored.
+	GetCloseConfig(ctx context.Context, tenantID, scorecardID string) (domain.CloseConfig, error)
+	// PutCloseConfig saves cfg under cfg.ScorecardID with the revision rules
+	// of PutLayout: expectedRevision 0 creates revision 1 (ErrConflict if one
+	// exists), otherwise it must equal the stored revision, which becomes
+	// expectedRevision+1. cfg.Revision is ignored. It returns the stored config.
+	// A cfg that fails cfg.Validate is refused with that error, so one over
+	// the size limits wraps domain.ErrCloseConfigTooLarge.
+	PutCloseConfig(ctx context.Context, tenantID string, cfg domain.CloseConfig, expectedRevision int) (domain.CloseConfig, error)
 }
 
 // SortPeriodLocks sorts locks earliest month first, then by scorecard.

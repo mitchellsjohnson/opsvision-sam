@@ -690,25 +690,14 @@ func (s *Server) GetDataHistory(ctx context.Context, req GetDataHistoryRequestOb
 
 // ---- entry grid ----------------------------------------------------------------------
 
-// frequencyGrain is the grain a metric's data is entered at.
-func frequencyGrain(f domain.Frequency) (period.Grain, bool) {
-	switch f {
-	case domain.FrequencyMonthly:
-		return period.Month, true
-	case domain.FrequencyQuarterly:
-		return period.Quarter, true
-	case domain.FrequencyBiannual:
-		return period.Half, true
-	case domain.FrequencyAnnual:
-		return period.Year, true
-	}
-	return 0, false
-}
-
 // entrySubject is a candidate subject of the entry grid.
 type entrySubject struct {
 	id, name, level, kind string
 	order                 int
+}
+
+func (sub entrySubject) reports(m domain.Metric) bool {
+	return (sub.level != "" && m.ReportsAt(domain.SubjectLevel, sub.level)) || (sub.kind != "" && m.ReportsAt(domain.SubjectItemKind, sub.kind))
 }
 
 // entrySubjects lists the org units active at month in tree order, then the
@@ -772,6 +761,7 @@ func (s *Server) GetDataEntry(ctx context.Context, req GetDataEntryRequestObject
 		return nil, err
 	}
 
+	waitClose := s.startCloseIndex(ctx, p, sc.ID)
 	em, err := s.loadEntryMonth(ctx, p, sc.ID, month, nil)
 	if err != nil {
 		return nil, err
@@ -794,6 +784,7 @@ func (s *Server) GetDataEntry(ctx context.Context, req GetDataEntryRequestObject
 			SubjectName: sl.subject.name,
 			Period:      periodString(sl.key.p),
 			CanEdit:     sl.denial == entryimport.Allowed,
+			Owners:      []OwnerRef{},
 		}
 		if sl.derived {
 			derived := true
@@ -808,6 +799,21 @@ func (s *Server) GetDataEntry(ctx context.Context, req GetDataEntryRequestObject
 			}
 		}
 		grid.Rows = append(grid.Rows, row)
+	}
+	if len(grid.Rows) > 0 {
+		ci, ok, err := awaitCloseIndex(ctx, waitClose, p, sc.ID)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			grid.CloseUnavailable = new(true)
+		} else {
+			metrics := make(map[string]domain.Metric, len(em.vi.v.Content.Metrics))
+			for _, m := range em.vi.v.Content.Metrics {
+				metrics[m.Key] = m
+			}
+			ci.entryClose(grid.Rows, metrics, month, em.acc)
+		}
 	}
 	if len(typedDerived) > 0 {
 		vals, err := s.recordsValues(ctx, *p.Tenant, sc.ID, em.vi, typedDerived)

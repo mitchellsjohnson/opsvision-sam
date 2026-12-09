@@ -467,6 +467,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scorecards/{sc}/close-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Metric owners and due rules for the monthly close
+         * @description Any member may read. A non-admin sees the settings of a metric in
+         *     force only when they may read it at one or more subjects it is
+         *     reported at, and only the subject owners of (subject, metric) pairs
+         *     they may read. A non-admin gets no `updatedBy`. A scorecard with
+         *     nothing stored returns revision 0 and no metrics.
+         */
+        get: operations["getCloseConfig"];
+        /**
+         * Save the due rules (admin only)
+         * @description Sets the scorecard default due rule and replaces every per-metric
+         *     due rule override. A metric rule equal to the default is still
+         *     stored, so it stays when the default changes. Owners are unchanged;
+         *     use assignCloseOwners. Unknown or missing fields are a 400.
+         */
+        put: operations["putCloseConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scorecards/{sc}/close-config/owners:assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assign or clear owners in bulk (admin only)
+         * @description Selects metrics by category and key, resolved against the
+         *     methodology version in force for the current month. Without
+         *     `orgUnitId` it sets each metric's default owner. With `orgUnitId` it
+         *     sets an owner for the unit, its active descendants, and (unless
+         *     `includeItems` is false) their tracked items, on each metric only at
+         *     the subjects the metric is reported at. A null `ownerUserId`
+         *     unassigns: default owners are cleared, and subject owners fall back
+         *     to the metric default. A subject owner equal to the metric default
+         *     is still stored, so it stays when the default changes. Unknown or
+         *     missing fields are a 400.
+         */
+        post: operations["assignCloseOwners"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scorecards/{sc}/reports": {
         parameters: {
             query?: never;
@@ -2277,6 +2343,12 @@ export interface components {
              *     has one. Never on year-to-date cells or published views.
              */
             summary?: components["schemas"]["MetricSummaryState"];
+            /**
+             * @description When the cell's data is due, on cells whose period is one the
+             *     metric is reported for. Never on year-to-date cells, and never
+             *     when the view's `closeUnavailable` is true.
+             */
+            dueDate?: components["schemas"]["Date"];
         };
         /** @description One metric for one subject. `cells` has one entry per `periods` column, then one per `ytd` column. */
         ViewRow: {
@@ -2303,6 +2375,11 @@ export interface components {
              *     value, or not at its best status, has attribution.
              */
             rcaIdeal?: number;
+            /**
+             * @description Who owns this metric at this subject. Absent when unassigned, or
+             *     when the view's `closeUnavailable` is true.
+             */
+            owner?: components["schemas"]["OwnerRef"];
             cells: components["schemas"]["Cell"][];
         };
         ScorecardView: {
@@ -2318,6 +2395,8 @@ export interface components {
             versionByPeriod: {
                 [key: string]: components["schemas"]["ServerId"];
             };
+            /** @description True when owners and due dates could not be loaded. Rows then carry none of them. */
+            closeUnavailable?: boolean;
         };
         /** @description A measure value for one subject in one period. A null value means not applicable. */
         DataPoint: {
@@ -2378,10 +2457,25 @@ export interface components {
              *     give, when records cover the period.
              */
             recordsValue?: number;
+            /**
+             * @description The distinct owners of the row's metrics that the caller may
+             *     read at this subject, in `metricKeys` order. Unassigned metrics
+             *     and metrics the caller may not read add nothing. Empty when the
+             *     grid's `closeUnavailable` is true.
+             */
+            owners: components["schemas"]["OwnerRef"][];
+            /**
+             * @description The earliest due date among the row's metrics that the caller may
+             *     read at this subject. Absent when none of them has a due rule, or
+             *     when the grid's `closeUnavailable` is true.
+             */
+            dueDate?: components["schemas"]["Date"];
         };
         EntryGrid: {
             period: components["schemas"]["Period"];
             rows: components["schemas"]["EntryRow"][];
+            /** @description True when owners and due dates could not be loaded. Rows then carry none of them. */
+            closeUnavailable?: boolean;
             /** @description The month's lock when the response was built, or null for an open month. */
             lock: components["schemas"]["PeriodLock"] | null;
         };
@@ -2911,6 +3005,84 @@ export interface components {
             /** @enum {string} */
             source: "user" | "default" | "empty";
             defaultRevision: number;
+        };
+        /** @description When a period's data is due. */
+        DueRule: {
+            /**
+             * @description `business_days_after_month_end`: the `days`-th Monday to Friday
+             *     after the last calendar day of the period. No holidays.
+             * @enum {string}
+             */
+            kind: "business_days_after_month_end";
+            days: number;
+        };
+        OwnerRef: {
+            userId: components["schemas"]["UserId"];
+            /**
+             * @description Display name; empty for a former member. A member without one
+             *     shows as their email to tenant admins, and as `Unnamed member`
+             *     to everyone else or when they have no email. Never the user ID.
+             */
+            name: string;
+            /**
+             * @description `former` when the user is no longer a member of the tenant.
+             * @enum {string}
+             */
+            state: "active" | "former";
+        };
+        SubjectOwner: {
+            subjectId: components["schemas"]["Id"];
+            owner: components["schemas"]["OwnerRef"];
+        };
+        MetricCloseConfig: {
+            metricKey: components["schemas"]["Key"];
+            /** @description Overrides the scorecard default. Absent when the default applies. */
+            dueRule?: components["schemas"]["DueRule"];
+            /** @description The metric's default owner. Absent when unassigned. */
+            owner?: components["schemas"]["OwnerRef"];
+            /** @description Owners that override the default at a subject, sorted by subjectId. */
+            subjectOwners: components["schemas"]["SubjectOwner"][];
+        };
+        CloseConfig: {
+            /** @description The scorecard default due rule. Absent when there are no due dates. */
+            dueRule?: components["schemas"]["DueRule"];
+            /** @description Metrics with any setting, sorted by metricKey. */
+            metrics: components["schemas"]["MetricCloseConfig"][];
+            /** @description Send back as `expectedRevision`. Zero when never saved. */
+            revision: number;
+            /** @description Who last saved the config. Sent to tenant admins only. */
+            updatedBy?: components["schemas"]["UserId"];
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        MetricDueRule: {
+            metricKey: components["schemas"]["Key"];
+            dueRule: components["schemas"]["DueRule"];
+        };
+        PutCloseConfigRequest: {
+            /** @description The scorecard default. Absent means no default. */
+            dueRule?: components["schemas"]["DueRule"];
+            /** @description Replaces every per-metric due rule override. */
+            metricDueRules: components["schemas"]["MetricDueRule"][];
+            expectedRevision: number;
+        };
+        AssignCloseOwnersRequest: {
+            /** @description A member of this tenant. Null unassigns. */
+            ownerUserId: string | null;
+            categoryIds?: components["schemas"]["Id"][];
+            metricKeys?: components["schemas"]["Key"][];
+            /** @description The subtree root. Absent sets the metrics' default owners. */
+            orgUnitId?: components["schemas"]["Id"];
+            /**
+             * @description With `orgUnitId`, also assign the subtree's tracked items.
+             * @default true
+             */
+            includeItems: boolean;
+        };
+        AssignCloseOwnersResult: {
+            config: components["schemas"]["CloseConfig"];
+            /** @description Assignments that changed. Zero means nothing was written. */
+            changed: number;
         };
         ReportSummary: {
             text: string;
@@ -4347,6 +4519,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LayoutResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getCloseConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The close config */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloseConfig"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    putCloseConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutCloseConfigRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored close config */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloseConfig"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    assignCloseOwners: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignCloseOwnersRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored close config and the number of assignments changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssignCloseOwnersResult"];
                 };
             };
             400: components["responses"]["BadRequest"];

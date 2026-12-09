@@ -15,6 +15,7 @@ import {
 } from '../../api/queries'
 import type { components } from '../../api/schema'
 import { parsePeriod } from '../../lib/period'
+import { ownerLabel } from '../../ui/OwnerName'
 import { StatusBadge } from '../../ui/StatusBadge'
 import { fieldLabel, formatCount, reasonLabel } from '../import/recordsModel'
 import { changeText, formatDateTime, formatMetricValue, overrideSentence, periodEndDate, shortDate } from './format'
@@ -34,6 +35,8 @@ export interface DrawerTarget {
   /** Unambiguous column label, e.g. `Oct 2026` or `Year to date through Oct 2026`. */
   columnLabel: string
   fiscalYearStartMonth: number
+  /** The view the row came from had no owners and due dates. */
+  closeUnavailable: boolean
 }
 
 export interface CellDrawerProps {
@@ -99,7 +102,9 @@ export function CellDrawer({
                 )
           }
         >
-          {target && <DrawerBody scorecardId={scorecardId} target={target} onClose={onClose} />}
+          {target && (
+            <DrawerBody scorecardId={scorecardId} target={target} onClose={onClose} />
+          )}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -115,7 +120,7 @@ function DrawerBody({
   target: DrawerTarget
   onClose: () => void
 }) {
-  const { row, cell, columnLabel, fiscalYearStartMonth } = target
+  const { row, cell, columnLabel, fiscalYearStartMonth, closeUnavailable } = target
   const me = useMe()
   const versions = useVersions(scorecardId)
   const scale = me.data?.tenant?.statusScale ?? []
@@ -224,7 +229,20 @@ function DrawerBody({
         <Item label="Methodology">
           {cell.versionId === '' ? 'None applied' : (version?.name ?? (versions.isPending ? 'Loading…' : 'Unknown version'))}
         </Item>
+        {!closeUnavailable && (
+          <>
+            <Item label="Owner">
+              {ownerLabel(row.owner)}
+            </Item>
+            <Item label="Due date">{cell.dueDate ? shortDate(cell.dueDate, endYear) : 'No due date'}</Item>
+          </>
+        )}
       </dl>
+      {closeUnavailable && (
+        <p role="status" className="mt-2 text-sm text-ink/80">
+          Owners and due dates could not be loaded. Reload the page to try again.
+        </p>
+      )}
 
       {cell.override && (
         <p className="mt-4 rounded-md bg-status-y-bg p-3 text-sm text-ink">

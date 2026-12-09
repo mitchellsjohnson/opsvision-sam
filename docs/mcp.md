@@ -116,6 +116,7 @@ There is one tool per API operation. Its name is the operation's
 | `getMe` | `get_me` |
 | `listScorecards` | `list_scorecards` |
 | `getScorecardView` | `get_scorecard_view` |
+| `getCloseConfig` | `get_close_config` |
 | `batchSaveData` | `batch_save_data` |
 | `publishReport` | `publish_report` |
 
@@ -149,6 +150,9 @@ These operations are not tools:
   `deleteMetricSummary`): an MCP client is already a model, so it needs no
   drafts run on your assistant key. Deleting a summary is a hard delete that
   reopens the publish gate, so it stays out of an agent's reach.
+- **Close config writes** (`putCloseConfig`, `assignCloseOwners`): change
+  owners and due rules in the web app. They are admin actions; read them
+  with `get_close_config`.
 - **The MCP endpoint itself**.
 - **Raw file transfers**: any operation whose body or response is not JSON.
   Upload a records export with `import_records_csv` instead.

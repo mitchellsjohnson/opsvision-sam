@@ -750,6 +750,8 @@ var lockCoverage = map[string]lockDecision{
 	"replaceImportTemplates":      {reason: "import templates, not data"},
 	"putImportTemplate":           {reason: "import templates, not data"},
 	"createScorecard":             {reason: "a new scorecard has no data"},
+	"putCloseConfig":              {reason: "close owners and due rules, not data"},
+	"assignCloseOwners":           {reason: "close owners and due rules, not data"},
 	"putDefaultLayout":            {reason: "layout, not data"},
 	"putMyLayout":                 {reason: "layout, not data"},
 	"putMyPreferences":            {reason: "preferences, not data"},

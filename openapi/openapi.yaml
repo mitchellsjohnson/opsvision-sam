@@ -802,6 +802,89 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /scorecards/{sc}/close-config:
+    parameters:
+      - $ref: '#/components/parameters/ScorecardId'
+    get:
+      operationId: getCloseConfig
+      tags: [Scorecards]
+      summary: Metric owners and due rules for the monthly close
+      description: |
+        Any member may read. A non-admin sees the settings of a metric in
+        force only when they may read it at one or more subjects it is
+        reported at, and only the subject owners of (subject, metric) pairs
+        they may read. A non-admin gets no `updatedBy`. A scorecard with
+        nothing stored returns revision 0 and no metrics.
+      responses:
+        '200':
+          description: The close config
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CloseConfig' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      operationId: putCloseConfig
+      tags: [Scorecards]
+      summary: Save the due rules (admin only)
+      description: |
+        Sets the scorecard default due rule and replaces every per-metric
+        due rule override. A metric rule equal to the default is still
+        stored, so it stays when the default changes. Owners are unchanged;
+        use assignCloseOwners. Unknown or missing fields are a 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PutCloseConfigRequest' }
+      responses:
+        '200':
+          description: The stored close config
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CloseConfig' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /scorecards/{sc}/close-config/owners:assign:
+    parameters:
+      - $ref: '#/components/parameters/ScorecardId'
+    post:
+      operationId: assignCloseOwners
+      tags: [Scorecards]
+      summary: Assign or clear owners in bulk (admin only)
+      description: |
+        Selects metrics by category and key, resolved against the
+        methodology version in force for the current month. Without
+        `orgUnitId` it sets each metric's default owner. With `orgUnitId` it
+        sets an owner for the unit, its active descendants, and (unless
+        `includeItems` is false) their tracked items, on each metric only at
+        the subjects the metric is reported at. A null `ownerUserId`
+        unassigns: default owners are cleared, and subject owners fall back
+        to the metric default. A subject owner equal to the metric default
+        is still stored, so it stays when the default changes. Unknown or
+        missing fields are a 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssignCloseOwnersRequest' }
+      responses:
+        '200':
+          description: The stored close config and the number of assignments changed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssignCloseOwnersResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
   /scorecards/{sc}/reports:
     parameters:
       - $ref: '#/components/parameters/ScorecardId'
@@ -3387,6 +3470,12 @@ components:
             The metric's exec summary state, on company-root cells of live
             views only: present when the metric-month needs a summary or
             has one. Never on year-to-date cells or published views.
+        dueDate:
+          allOf: [{ $ref: '#/components/schemas/Date' }]
+          description: |
+            When the cell's data is due, on cells whose period is one the
+            metric is reported for. Never on year-to-date cells, and never
+            when the view's `closeUnavailable` is true.
     ViewRow:
       type: object
       description: One metric for one subject. `cells` has one entry per `periods` column, then one per `ytd` column.
@@ -3414,6 +3503,11 @@ components:
             The metric's ideal value (100 for percent metrics where higher
             is better), on rows of metrics that have one. A cell below this
             value, or not at its best status, has attribution.
+        owner:
+          allOf: [{ $ref: '#/components/schemas/OwnerRef' }]
+          description: |
+            Who owns this metric at this subject. Absent when unassigned, or
+            when the view's `closeUnavailable` is true.
         cells:
           type: array
           items: { $ref: '#/components/schemas/Cell' }
@@ -3440,6 +3534,9 @@ components:
             string (`2026-M10`) or `YTD:<through>`. Columns with no version
             are omitted.
           additionalProperties: { $ref: '#/components/schemas/ServerId' }
+        closeUnavailable:
+          type: boolean
+          description: True when owners and due dates could not be loaded. Rows then carry none of them.
 
     # ---- Data entry -------------------------------------------------------
     DataPoint:
@@ -3465,7 +3562,7 @@ components:
             derived value no longer produced). Absent on live points.
     EntryRow:
       type: object
-      required: [measureKey, measureName, metricKeys, subjectId, subjectName, period, naReason, revision, canEdit]
+      required: [measureKey, measureName, metricKeys, subjectId, subjectName, period, naReason, revision, canEdit, owners]
       properties:
         measureKey: { $ref: '#/components/schemas/Key' }
         measureName: { type: string }
@@ -3510,6 +3607,20 @@ components:
           description: |
             On a derived row whose stored value was typed: the value records
             give, when records cover the period.
+        owners:
+          type: array
+          description: |
+            The distinct owners of the row's metrics that the caller may
+            read at this subject, in `metricKeys` order. Unassigned metrics
+            and metrics the caller may not read add nothing. Empty when the
+            grid's `closeUnavailable` is true.
+          items: { $ref: '#/components/schemas/OwnerRef' }
+        dueDate:
+          allOf: [{ $ref: '#/components/schemas/Date' }]
+          description: |
+            The earliest due date among the row's metrics that the caller may
+            read at this subject. Absent when none of them has a due rule, or
+            when the grid's `closeUnavailable` is true.
     EntryGrid:
       type: object
       required: [period, rows, lock]
@@ -3518,6 +3629,9 @@ components:
         rows:
           type: array
           items: { $ref: '#/components/schemas/EntryRow' }
+        closeUnavailable:
+          type: boolean
+          description: True when owners and due dates could not be loaded. Rows then carry none of them.
         lock:
           allOf: [{ $ref: '#/components/schemas/PeriodLock' }]
           nullable: true
@@ -4290,6 +4404,131 @@ components:
         defaultRevision:
           type: integer
           minimum: 0
+
+    # ---- Close -------------------------------------------------------------
+    DueRule:
+      type: object
+      description: When a period's data is due.
+      required: [kind, days]
+      properties:
+        kind:
+          type: string
+          enum: [business_days_after_month_end]
+          x-enum-varnames: [DueRuleBusinessDaysAfterMonthEnd]
+          description: |
+            `business_days_after_month_end`: the `days`-th Monday to Friday
+            after the last calendar day of the period. No holidays.
+        days: { type: integer, minimum: 1, maximum: 25 }
+    OwnerRef:
+      type: object
+      required: [userId, name, state]
+      properties:
+        userId: { $ref: '#/components/schemas/UserId' }
+        name:
+          type: string
+          description: |
+            Display name; empty for a former member. A member without one
+            shows as their email to tenant admins, and as `Unnamed member`
+            to everyone else or when they have no email. Never the user ID.
+        state:
+          type: string
+          enum: [active, former]
+          x-enum-varnames: [OwnerStateActive, OwnerStateFormer]
+          description: '`former` when the user is no longer a member of the tenant.'
+    SubjectOwner:
+      type: object
+      required: [subjectId, owner]
+      properties:
+        subjectId: { $ref: '#/components/schemas/Id' }
+        owner: { $ref: '#/components/schemas/OwnerRef' }
+    MetricCloseConfig:
+      type: object
+      required: [metricKey, subjectOwners]
+      properties:
+        metricKey: { $ref: '#/components/schemas/Key' }
+        dueRule:
+          allOf: [{ $ref: '#/components/schemas/DueRule' }]
+          description: Overrides the scorecard default. Absent when the default applies.
+        owner:
+          allOf: [{ $ref: '#/components/schemas/OwnerRef' }]
+          description: The metric's default owner. Absent when unassigned.
+        subjectOwners:
+          type: array
+          description: Owners that override the default at a subject, sorted by subjectId.
+          items: { $ref: '#/components/schemas/SubjectOwner' }
+    CloseConfig:
+      type: object
+      required: [metrics, revision]
+      properties:
+        dueRule:
+          allOf: [{ $ref: '#/components/schemas/DueRule' }]
+          description: The scorecard default due rule. Absent when there are no due dates.
+        metrics:
+          type: array
+          description: Metrics with any setting, sorted by metricKey.
+          items: { $ref: '#/components/schemas/MetricCloseConfig' }
+        revision:
+          type: integer
+          minimum: 0
+          description: Send back as `expectedRevision`. Zero when never saved.
+        updatedBy:
+          allOf: [{ $ref: '#/components/schemas/UserId' }]
+          description: Who last saved the config. Sent to tenant admins only.
+        updatedAt: { type: string, format: date-time }
+    MetricDueRule:
+      type: object
+      required: [metricKey, dueRule]
+      properties:
+        metricKey: { $ref: '#/components/schemas/Key' }
+        dueRule: { $ref: '#/components/schemas/DueRule' }
+    PutCloseConfigRequest:
+      type: object
+      required: [metricDueRules, expectedRevision]
+      properties:
+        dueRule:
+          allOf: [{ $ref: '#/components/schemas/DueRule' }]
+          description: The scorecard default. Absent means no default.
+        metricDueRules:
+          type: array
+          maxItems: 1000
+          description: Replaces every per-metric due rule override.
+          items: { $ref: '#/components/schemas/MetricDueRule' }
+        expectedRevision:
+          type: integer
+          minimum: 0
+    AssignCloseOwnersRequest:
+      type: object
+      required: [ownerUserId]
+      properties:
+        ownerUserId:
+          type: string
+          minLength: 1
+          nullable: true
+          description: A member of this tenant. Null unassigns.
+        categoryIds:
+          type: array
+          maxItems: 200
+          items: { $ref: '#/components/schemas/Id' }
+        metricKeys:
+          type: array
+          maxItems: 1000
+          items: { $ref: '#/components/schemas/Key' }
+        orgUnitId:
+          allOf: [{ $ref: '#/components/schemas/Id' }]
+          description: The subtree root. Absent sets the metrics' default owners.
+        includeItems:
+          type: boolean
+          default: true
+          description: With `orgUnitId`, also assign the subtree's tracked items.
+    AssignCloseOwnersResult:
+      type: object
+      required: [config, changed]
+      properties:
+        config: { $ref: '#/components/schemas/CloseConfig' }
+        changed:
+          type: integer
+          minimum: 0
+          description: Assignments that changed. Zero means nothing was written.
 
     ReportSummary:
       type: object

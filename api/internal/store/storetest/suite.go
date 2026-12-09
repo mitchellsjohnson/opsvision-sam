@@ -96,6 +96,7 @@ func Run(t *testing.T, newStore func(t *testing.T) store.Store) {
 		{"AssistantDraftIsolation", assistantDraftIsolation},
 		{"AssistantDraftOneWriterWins", assistantDraftOneWriterWins},
 		{"RCAs", rcas},
+		{"CloseConfig", closeConfig},
 		{"PeriodLockRoundTrip", periodLockRoundTrip},
 		{"PeriodLockDelete", periodLockDelete},
 		{"PeriodLocksScoped", periodLocksScoped},

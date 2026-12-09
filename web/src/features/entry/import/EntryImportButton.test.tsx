@@ -29,6 +29,7 @@ function row(measureKey: string, subjectId: string, extra: Partial<EntryRow> = {
     naReason: '',
     revision: 1,
     canEdit: true,
+    owners: [],
     ...extra,
   }
 }

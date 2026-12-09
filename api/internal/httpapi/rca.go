@@ -129,7 +129,7 @@ func (s *Server) summaryCellOf(ctx context.Context, tenant domain.Tenant, sc, me
 		return summaryCell{}, pr.err()
 	}
 	m := v.Content.Metrics[mi]
-	if g, ok := frequencyGrain(m.Frequency); ok && g != per.Grain {
+	if g, ok := m.Frequency.Grain(); ok && g != per.Grain {
 		pr.add("period", "%s is reported for whole %s periods", metric, grainName(g))
 		return summaryCell{}, pr.err()
 	}

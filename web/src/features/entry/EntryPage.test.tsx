@@ -33,6 +33,7 @@ function entryRows(period: string, subjectName: string, canEdit = true) {
       naReason: '',
       revision: 1,
       canEdit,
+      owners: [],
     },
   ]
 }

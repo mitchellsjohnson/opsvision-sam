@@ -47,6 +47,7 @@ func TestKeys(t *testing.T) {
 		{"scorecard SK", scorecardSK("sc1"), "SC#sc1"},
 		{"layout SK", layoutSK("user-1", "delivery"), "LAYOUT#user-1#delivery"},
 		{"layout default SK", layoutDefaultSK("delivery"), "LAYOUTDEFAULT#delivery"},
+		{"close config SK", closeConfigSK("delivery"), "CLOSECFG#delivery"},
 		{"preferences SK", preferencesSK("user-1"), "PREFS#user-1"},
 		{"access token SK", tokenSK("user-1", "tok-1"), "PAT#user-1#tok-1"},
 		{"access token SK prefix", tokenPrefix("user-1"), "PAT#user-1#"},
@@ -125,6 +126,7 @@ func TestSKPrefixes(t *testing.T) {
 		prefixLayout:      "LAYOUT#",
 		prefixLayoutDef:   "LAYOUTDEFAULT#",
 		prefixPreferences: "PREFS#",
+		prefixCloseConfig: "CLOSECFG#",
 		prefixPeriodLock:  "LOCK#",
 	}
 	for got, want := range cases {

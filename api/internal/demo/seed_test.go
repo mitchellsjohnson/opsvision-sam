@@ -1481,3 +1481,55 @@ func TestSeedIncidentStory(t *testing.T) {
 		t.Errorf("re-preview: nothing changed %v, incident lines %+v", again.Story.NothingChanged, again.Story.Incidents)
 	}
 }
+
+func TestSeedCloseConfig(t *testing.T) {
+	st, id := seeded(t)
+	ctx := context.Background()
+	cfg, err := st.GetCloseConfig(ctx, id, demo.ScorecardID)
+	if err != nil {
+		t.Fatalf("close config: %v", err)
+	}
+	if cfg.Revision != 1 || cfg.Due != (domain.DueRule{Kind: domain.DueBusinessDaysAfterMonthEnd, Days: 8}) {
+		t.Errorf("revision %d, default rule %+v, want 1 and 8 business days", cfg.Revision, cfg.Due)
+	}
+	if ev := cfg.Metrics["concepts_expected_value"]; ev.Due.Days != 10 || ev.Owner != "dev|admin" {
+		t.Errorf("concepts_expected_value = %+v", ev)
+	}
+	if _, ok := cfg.Metrics["roadmap_evidence"]; ok {
+		t.Errorf("roadmap_evidence is assigned: %+v", cfg.Metrics["roadmap_evidence"])
+	}
+	owns := map[string]int{}
+	for _, m := range cfg.Metrics {
+		owns[m.Owner]++
+	}
+	for _, u := range demo.Users {
+		if owns[u.UserID] == 0 {
+			t.Errorf("%s owns no metric", u.UserID)
+		}
+	}
+	uptime := cfg.Metrics["uptime"]
+	if uptime.Owner != "dev|admin" || uptime.BySubject["checkout-api"] != "dev|contributor" || uptime.BySubject["public-api"] != "" {
+		t.Errorf("uptime = %+v, want admin with the Payments services overridden", uptime)
+	}
+	items, err := st.ListTrackedItems(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]domain.TrackedItem{}
+	for _, it := range items {
+		byID[it.ID] = it
+	}
+	for sub := range uptime.BySubject {
+		if it := byID[sub]; it.KindID != "services" || it.OrgUnitID != "payments" {
+			t.Errorf("uptime override on %s (%+v), want a Payments service", sub, it)
+		}
+	}
+
+	if _, err := demo.Seed(ctx, st, cal); err != nil {
+		t.Fatal(err)
+	}
+	again, err := st.GetCloseConfig(ctx, id, demo.ScorecardID)
+	if err != nil || again.Revision != 1 {
+		t.Errorf("after a second seed: revision %d, %v", again.Revision, err)
+	}
+}

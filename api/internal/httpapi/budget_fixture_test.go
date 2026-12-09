@@ -111,7 +111,7 @@ func newBudgetFixture(t *testing.T) (*testEnv, context.Context) {
 	required, staled, explained := 0, false, 0
 	for _, per := range []period.Period{sep, q3, oct} {
 		for _, m := range fixtureMethodology(2026).Metrics {
-			if g, _ := frequencyGrain(m.Frequency); g != per.Grain {
+			if g, _ := m.Frequency.Grain(); g != per.Grain {
 				continue
 			}
 			cell, err := e.api.summaryCellOf(ctx, tenant, fixtureScorecard, m.Key, per)

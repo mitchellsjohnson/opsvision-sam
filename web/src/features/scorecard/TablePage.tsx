@@ -366,9 +366,15 @@ export function TablePage({
   const openDrawer = useCallback(
     (row: ViewRow, cell: Cell, column: Column, button: HTMLElement) => {
       opener.current = button
-      setSelected({ row, cell, columnLabel: column.fullLabel, fiscalYearStartMonth: fy })
+      setSelected({
+        row,
+        cell,
+        columnLabel: column.fullLabel,
+        fiscalYearStartMonth: fy,
+        closeUnavailable: view.data?.closeUnavailable === true,
+      })
     },
-    [fy],
+    [fy, view.data?.closeUnavailable],
   )
 
   const expandAll = () => {
