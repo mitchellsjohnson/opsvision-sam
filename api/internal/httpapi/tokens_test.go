@@ -198,7 +198,7 @@ func TestTokenAudited(t *testing.T) {
 		{"access_token.create", a.ID, "ui"},
 		{"access_token.create", b.ID, "ui"},
 		{"access_token.delete", a.ID, "ui"},
-		{"access_token.delete", b.ID, "token"},
+		{"access_token.delete", b.ID, "api"},
 	}
 	for i, w := range want {
 		en := entries[i]

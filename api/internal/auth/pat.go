@@ -75,7 +75,7 @@ func (a *authenticator) authenticateToken(ctx context.Context, secret string) (P
 		slog.Error("auth: tenant lookup failed", "tenant", tok.TenantID, "err", err)
 		return Principal{}, errInternal
 	}
-	p := Principal{UserID: tok.UserID, Tenant: &tenant, Channel: ChannelToken}
+	p := Principal{UserID: tok.UserID, Tenant: &tenant, Channel: ChannelToken, TokenScope: tok.Scope}
 	m, herr := a.membership(ctx, p)
 	switch {
 	case herr != nil:

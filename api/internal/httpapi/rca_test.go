@@ -171,7 +171,7 @@ func TestPutMetricSummaryAdminOnly(t *testing.T) {
 			channels = append(channels, a.Channel)
 		}
 	}
-	if strings.Join(channels, ",") != "ui,token,mcp" {
+	if strings.Join(channels, ",") != "ui,api,mcp" {
 		t.Fatalf("audit channels after three writes = %v", channels)
 	}
 

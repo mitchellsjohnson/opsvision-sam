@@ -132,7 +132,7 @@ describe('AccessTokensPage', () => {
     await setup()
     expect(screen.getByRole('heading', { level: 1, name: 'Access tokens' })).toBeTruthy()
     const headers = screen.getAllByRole('columnheader').map((h) => h.textContent)
-    expect(headers.slice(0, 5)).toEqual(['Name', 'Prefix', 'Created', 'Expires', 'Last used'])
+    expect(headers.slice(0, 6)).toEqual(['Name', 'Prefix', 'Limited to', 'Created', 'Expires', 'Last used'])
 
     const used = row('Laptop')
     expect(within(used).getByText('ovs_pat_Ab3x…')).toBeTruthy()
@@ -205,6 +205,23 @@ describe('AccessTokensPage', () => {
 
       // The new token is listed (without its secret) behind the dialog.
       await waitFor(() => expect(screen.getAllByText('Desktop client').length).toBeGreaterThan(0))
+    })
+
+    it('limits a token to the measures and org units typed, without repeats', async () => {
+      const { user } = await setup()
+      const dialog = await openCreate(user)
+      await user.type(within(dialog).getByLabelText('Name'), 'Feed')
+      await user.type(within(dialog).getByLabelText('Measures (optional)'), 'on_time, committed on_time')
+      await user.type(within(dialog).getByLabelText('Org units (optional)'), 'prod-1')
+      await user.click(within(dialog).getByRole('button', { name: 'Create token' }))
+      await screen.findByRole('dialog', { name: 'Copy your token' })
+      expect(fake.requests.filter((r) => r.method === 'POST')).toEqual([
+        {
+          method: 'POST',
+          path: '/me/tokens',
+          body: { name: 'Feed', expiresInDays: 90, measureKeys: ['on_time', 'committed'], orgUnitIds: ['prod-1'] },
+        },
+      ])
     })
 
     it('removes the secret from the page once the dialog closes', async () => {

@@ -18,7 +18,7 @@ import (
 // Channels a request can arrive through; see Principal.Channel.
 const (
 	// ChannelToken is a request authenticated by a personal access token.
-	ChannelToken = "token"
+	ChannelToken = "api"
 	// ChannelMCP is a request made through the MCP endpoint.
 	ChannelMCP = "mcp"
 	// ChannelAssistant is a read made by SAM, the assistant, for the user
@@ -52,6 +52,9 @@ type Principal struct {
 	// (the web app). Only the middleware's identity-provider path sets it;
 	// access tokens, MCP calls and SAM never have it.
 	Interactive bool
+	// TokenScope limits the writes of a request authenticated by an access
+	// token; the zero value limits nothing.
+	TokenScope domain.TokenScope
 }
 
 type ctxKey struct{}

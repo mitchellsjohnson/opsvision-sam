@@ -75,7 +75,7 @@ export interface paths {
         put?: never;
         /**
          * Create a personal access token
-         * @description Returns the secret once; only a hash is stored. The token acts as the caller in the active tenant with the caller's current role and scope, until it expires or is revoked. A user has at most 10 unexpired tokens (409 beyond that). A request authenticated by an access token cannot create one (403).
+         * @description Returns the secret once; only a hash is stored. The token acts as the caller in the active tenant with the caller's current role and scope, until it expires or is revoked. It can be limited to measures, org units, or both; a write outside those limits is refused with 403. The limits only narrow what the caller may write. A user has at most 10 unexpired tokens (409 beyond that). A request authenticated by an access token cannot create one (403).
          */
         post: operations["createMyToken"];
         delete?: never;
@@ -1323,6 +1323,11 @@ export interface paths {
          *     it with `period_locked`, but a store that commits a large batch in
          *     several transactions may already have saved the writes it committed
          *     before the lock.
+         *
+         *     The same rules apply to a request authenticated by an access token,
+         *     which is recorded on the `api` channel. A write outside the token's
+         *     measures or org units is refused with 403 like any write the caller
+         *     may not make.
          */
         post: operations["batchSaveData"];
         delete?: never;
@@ -1879,6 +1884,10 @@ export interface components {
              * @description Last use, recorded at most once a minute; absent until first use.
              */
             lastUsedAt?: string;
+            /** @description Measures the token may write. Empty or absent means any measure the caller may write. */
+            measureKeys?: string[];
+            /** @description Org units the token may write, with the units below them. Empty or absent means any unit the caller may write. */
+            orgUnitIds?: string[];
         };
         CreatedAccessToken: components["schemas"]["AccessToken"] & {
             /** @description The secret, `ovs_pat_` plus 43 characters. Shown only in this response; send it as `Authorization: Bearer <token>`. */
@@ -1889,6 +1898,10 @@ export interface components {
             name: string;
             /** @default 90 */
             expiresInDays: number;
+            /** @description Limit the token to writing these measures. Each must be a measure key. Omit or leave empty for no measure limit. */
+            measureKeys?: string[];
+            /** @description Limit the token to writing these org units and the units below them. Each must be an existing org unit. Omit or leave empty for no org-unit limit. A token with both lists must satisfy both. */
+            orgUnitIds?: string[];
         };
         AssistantCredentialStatus: {
             configured: boolean;
