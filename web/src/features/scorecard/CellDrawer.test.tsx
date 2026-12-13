@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { axe } from 'vitest-axe'
 import { describe, expect, it, vi } from 'vitest'
 import type { components } from '../../api/schema'
@@ -12,8 +12,10 @@ import {
   contribution,
   contributionHandlers,
   contributionMeasure,
+  RCA_RULES,
   viewHandlers,
 } from '../../test/viewFixtures'
+import { WhyCardProvider } from '../rca/WhyCardProvider'
 import { CellDrawer, type DrawerTarget } from './CellDrawer'
 
 type Row = components['schemas']['ViewRow']
@@ -107,7 +109,36 @@ async function recordsRegion() {
   return within(dialog).findByRole('region', { name: 'Records behind this result' })
 }
 
+function WhyHarness({ target }: { target: DrawerTarget }) {
+  const [t, setT] = useState<DrawerTarget | null>(target)
+  const opener = useRef<HTMLButtonElement | null>(null)
+  return (
+    <WhyCardProvider scorecardId="sc-main">
+      <button ref={opener} type="button">
+        cell
+      </button>
+      <CellDrawer scorecardId="sc-main" target={t} onClose={() => setT(null)} returnFocusTo={opener} />
+    </WhyCardProvider>
+  )
+}
+
 describe('CellDrawer', () => {
+  it('offers Why? for a cell with attribution and opens the Why card from the cell', async () => {
+    const base = targetFor('on_time_pct', 'root', '2026-M10')
+    const target = { ...base, row: { ...base.row, rcaIdeal: 100 }, cell: { ...base.cell, rule: RCA_RULES.on_time_pct, status: 'R' } }
+    server.use(...viewHandlers())
+    renderApp(<WhyHarness target={target} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Why?' }))
+    expect(screen.queryByRole('dialog', { name: /On-time delivery · All units · Oct 2026/ })).toBeNull()
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+  })
+
+  it('has no Why? link for a cell without attribution', async () => {
+    open(targetFor('on_time_pct', 'root', '2026-M10'))
+    await screen.findByRole('dialog')
+    expect(screen.queryByRole('button', { name: 'Why?' })).toBeNull()
+  })
+
   it('titles the dialog with metric, subject and period', async () => {
     open(targetFor('on_time_pct', 'root', '2026-M10'))
     const dialog = await screen.findByRole('dialog', { name: 'On-time delivery · All units · Oct 2026' })

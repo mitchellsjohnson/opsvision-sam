@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { useImportTemplates, usePutImportTemplate, useRecordTypes, type ImportTemplate } from '../../api/queries'
 import { errorsFrom } from './adminModel'
-import { QueryState, TextAreaField, linkButton, primaryButton, secondaryButton } from './formUi'
+import { QueryState, SelectField, TextAreaField, TextField, linkButton, primaryButton, secondaryButton } from './formUi'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -16,6 +16,114 @@ export function dayLabel(iso: string | undefined): string {
 /** Where "Edit mapping" opens the setup wizard: the columns step for a saved template. */
 export function editMappingHref(templateId: string): string {
   return `/admin/import/setup?${new URLSearchParams({ template: templateId, step: 'columns' }).toString()}`
+}
+
+type FieldBody = Record<string, unknown>
+type FieldGroup = Record<string, FieldBody>
+
+const UNIT_OPTIONS = [
+  { value: '', label: 'Minutes (default)' },
+  { value: 's', label: 'Seconds' },
+  { value: 'min', label: 'Minutes' },
+  { value: 'h', label: 'Hours' },
+]
+
+/** Fields that read a list column, so a separator applies. */
+const SEPARATOR_FIELDS = ['subjectKey', 'priorDueDates']
+
+function groupOf(body: Record<string, unknown>, name: 'fields' | 'attributes'): FieldGroup {
+  const g = body[name]
+  return typeof g === 'object' && g !== null && !Array.isArray(g) ? (g as FieldGroup) : {}
+}
+
+/** The body with one key of a field map set, or removed when `value` is empty. */
+export function withFieldSetting(
+  body: Record<string, unknown>,
+  group: 'fields' | 'attributes',
+  key: string,
+  setting: 'unit' | 'separator',
+  value: string,
+): Record<string, unknown> {
+  const fields = groupOf(body, group)
+  const { [setting]: _old, ...rest } = fields[key] ?? {}
+  void _old
+  return { ...body, [group]: { ...fields, [key]: value === '' ? rest : { ...rest, [setting]: value } } }
+}
+
+/** Form fields for the template's time zone, list separators and duration units. */
+function TemplateSettings({ template, onSaved }: { template: ImportTemplate; onSaved: (name: string) => void }) {
+  const put = usePutImportTemplate()
+  const types = useRecordTypes()
+  const [body, setBody] = useState<Record<string, unknown>>(template.body)
+  const [errors, setErrors] = useState<string[]>([])
+  const recordType = (types.data ?? []).find((t) => t.id === String(template.body.recordType ?? ''))
+  const numberAttrs = new Set((recordType?.attributes ?? []).filter((a) => a.type === 'number').map((a) => a.key))
+  const fields = groupOf(body, 'fields')
+  const attributes = groupOf(body, 'attributes')
+  const separators = SEPARATOR_FIELDS.filter((k) => k in fields)
+  const units = Object.keys(attributes).filter((k) => numberAttrs.has(k))
+  const timeZone = typeof body.timeZone === 'string' ? body.timeZone : ''
+
+  async function save() {
+    try {
+      await put.mutateAsync({ id: template.id, name: template.name, profile: 'records', body })
+      setErrors([])
+      onSaved(template.name)
+    } catch (err) {
+      const e = errorsFrom(err)
+      setErrors([...e.general, ...Object.entries(e.fields).flatMap(([path, msgs]) => msgs.map((m) => `${path}: ${m}`))])
+    }
+  }
+
+  const edit = (next: Record<string, unknown>) => {
+    setBody(next)
+    setErrors([])
+  }
+
+  return (
+    <div className="space-y-3">
+      <TextField
+        label={`Time zone for ${template.name}`}
+        hint="An IANA name such as America/New_York. Dates and times written without an offset are read in this zone. Empty means UTC."
+        value={timeZone}
+        errors={errors.filter((m) => m.startsWith('timeZone'))}
+        onChange={(e) => {
+          const { timeZone: _old, ...rest } = body
+          void _old
+          edit(e.target.value === '' ? rest : { ...rest, timeZone: e.target.value })
+        }}
+      />
+      {separators.map((k) => (
+        <TextField
+          key={k}
+          label={`Separator for ${k}`}
+          hint="The text that splits the values in this column, such as a comma or a semicolon."
+          value={typeof fields[k]?.separator === 'string' ? fields[k].separator : ''}
+          errors={errors.filter((m) => m.startsWith(`fields.${k}.separator`))}
+          onChange={(e) => edit(withFieldSetting(body, 'fields', k, 'separator', e.target.value))}
+        />
+      ))}
+      {units.map((k) => (
+        <SelectField
+          key={k}
+          label={`Unit for ${k}`}
+          hint="The unit of the number in this column. Values are converted to minutes."
+          options={UNIT_OPTIONS}
+          value={typeof attributes[k]?.unit === 'string' ? attributes[k].unit : ''}
+          errors={errors.filter((m) => m.startsWith(`attributes.${k}.unit`))}
+          onChange={(e) => edit(withFieldSetting(body, 'attributes', k, 'unit', e.target.value))}
+        />
+      ))}
+      {errors.filter((m) => !/^(timeZone|fields\.[^.]+\.separator|attributes\.[^.]+\.unit)/.test(m)).map((m) => (
+        <p key={m} role="alert" className="text-sm text-status-r">
+          {m}
+        </p>
+      ))}
+      <button type="button" className={primaryButton} disabled={put.isPending} onClick={() => void save()}>
+        {put.isPending ? 'Saving…' : `Save settings for ${template.name}`}
+      </button>
+    </div>
+  )
 }
 
 function TemplateJson({ template, onSaved }: { template: ImportTemplate; onSaved: (name: string) => void }) {
@@ -150,7 +258,8 @@ export function TemplatesPage() {
             <h2 id="template-json-h" className="text-lg font-semibold">
               Advanced: {opened.name}
             </h2>
-            <TemplateJson key={opened.id} template={opened} onSaved={(name) => setNotice(`Saved ${name}.`)} />
+            <TemplateSettings key={`s-${opened.id}-${JSON.stringify(opened.body)}`} template={opened} onSaved={(name) => setNotice(`Saved ${name}.`)} />
+            <TemplateJson key={`j-${opened.id}-${JSON.stringify(opened.body)}`} template={opened} onSaved={(name) => setNotice(`Saved ${name}.`)} />
           </section>
         )}
       </div>

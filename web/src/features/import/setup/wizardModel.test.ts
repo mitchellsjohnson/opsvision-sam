@@ -71,7 +71,7 @@ describe('initialState', () => {
     result.inspection.suggestedType = ''
     const s = initialState({ result, recordTypes, units: acmeUnits, items: acmeItems, templates: [] })
     expect(s.recordType).toBe(NEW_TYPE)
-    expect(s.newType).toEqual({ name: 'Defect', priorities: 'P1, P2, P3, P4' })
+    expect(s.newType).toEqual({ name: 'Defect', priorities: 'P1, P2, P3, P4', incident: false })
     expect(s.templateName).toBe('Defects export')
   })
 })

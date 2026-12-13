@@ -210,7 +210,10 @@ export function StepColumns({ state, update, result, recordTypes, errors }: Step
           {attributes.map((a) => {
             const column = state.attributes[a.key] ?? ''
             const label = a.name || a.key
-            const byName = headers.find((h) => h.toLowerCase() === label.trim().toLowerCase()) ?? ''
+            const byName =
+              ins.attributeGuesses.find((g) => g.field === a.key)?.column ??
+              headers.find((h) => h.toLowerCase() === label.trim().toLowerCase()) ??
+              ''
             return (
               <FieldRow
                 key={`attr-${a.key}`}

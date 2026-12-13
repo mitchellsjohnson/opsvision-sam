@@ -619,7 +619,9 @@ func apiInspection(in records.Inspection) (RecordInspection, error) {
 		RowCount:          in.RowCount,
 		Samples:           make([][]string, 0, len(in.Samples)),
 		SuggestedType:     in.SuggestedType,
+		IncidentLike:      in.IncidentLike,
 		Guesses:           make([]ColumnGuess, 0, len(in.Guesses)),
+		AttributeGuesses:  make([]ColumnGuess, 0, len(in.AttributeGuesses)),
 		Values:            make(map[string][]ValueCount, len(in.Values)),
 		DateFormats:       make(map[string][]string, len(in.DateFormats)),
 		AmbiguousDates:    strs(in.AmbiguousDates),
@@ -633,6 +635,9 @@ func apiInspection(in records.Inspection) (RecordInspection, error) {
 	}
 	for _, g := range in.Guesses {
 		out.Guesses = append(out.Guesses, ColumnGuess{Field: g.Field, Column: g.Column, Confidence: g.Confidence, Samples: strs(g.Samples)})
+	}
+	for _, g := range in.AttributeGuesses {
+		out.AttributeGuesses = append(out.AttributeGuesses, ColumnGuess{Field: g.Field, Column: g.Column, Confidence: g.Confidence, Samples: strs(g.Samples)})
 	}
 	for field, vcs := range in.Values {
 		out.Values[field] = apiValueCounts(vcs)

@@ -76,6 +76,48 @@ func TestGuessIncidentTimes(t *testing.T) {
 	}
 }
 
+func TestInspectIncidentLike(t *testing.T) {
+	incident := IncidentPreset()
+	rows := [][]string{
+		{"INC-1", "Webhooks", "SEV2", "2026-10-03 14:05", "2026-10-03 18:15"},
+		{"INC-2", "Search", "SEV3", "2026-10-17 11:20", "2026-10-17 11:50"},
+	}
+	headers := []string{"Key", "Component", "Severity", "Incident start", "Incident end"}
+
+	// No incident type yet: the file is still recognized and guessed against the preset.
+	in := Inspect(csvTable(headers, rows...), domain.StandardRecordTypes(), nil)
+	if !in.IncidentLike || in.SuggestedType != "" {
+		t.Errorf("no incident type: IncidentLike=%v SuggestedType=%q", in.IncidentLike, in.SuggestedType)
+	}
+	if _, ok := attributeGuessFor(in, "startedAt"); !ok {
+		t.Errorf("no startedAt guess: %+v", in.AttributeGuesses)
+	}
+	if fm := in.Draft.Attributes["endedAt"]; fm.Column != "Incident end" {
+		t.Errorf("draft endedAt = %+v", fm)
+	}
+
+	// With the incident type, it is the suggestion even though the file has a priority.
+	in = Inspect(csvTable(headers, rows...), append(domain.StandardRecordTypes(), incident), nil)
+	if !in.IncidentLike || in.SuggestedType != incident.ID {
+		t.Errorf("incident type: IncidentLike=%v SuggestedType=%q", in.IncidentLike, in.SuggestedType)
+	}
+
+	// A defect export, an export with only a start, and one with no ID are not incident-like.
+	defects := csvTable([]string{"Key", "Component", "Priority", "Created", "Resolved"},
+		[]string{"D-1", "Checkout", "P1", "2026-10-03", "2026-10-05"})
+	if in := Inspect(defects, domain.StandardRecordTypes(), nil); in.IncidentLike || in.SuggestedType != domain.RecordTypeDefect {
+		t.Errorf("defects: IncidentLike=%v SuggestedType=%q", in.IncidentLike, in.SuggestedType)
+	}
+	startOnly := csvTable([]string{"Key", "Component", "Started at"}, []string{"X-1", "Checkout", "2026-10-03 14:05"})
+	if in := Inspect(startOnly, domain.StandardRecordTypes(), nil); in.IncidentLike {
+		t.Error("a file with only a start column is incident-like")
+	}
+	noID := csvTable([]string{"Component", "Incident start", "Incident end"}, []string{"Webhooks", "2026-10-03 14:05", "2026-10-03 18:15"})
+	if in := Inspect(noID, domain.StandardRecordTypes(), nil); in.IncidentLike {
+		t.Error("a file with no ID column is incident-like")
+	}
+}
+
 func hasPathIn(errs []domain.ValidationError, prefix string) bool {
 	for _, e := range errs {
 		if strings.HasPrefix(e.Path, prefix) {
