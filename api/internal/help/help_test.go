@@ -8,9 +8,10 @@ import (
 )
 
 var wantTopics = []string{
-	"asking-sam", "commitments-and-slips", "derived-measures", "imports-and-dedupe",
-	"live-and-locked-periods", "metric-kinds", "rca", "report-publishing", "restatement",
-	"scope-and-filters", "statuses-and-bands", "worst-of-n",
+	"access-tokens-and-mcp", "asking-sam", "close-board-and-reminders", "comments-and-mentions",
+	"commitments-and-slips", "derived-measures", "imports-and-dedupe", "live-and-locked-periods",
+	"metric-kinds", "rca", "report-publishing", "restatement", "scope-and-filters",
+	"statuses-and-bands", "table-and-exports", "worst-of-n",
 }
 
 func TestEveryTopicFileParses(t *testing.T) {
@@ -77,6 +78,10 @@ func TestSearch(t *testing.T) {
 		{"exec summary publish", "rca"},
 		{"which exec summaries are missing", "rca"},
 		{"incidents overlap", "rca"},
+		{"mention a colleague in a comment", "comments-and-mentions"},
+		{"close reminders by email and slack", "close-board-and-reminders"},
+		{"scoped ingestion token", "access-tokens-and-mcp"},
+		{"download the table as excel", "table-and-exports"},
 	} {
 		got := Search(c.query)
 		if len(got) == 0 || got[0].ID != c.want {

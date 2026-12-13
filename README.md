@@ -24,7 +24,17 @@ Early development. Interfaces and data models will change.
 
 ## Documentation
 
+- [Admin guide](docs/admin-guide.md): set up the organization, load and enter
+  data, run the close, and publish the report.
+- [Viewer guide](docs/viewer-guide.md): read the Overview, Table and Report,
+  and find out why a number moved.
+- [Using OpsVision from an MCP client](docs/mcp.md)
+- [Deployment notes](docs/deploy/environment.md)
 - [Design spec](docs/superpowers/specs/2026-10-30-opsvision-design.md)
+
+The same topics are available in the app through Ask SAM; they live in
+[`api/internal/help/topics`](api/internal/help/topics) and are kept in step
+with the guides.
 
 ## Contributing
 
