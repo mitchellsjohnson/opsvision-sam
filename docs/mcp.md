@@ -20,6 +20,10 @@ In the web app, open **My settings → Access tokens** and create a token. The
 token (`ovs_pat_…`) is shown once, together with a ready-made client entry.
 Copy it then: only its first characters are kept for display.
 
+A token can be limited to some measures and org units when you create it
+(see the [admin guide](admin-guide.md#api-tokens-and-mcp)). The limit applies
+to data writes only.
+
 A token acts as you, in the organization you created it in, until it expires
 or you revoke it. If your role changes, or you are removed from the
 organization, the token follows on its next request. Treat the token like a
@@ -153,6 +157,11 @@ These operations are not tools:
   `deleteMetricSummary`): an MCP client is already a model, so it needs no
   drafts run on your assistant key. Deleting a summary is a hard delete that
   reopens the publish gate, so it stays out of an agent's reach.
+- **Comments** (`createCommentThread`, `addComment`, `updateCommentThread`):
+  a comment can email people and post to Slack, so only a person in the web
+  app writes one. A client can still read threads with `list_comment_threads`.
+- **Unlocking a month** (`unlockPeriod`): it reopens the month to contributors,
+  so do it in the web app. A client can lock a month with `lock_period`.
 - **Close config writes** (`putCloseConfig`, `assignCloseOwners`): change
   owners and due rules in the web app. They are admin actions; read them
   with `get_close_config`.
