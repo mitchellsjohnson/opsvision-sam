@@ -176,6 +176,28 @@ func (a *access) canWrite(subjectID string, metricKeys []string, month period.Pe
 	return a.allowed(auth.ActionDataWrite, subjectID, metricKeys, month)
 }
 
+// inTokenScope reports whether the caller's access token, if it is limited,
+// covers a write of measure to subjectID as of month. The token's limits only
+// narrow what the caller's role and scope allow.
+func (a *access) inTokenScope(subjectID, measure string, month period.Period) bool {
+	sc := a.p.TokenScope
+	if len(sc.MeasureKeys) > 0 && !slices.Contains(sc.MeasureKeys, measure) {
+		return false
+	}
+	if len(sc.OrgUnitIDs) == 0 {
+		return true
+	}
+	unit, _ := a.unitOf(subjectID)
+	// An unattached item belongs to no org unit, so no unit list covers it.
+	for i := 0; unit != "" && i <= len(a.tree.UnitIDs()); i++ {
+		if slices.Contains(sc.OrgUnitIDs, unit) {
+			return true
+		}
+		unit, _ = a.tree.ParentAt(unit, month)
+	}
+	return false
+}
+
 // allowed applies action to a subject for any of metricKeys, as of month.
 //
 //   - An unattached item belongs to no org unit, so scope cannot cover it:

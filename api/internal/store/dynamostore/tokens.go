@@ -20,15 +20,17 @@ import (
 // GSI1 indexes it by secret hash for authentication.
 type tokenItem struct {
 	keys
-	TenantID   string     `dynamodbav:"TenantID"`
-	UserID     string     `dynamodbav:"UserID"`
-	ID         string     `dynamodbav:"ID"`
-	Name       string     `dynamodbav:"Name"`
-	Prefix     string     `dynamodbav:"Prefix"`
-	Hash       string     `dynamodbav:"Hash"` // lowercase hex SHA-256 of the secret
-	CreatedAt  time.Time  `dynamodbav:"CreatedAt"`
-	ExpiresAt  time.Time  `dynamodbav:"ExpiresAt"`
-	LastUsedAt *time.Time `dynamodbav:"LastUsedAt,omitempty"`
+	TenantID    string     `dynamodbav:"TenantID"`
+	UserID      string     `dynamodbav:"UserID"`
+	ID          string     `dynamodbav:"ID"`
+	Name        string     `dynamodbav:"Name"`
+	Prefix      string     `dynamodbav:"Prefix"`
+	Hash        string     `dynamodbav:"Hash"` // lowercase hex SHA-256 of the secret
+	CreatedAt   time.Time  `dynamodbav:"CreatedAt"`
+	ExpiresAt   time.Time  `dynamodbav:"ExpiresAt"`
+	LastUsedAt  *time.Time `dynamodbav:"LastUsedAt,omitempty"`
+	MeasureKeys []string   `dynamodbav:"MeasureKeys,omitempty"`
+	OrgUnitIDs  []string   `dynamodbav:"OrgUnitIDs,omitempty"`
 }
 
 func newTokenItem(t domain.AccessToken) tokenItem {
@@ -37,15 +39,17 @@ func newTokenItem(t domain.AccessToken) tokenItem {
 			PK: tenantPK(t.TenantID), SK: tokenSK(t.UserID, t.ID),
 			GSI1PK: gsiTokenPK(t.Hash), GSI1SK: gsiTenantSK(t.TenantID),
 		},
-		TenantID:   t.TenantID,
-		UserID:     t.UserID,
-		ID:         t.ID,
-		Name:       t.Name,
-		Prefix:     t.Prefix,
-		Hash:       hex.EncodeToString(t.Hash[:]),
-		CreatedAt:  t.CreatedAt,
-		ExpiresAt:  t.ExpiresAt,
-		LastUsedAt: clonePtr(t.LastUsedAt),
+		TenantID:    t.TenantID,
+		UserID:      t.UserID,
+		ID:          t.ID,
+		Name:        t.Name,
+		Prefix:      t.Prefix,
+		Hash:        hex.EncodeToString(t.Hash[:]),
+		CreatedAt:   t.CreatedAt,
+		ExpiresAt:   t.ExpiresAt,
+		LastUsedAt:  clonePtr(t.LastUsedAt),
+		MeasureKeys: slices.Clone(t.Scope.MeasureKeys),
+		OrgUnitIDs:  slices.Clone(t.Scope.OrgUnitIDs),
 	}
 }
 
@@ -59,6 +63,7 @@ func (i tokenItem) domain() (domain.AccessToken, error) {
 		CreatedAt:  i.CreatedAt,
 		ExpiresAt:  i.ExpiresAt,
 		LastUsedAt: clonePtr(i.LastUsedAt),
+		Scope:      domain.TokenScope{MeasureKeys: slices.Clone(i.MeasureKeys), OrgUnitIDs: slices.Clone(i.OrgUnitIDs)},
 	}
 	raw, err := hex.DecodeString(i.Hash)
 	if err != nil || len(raw) != len(t.Hash) {

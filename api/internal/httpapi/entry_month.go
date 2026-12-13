@@ -17,6 +17,8 @@ func writeDenial(acc *access, vi *versionIndex, admin bool, subjectID, measure s
 	switch {
 	case locked && !admin:
 		return entryimport.DeniedLocked
+	case !acc.inTokenScope(subjectID, measure, endMonth):
+		return entryimport.DeniedScope
 	case !acc.canWrite(subjectID, vi.uses[measure], endMonth):
 		return entryimport.DeniedScope
 	case vi.derived(measure) && !admin:

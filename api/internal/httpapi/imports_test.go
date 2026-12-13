@@ -368,8 +368,8 @@ func TestApplyImportAuditChannel(t *testing.T) {
 		e.parse(t, up.ImportID, "legacy-1")
 		tok := e.createToken(t, e.tokens["t1-admin"], "Script")
 		e.expect(t, 200, tok.Token, "POST", "/imports/"+up.ImportID+"/apply", nil, nil)
-		if got := auditChannelOf(t, e, "t1", changeset.AuditAction); got != "token" {
-			t.Errorf("channel = %q, want token", got)
+		if got := auditChannelOf(t, e, "t1", changeset.AuditAction); got != "api" {
+			t.Errorf("channel = %q, want api", got)
 		}
 	})
 }

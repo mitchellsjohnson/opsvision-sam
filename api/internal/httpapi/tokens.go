@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,6 +19,7 @@ const (
 	maxTokenNameLen      = 100
 	defaultTokenLifetime = 90
 	maxTokenLifetime     = 365
+	maxTokenScopeItems   = 100
 )
 
 // apiAccessToken is the listed form of a token. It never carries the secret
@@ -26,7 +28,60 @@ func apiAccessToken(t domain.AccessToken) AccessToken {
 	return AccessToken{
 		Id: t.ID, Name: t.Name, Prefix: t.Prefix,
 		CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt,
+		MeasureKeys: nonEmptyList(t.Scope.MeasureKeys), OrgUnitIds: nonEmptyList(t.Scope.OrgUnitIDs),
 	}
+}
+
+// nonEmptyList returns nil for an empty list, so an unlimited token omits it.
+func nonEmptyList(l []string) *[]string {
+	if len(l) == 0 {
+		return nil
+	}
+	l = slices.Clone(l)
+	return &l
+}
+
+// tokenScope validates and normalises the limits of a new token: keys and IDs
+// are well formed and without duplicates, and every org unit exists.
+func (s *Server) tokenScope(ctx context.Context, tenantID string, measures, units *[]string, pr *problems) (domain.TokenScope, error) {
+	var sc domain.TokenScope
+	for i, k := range derefList(measures) {
+		path := indexPath("measureKeys", i)
+		if !validKey(k) {
+			pr.key(path, k)
+		} else if !slices.Contains(sc.MeasureKeys, k) {
+			sc.MeasureKeys = append(sc.MeasureKeys, k)
+		}
+	}
+	if len(derefList(units)) > 0 {
+		all, err := s.store.ListOrgUnits(ctx, tenantID)
+		if err != nil {
+			return sc, err
+		}
+		known := make(map[string]bool, len(all))
+		for _, u := range all {
+			known[u.ID] = true
+		}
+		for i, id := range derefList(units) {
+			path := indexPath("orgUnitIds", i)
+			switch {
+			case !validID(id):
+				pr.id(path, id)
+			case !known[id]:
+				pr.add(path, "org unit %q does not exist", id)
+			case !slices.Contains(sc.OrgUnitIDs, id):
+				sc.OrgUnitIDs = append(sc.OrgUnitIDs, id)
+			}
+		}
+	}
+	return sc, nil
+}
+
+func derefList(l *[]string) []string {
+	if l == nil {
+		return nil
+	}
+	return *l
 }
 
 // ListMyTokens lists the caller's access tokens in the active tenant.
@@ -75,6 +130,18 @@ func (s *Server) CreateMyToken(ctx context.Context, req CreateMyTokenRequestObje
 	if days < 1 || days > maxTokenLifetime {
 		pr.add("expiresInDays", "must be between 1 and %d", maxTokenLifetime)
 	}
+	if n := len(derefList(req.Body.MeasureKeys)); n > maxTokenScopeItems {
+		pr.add("measureKeys", "must have at most %d entries", maxTokenScopeItems)
+	}
+	if n := len(derefList(req.Body.OrgUnitIds)); n > maxTokenScopeItems {
+		pr.add("orgUnitIds", "must have at most %d entries", maxTokenScopeItems)
+	}
+	var scope domain.TokenScope
+	if err := pr.err(); err == nil {
+		if scope, err = s.tokenScope(ctx, p.Tenant.ID, req.Body.MeasureKeys, req.Body.OrgUnitIds, &pr); err != nil {
+			return nil, err
+		}
+	}
 	if err := pr.err(); err != nil {
 		return nil, err
 	}
@@ -99,7 +166,7 @@ func (s *Server) CreateMyToken(ctx context.Context, req CreateMyTokenRequestObje
 		return nil, err
 	}
 	tok := domain.AccessToken{
-		ID: s.newID(), TenantID: p.Tenant.ID, UserID: p.UserID, Name: name, Prefix: prefix, Hash: hash,
+		ID: s.newID(), TenantID: p.Tenant.ID, UserID: p.UserID, Name: name, Prefix: prefix, Hash: hash, Scope: scope,
 		CreatedAt: now, ExpiresAt: now.Add(time.Duration(days) * 24 * time.Hour),
 	}
 	if err := s.store.PutToken(ctx, tok); err != nil {
@@ -112,6 +179,7 @@ func (s *Server) CreateMyToken(ctx context.Context, req CreateMyTokenRequestObje
 	return CreateMyToken201JSONResponse{
 		Id: listed.Id, Name: listed.Name, Prefix: listed.Prefix,
 		CreatedAt: listed.CreatedAt, ExpiresAt: listed.ExpiresAt,
+		MeasureKeys: listed.MeasureKeys, OrgUnitIds: listed.OrgUnitIds,
 		Token: secret,
 	}, nil
 }

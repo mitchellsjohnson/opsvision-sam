@@ -42,6 +42,19 @@ const dialogClass =
 
 type CreateToken = ReturnType<typeof useCreateToken>
 
+/** Split a typed list on commas and whitespace; empty entries and repeats are dropped. */
+function parseList(text: string): string[] {
+  return [...new Set(text.split(/[\s,]+/).filter((v) => v !== ''))]
+}
+
+/** What a token is limited to, for the list. */
+function scopeSummary(t: AccessToken): string {
+  const parts = []
+  if (t.measureKeys?.length) parts.push(`Measures: ${t.measureKeys.join(', ')}`)
+  if (t.orgUnitIds?.length) parts.push(`Org units: ${t.orgUnitIds.join(', ')}`)
+  return parts.length > 0 ? parts.join('; ') : 'Everything you can write'
+}
+
 /** The server entry an MCP client needs, with the token as its bearer credential. */
 function mcpConfig(token: string): string {
   return JSON.stringify(
@@ -70,6 +83,8 @@ function CreateTokenForm({
   const { formRef, focusErrors } = useFocusOnError()
   const [name, setName] = useState('')
   const [days, setDays] = useState('90')
+  const [measures, setMeasures] = useState('')
+  const [units, setUnits] = useState('')
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS)
 
   async function submit(e: FormEvent) {
@@ -81,7 +96,14 @@ function CreateTokenForm({
       return
     }
     try {
-      await onCreate({ name: trimmed, expiresInDays: Number(days) })
+      const measureKeys = parseList(measures)
+      const orgUnitIds = parseList(units)
+      await onCreate({
+        name: trimmed,
+        expiresInDays: Number(days),
+        ...(measureKeys.length > 0 && { measureKeys }),
+        ...(orgUnitIds.length > 0 && { orgUnitIds }),
+      })
     } catch (err) {
       setErrors(err instanceof ApiError && err.status === 409 ? { fields: {}, general: [LIMIT_MESSAGE] } : errorsFrom(err))
       focusErrors()
@@ -105,6 +127,22 @@ function CreateTokenForm({
         options={EXPIRY_OPTIONS}
         errors={forField(errors, 'expiresInDays')}
         onChange={(e) => setDays(e.target.value)}
+      />
+      <TextField
+        label="Measures (optional)"
+        hint="Limit the token to writing these measure keys, separated by commas. Leave empty for any measure."
+        autoComplete="off"
+        spellCheck={false}
+        value={measures}
+        onChange={(e) => setMeasures(e.target.value)}
+      />
+      <TextField
+        label="Org units (optional)"
+        hint="Limit the token to writing these org unit IDs and the units below them, separated by commas. Leave empty for any unit."
+        autoComplete="off"
+        spellCheck={false}
+        value={units}
+        onChange={(e) => setUnits(e.target.value)}
       />
       <FormError messages={unclaimed(errors, ['name', 'expiresInDays'])} />
       <div className="mt-2 flex justify-end gap-2">
@@ -378,6 +416,7 @@ export function AccessTokensPage() {
             <tr className="border-b border-ink/30">
               <th scope="col" className="py-2 pr-4 font-semibold">Name</th>
               <th scope="col" className="py-2 pr-4 font-semibold">Prefix</th>
+              <th scope="col" className="py-2 pr-4 font-semibold">Limited to</th>
               <th scope="col" className="py-2 pr-4 font-semibold">Created</th>
               <th scope="col" className="py-2 pr-4 font-semibold">Expires</th>
               <th scope="col" className="py-2 pr-4 font-semibold">Last used</th>
@@ -395,6 +434,7 @@ export function AccessTokensPage() {
                 <td className="py-2 pr-4">
                   <code className="font-mono">{t.prefix}…</code>
                 </td>
+                <td className="py-2 pr-4">{scopeSummary(t)}</td>
                 <td className="py-2 pr-4">{formatDate(t.createdAt)}</td>
                 <td className="py-2 pr-4">
                   <span>{formatDate(t.expiresAt)}</span>

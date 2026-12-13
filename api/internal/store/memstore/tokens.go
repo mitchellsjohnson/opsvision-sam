@@ -21,6 +21,8 @@ type tokenRef struct {
 
 func cloneToken(t domain.AccessToken) domain.AccessToken {
 	t.LastUsedAt = clonePtr(t.LastUsedAt)
+	t.Scope.MeasureKeys = slices.Clone(t.Scope.MeasureKeys)
+	t.Scope.OrgUnitIDs = slices.Clone(t.Scope.OrgUnitIDs)
 	return t
 }
 

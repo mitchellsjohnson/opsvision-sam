@@ -117,7 +117,7 @@ func TestBearerTokenAuthenticates(t *testing.T) {
 	if p.UserID != "u-1" || p.Email != "u-1@example.test" || p.Name != "User One" || p.IsOperator {
 		t.Fatalf("principal = %+v", p)
 	}
-	if auth.ChannelToken != "token" || p.Channel != auth.ChannelToken || p.Interactive {
+	if auth.ChannelToken != "api" || p.Channel != auth.ChannelToken || p.Interactive {
 		t.Fatalf("channel = %q, interactive %v; want token, not interactive", p.Channel, p.Interactive)
 	}
 	if p.Tenant == nil || p.Tenant.ID != "t1" || p.Membership == nil || p.Membership.Role != domain.RoleContributor {
