@@ -11,7 +11,7 @@ import type {
 } from '../../../api/queries'
 import type { components } from '../../../api/schema'
 import { formatPeriod, monthOf } from '../../../lib/period'
-import { slugify } from '../../admin/adminModel'
+import { incidentPreset, slugify } from '../../admin/adminModel'
 import { applyPreset, defaultWeights, presetKeys, type PresetId, type PresetParams } from '../../admin/presets'
 import { recordTypeId } from '../../admin/RecordTypesPage'
 import { buildAnswers, emptyAnswers, type AnswerState, type RecordAnswers, type SubjectQuestion } from '../recordsModel'
@@ -72,7 +72,8 @@ export interface WizardState {
   base: RecordTemplate
   /** An existing record type ID, or NEW_TYPE. */
   recordType: string
-  newType: { name: string; priorities: string }
+  /** `incident` creates the incident preset's custom fields (start and end times) with the type. */
+  newType: { name: string; priorities: string; incident: boolean }
   source: string
   fullExport: boolean
   templateName: string
@@ -147,7 +148,7 @@ export function chosenType(state: WizardState, types: readonly RecordType[]): Re
     id: recordTypeId(state.newType.name),
     name: state.newType.name.trim(),
     priorities: parseList(state.newType.priorities),
-    attributes: [],
+    attributes: state.newType.incident ? incidentPreset().attributes : [],
     trackedFrom: {},
     revision: 0,
   }
@@ -170,7 +171,7 @@ export function chooseType(state: WizardState, id: string, types: readonly Recor
   for (const key of Object.keys(attributes)) if (state.attributes[key]) attributes[key] = state.attributes[key]
   const yesNo = yesNoMaps(rt, state.base)
   for (const key of Object.keys(yesNo)) if (state.maps.yesNo[key]) yesNo[key] = { ...state.maps.yesNo[key] }
-  const next = { ...state, recordType: id, attributes, maps: { ...state.maps, yesNo } }
+  const next = { ...state, recordType: id, attributes, newType: { ...state.newType, incident: false }, maps: { ...state.maps, yesNo } }
   return withValidPriorities(next, typePriorities(next, types))
 }
 
@@ -233,13 +234,42 @@ export function renameDefault(state: WizardState, types: readonly RecordType[], 
   return { ...state, templateName: uniqueTemplate(`${pluralName(typeName(state, types))} export`, templates).name }
 }
 
-function attributeColumns(rt: RecordType | undefined, headers: readonly string[], saved: RecordTemplate['attributes']) {
+function attributeColumns(
+  rt: RecordType | undefined,
+  headers: readonly string[],
+  saved: RecordTemplate['attributes'],
+  guesses: readonly Guess[] = [],
+) {
   const out: Record<string, string> = {}
   for (const a of rt?.attributes ?? []) {
     const label = (a.name || a.key).trim().toLowerCase()
-    out[a.key] = saved?.[a.key]?.column ?? headers.find((h) => h.trim().toLowerCase() === label) ?? ''
+    out[a.key] =
+      saved?.[a.key]?.column ??
+      guesses.find((g) => g.field === a.key)?.column ??
+      headers.find((h) => h.trim().toLowerCase() === label) ??
+      ''
   }
   return out
+}
+
+/** Whether the file looks like incidents but the organization has no incident type to put them in. */
+export function offersIncidentPreset(ins: Inspection, types: readonly RecordType[]): boolean {
+  return ins.incidentLike && !types.some((t) => t.id === incidentPreset().id || t.attributes.some((a) => a.key === 'startedAt'))
+}
+
+/** Picks a new Incident type with the preset's severities and start and end times, columns from the file's guesses (the start column also gives the created date when the file has none). */
+export function withIncidentPreset(state: WizardState, ins: Inspection, types: readonly RecordType[], templates: readonly ImportTemplate[]): WizardState {
+  const preset = incidentPreset()
+  const next: WizardState = {
+    ...state,
+    recordType: NEW_TYPE,
+    newType: { name: preset.name, priorities: preset.priorities.join(', '), incident: true },
+    attributes: attributeColumns(preset, ins.headers, undefined, ins.attributeGuesses),
+  }
+  // An incident's record date is when it started, so a file with no created column uses its start column.
+  const started = next.attributes.startedAt
+  if (!next.columns.createdAt && started) next.columns = { ...next.columns, createdAt: started }
+  return renameDefault(withValidPriorities(next, preset.priorities), types, templates)
 }
 
 function columnsOf(t: RecordTemplate): Record<string, string> {
@@ -288,13 +318,13 @@ export function initialState({
     base: draft,
     recordType: rt ? rt.id : NEW_TYPE,
     // A name is only suggested when no existing type fits; otherwise it would name that type again.
-    newType: { name: rt ? '' : newTypeName(ins), priorities: filePriorities(ins).join(', ') },
+    newType: { name: rt ? '' : newTypeName(ins), priorities: filePriorities(ins).join(', '), incident: false },
     source: draft.source || 'tracker',
     fullExport: draft.fullExport,
     templateName: '',
     nameEdited: false,
     columns: columnsOf(draft),
-    attributes: attributeColumns(rt, ins.headers, draft.attributes),
+    attributes: attributeColumns(rt, ins.headers, draft.attributes, ins.attributeGuesses),
     maps: { priority: mapOf(draft, ins, 'priority'), state: mapOf(draft, ins, 'state'), yesNo: yesNoMaps(rt, draft) },
     suggestions: suggestionsOf(ins),
     dateFormats: { ...ins.dateFormats },
@@ -303,7 +333,8 @@ export function initialState({
     presets: null,
     scorecardId: '',
   }
-  return renameDefault(withValidPriorities(state, typePriorities(state, recordTypes)), recordTypes, templates)
+  const start = renameDefault(withValidPriorities(state, typePriorities(state, recordTypes)), recordTypes, templates)
+  return !rt && offersIncidentPreset(ins, recordTypes) ? withIncidentPreset(start, ins, recordTypes, templates) : start
 }
 
 /** The wizard's starting point for "Edit mapping": the saved template, read against a recent export. */
@@ -324,7 +355,7 @@ export function stateFromTemplate({
   return {
     base: body,
     recordType: body.recordType,
-    newType: { name: '', priorities: '' },
+    newType: { name: '', priorities: '', incident: false },
     source: body.source,
     fullExport: body.fullExport,
     templateName: template.name,

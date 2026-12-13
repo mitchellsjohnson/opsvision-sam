@@ -1,4 +1,4 @@
-import { PDFDocument } from 'pdf-lib'
+import { PDFDict, PDFDocument, PDFHexString, PDFName } from 'pdf-lib'
 import { describe, expect, it } from 'vitest'
 import { tenant } from '../../../test/fixtures'
 import {
@@ -402,6 +402,25 @@ describe('exec summaries in the PDF', () => {
     expect(strings).toContain('Old wiki')
     expect(strings.some((s) => s.includes('http://wiki.example'))).toBe(false)
     expect(strings).toContain('Exec summary not written yet')
+  })
+
+  it('adds a URI link annotation for each https link and none for others', async () => {
+    const links = [{ title: 'Old wiki', url: 'http://wiki.example/page' }, { title: 'Bad', url: 'javascript:alert(1)' }, ...onTimeLinks]
+    const summary = { ...onTimeWritten, links, linksTotal: links.length }
+    const pdf = await PDFDocument.load(await buildPdf(fixtureModel(undefined, { source: 'live', items: [summary] })))
+    const uris: string[] = []
+    for (const page of pdf.getPages()) {
+      for (const ref of page.node.Annots()?.asArray() ?? []) {
+        const annot = pdf.context.lookup(ref, PDFDict)
+        expect(annot.get(PDFName.of('Subtype'))).toBe(PDFName.of('Link'))
+        const action = pdf.context.lookup(annot.get(PDFName.of('A')), PDFDict)
+        expect(action.get(PDFName.of('S'))).toBe(PDFName.of('URI'))
+        uris.push(pdf.context.lookup(action.get(PDFName.of('URI')), PDFHexString).decodeText())
+      }
+    }
+    expect(uris.length).toBeGreaterThan(0)
+    expect(uris.every((u) => /^https:\/\//.test(u))).toBe(true)
+    for (const l of onTimeLinks) expect(uris).toContain(l.url)
   })
 
   it('prints `Exec summary not written yet` on a metric page whose summary is missing, and no other text there', async () => {

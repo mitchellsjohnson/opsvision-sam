@@ -4,7 +4,7 @@ import type { ImportTemplate, RecordType } from '../../../api/queries'
 import { TextField } from '../../admin/formUi'
 import { recordTypeId } from '../../admin/RecordTypesPage'
 import { formatCount } from '../recordsModel'
-import { NEW_TYPE, chooseType, renameDefault, setNewType, type StepErrors, type StepProps, type WizardState } from './wizardModel'
+import { NEW_TYPE, chooseType, offersIncidentPreset, renameDefault, setNewType, withIncidentPreset, type StepErrors, type StepProps, type WizardState } from './wizardModel'
 
 const KEY_PATTERN = /^[a-z][a-z0-9_]*$/
 
@@ -48,6 +48,8 @@ export function StepType({
   const types = recordTypes.filter((t) => t.id !== hiddenTypeId)
   const pick = (typeId: string) => update((s) => renameDefault(chooseType(s, typeId, recordTypes, ins.headers), recordTypes, templates))
   const isNew = state.recordType === NEW_TYPE
+  const usingPreset = isNew && state.newType.incident
+  const offerPreset = offersIncidentPreset(ins, recordTypes) || usingPreset
 
   return (
     <div className="space-y-5">
@@ -56,6 +58,25 @@ export function StepType({
         We read {formatCount(ins.rowCount)} {ins.rowCount === 1 ? 'row' : 'rows'} and {formatCount(ins.headers.length)}{' '}
         {ins.headers.length === 1 ? 'column' : 'columns'}.
       </p>
+
+      {offerPreset && (
+        <div role="group" aria-label="Incident export" className="flex flex-wrap items-center gap-3 rounded-md border border-accent/40 bg-cream p-3 text-sm">
+          <p className="min-w-0 flex-1">
+            {usingPreset
+              ? 'This looks like an incident export. We’ll create an Incident type with severities SEV1 to SEV4 and the start and end times.'
+              : 'This looks like an incident export, with a start and an end time on each row. You can create an Incident type for it.'}
+          </p>
+          {!usingPreset && (
+            <button
+              type="button"
+              className="rounded-md border border-ink/40 bg-white px-3 py-1.5 font-medium"
+              onClick={() => update((s) => withIncidentPreset(s, ins, recordTypes, templates))}
+            >
+              Use the incident preset
+            </button>
+          )}
+        </div>
+      )}
 
       <fieldset className="space-y-2">
         <legend className="font-medium">What kind of records does it hold?</legend>

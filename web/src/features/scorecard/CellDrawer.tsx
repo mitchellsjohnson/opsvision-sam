@@ -17,6 +17,8 @@ import type { components } from '../../api/schema'
 import { parsePeriod } from '../../lib/period'
 import { ownerLabel } from '../../ui/OwnerName'
 import { StatusBadge } from '../../ui/StatusBadge'
+import { attributionAvailable } from '../rca/rcaState'
+import { useWhyCard } from '../rca/WhyCardProvider'
 import { fieldLabel, formatCount, reasonLabel } from '../import/recordsModel'
 import { changeText, formatDateTime, formatMetricValue, overrideSentence, periodEndDate, shortDate } from './format'
 import { derivedMeasureKeys, plainNumber, ratioParts } from './viewHelpers'
@@ -103,7 +105,7 @@ export function CellDrawer({
           }
         >
           {target && (
-            <DrawerBody scorecardId={scorecardId} target={target} onClose={onClose} />
+            <DrawerBody scorecardId={scorecardId} target={target} onClose={onClose} returnFocusTo={returnFocusTo} />
           )}
         </Dialog.Content>
       </Dialog.Portal>
@@ -115,14 +117,17 @@ function DrawerBody({
   scorecardId,
   target,
   onClose,
+  returnFocusTo,
 }: {
   scorecardId: string
   target: DrawerTarget
   onClose: () => void
+  returnFocusTo?: RefObject<HTMLElement | null>
 }) {
   const { row, cell, columnLabel, fiscalYearStartMonth, closeUnavailable } = target
   const me = useMe()
   const versions = useVersions(scorecardId)
+  const why = useWhyCard()
   const scale = me.data?.tenant?.statusScale ?? []
   const isAdmin = me.data?.role === 'admin'
   const version: Version | undefined = versions.data?.versions.find((v) => v.id === cell.versionId)
@@ -153,6 +158,17 @@ function DrawerBody({
   const facts = recordFacts(recordMeasures, cell.cutoff, cell.period, end)
   const typed = typedNotes(recordMeasures, ratio, componentKeys.length, measureName)
 
+  const whyAnchor = returnFocusTo?.current ?? null
+  const showWhy = whyAnchor !== null && attributionAvailable(row, cell, scale)
+  const openWhy = () => {
+    if (!whyAnchor) return
+    onClose()
+    why.open({ metric: row.metricKey, subject: row.subjectId, period: cell.period }, whyAnchor, {
+      title: `${row.subjectName} · ${row.metricName}`,
+      display: cell.display,
+    })
+  }
+
   return (
     <>
       <div className="flex items-start justify-between gap-4">
@@ -169,6 +185,16 @@ function DrawerBody({
       <Dialog.Description className="mt-1 text-sm text-ink/80">
         How this result was calculated, where the data came from, and any override.
       </Dialog.Description>
+      {showWhy && (
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={openWhy}
+          className="mt-2 inline-flex min-h-6 items-center rounded-md px-1 text-sm font-medium text-accent-deep hover:bg-accent/[0.06]"
+        >
+          Why?
+        </button>
+      )}
 
       <dl className="mt-4 divide-y divide-ink/10 border-y border-ink/10">
         <Item label="Result">

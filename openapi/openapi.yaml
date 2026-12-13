@@ -4210,7 +4210,7 @@ components:
         of the newest stored upload for the matched template's record type and
         source; it is absent when no template matched or nothing has been
         uploaded for them yet.
-      required: [headers, rowCount, samples, suggestedType, guesses, values, dateFormats, ambiguousDates, draft, matchedTemplateId, added, missing]
+      required: [headers, rowCount, samples, suggestedType, incidentLike, guesses, attributeGuesses, values, dateFormats, ambiguousDates, draft, matchedTemplateId, added, missing]
       properties:
         headers:
           type: array
@@ -4225,8 +4225,21 @@ components:
         suggestedType:
           type: string
           description: The record type the file probably holds; empty when none fits.
+        incidentLike:
+          type: boolean
+          description: >-
+            The file has an incident start column and an incident end column
+            (and an ID column). When no incident type exists, the setup offers
+            to create the incident preset.
         guesses:
           type: array
+          items: { $ref: '#/components/schemas/ColumnGuess' }
+        attributeGuesses:
+          type: array
+          description: >-
+            Guesses for an incident type's start and end columns, with `field`
+            set to the attribute key (`startedAt`, `endedAt`). Empty unless the
+            file is incident-like or the suggested type has those attributes.
           items: { $ref: '#/components/schemas/ColumnGuess' }
         values:
           type: object

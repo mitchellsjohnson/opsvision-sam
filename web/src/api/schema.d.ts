@@ -2864,7 +2864,11 @@ export interface components {
             samples: string[][];
             /** @description The record type the file probably holds; empty when none fits. */
             suggestedType: string;
+            /** @description The file has an incident start column and an incident end column (and an ID column). When no incident type exists, the setup offers to create the incident preset. */
+            incidentLike: boolean;
             guesses: components["schemas"]["ColumnGuess"][];
+            /** @description Guesses for an incident type's start and end columns, with `field` set to the attribute key (`startedAt`, `endedAt`). Empty unless the file is incident-like or the suggested type has those attributes. */
+            attributeGuesses: components["schemas"]["ColumnGuess"][];
             /** @description Distinct values by field (priority, state, subjectKey). */
             values: {
                 [key: string]: components["schemas"]["ValueCount"][];

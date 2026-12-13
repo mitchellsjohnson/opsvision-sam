@@ -155,7 +155,7 @@ export function StepPreview({
   const contextReady = !needsContext || (levels.data !== undefined && me.data !== undefined)
   const contextFailed = needsContext && !contextReady && (levels.isError || me.isError)
   const prepKey = JSON.stringify({
-    type: state.recordType === NEW_TYPE ? [typeId, rt?.name, rt?.priorities] : typeId,
+    type: state.recordType === NEW_TYPE ? [typeId, rt?.name, rt?.priorities, state.newType.incident] : typeId,
     sc,
     picks,
     priorities: typePriorities(state, recordTypes),
@@ -188,7 +188,7 @@ export function StepPreview({
             ? mine
             : await putType({
                 ...want,
-                attributes: mine?.attributes ?? [],
+                attributes: mine?.attributes ?? want.attributes,
                 trackedFrom: mine?.trackedFrom ?? {},
                 revision: mine?.revision ?? 0,
               })

@@ -99,6 +99,8 @@ export function inspection(matchedTemplateId: string, rowCount: number, over: Pa
       rowCount,
       samples: [['CHK-101', 'Checkout', 'High', '10/02/2026', '']],
       suggestedType: 'defect',
+      incidentLike: false,
+      attributeGuesses: [],
       guesses: [],
       values: {},
       dateFormats: {},

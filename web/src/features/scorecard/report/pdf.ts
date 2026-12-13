@@ -105,6 +105,26 @@ function text(ctx: Ctx, page: PDFPage, x: number, y: number, content: string, o:
   page.drawText(s, { x: left, y, size: o.size, font, color: color(ctx, o.color ?? INK) })
 }
 
+/**
+ * Makes the box a clickable link to `href` (a URI action). Only https URLs of
+ * printable ASCII from `safeHref` are annotated; anything else stays plain text.
+ */
+function linkBox(ctx: Ctx, page: PDFPage, x: number, y: number, width: number, size: number, url: string) {
+  const href = safeHref(url)
+  if (!href || !/^[\x21-\x7e]+$/.test(href)) return
+  const { PDFHexString, PDFName } = ctx.lib
+  const hex = Array.from(href, (c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('')
+  const annot = ctx.doc.context.obj({
+    Type: 'Annot',
+    Subtype: 'Link',
+    Rect: [x, y - size * 0.25, x + width, y + size * 0.9],
+    Border: [0, 0, 0],
+    F: 4,
+    A: { Type: 'Action', S: PDFName.of('URI'), URI: PDFHexString.of(hex) },
+  })
+  page.node.addAnnot(ctx.doc.context.register(annot))
+}
+
 /** Word-wrapped lines of `content` no wider than `width`. */
 function wrap(ctx: Ctx, content: string, font: PDFFont, size: number, width: number): string[] {
   const lines: string[] = []
@@ -148,6 +168,8 @@ interface Line {
   indent?: number
   /** Space before the line. */
   gap?: number
+  /** Makes the line a link to this URL (https only). */
+  href?: string
   /** Points the next lines need on the same page; a line that would leave less starts a new page. */
   keep?: number
 }
@@ -171,6 +193,7 @@ function flow(ctx: Ctx, page: PDFPage, y: number, lines: Line[], continued: () =
       }
       at -= l.size * 1.35
       text(ctx, cur, M + indent, at, piece, { size: l.size, font, color: l.color })
+      if (l.href) linkBox(ctx, cur, M + indent, at, font.widthOfTextAtSize(piece, l.size), l.size, l.href)
     }
   }
   return { page: cur, y: at }
@@ -383,11 +406,12 @@ function metricPage(ctx: Ctx, metric: ReportMetric, attention: boolean) {
 function drawSummary(ctx: Ctx, page: PDFPage, metric: ReportMetric, x: number, top: number, width: number) {
   const s = metric.summary!
   let y = top
-  const line = (content: string, size: number, o: { font?: PDFFont; color?: string } = {}) => {
+  const line = (content: string, size: number, o: { font?: PDFFont; color?: string; href?: string } = {}) => {
     for (const piece of wrap(ctx, content, o.font ?? ctx.font, size, width)) {
       if (y - size < CONTENT_BOTTOM) return
       y -= size * 1.35
       text(ctx, page, x, y, piece, { size, font: o.font, color: o.color })
+      if (o.href) linkBox(ctx, page, x, y, (o.font ?? ctx.font).widthOfTextAtSize(piece, size), size, o.href)
     }
   }
   line('Exec summary', 10, { font: ctx.bold })
@@ -398,7 +422,7 @@ function drawSummary(ctx: Ctx, page: PDFPage, metric: ReportMetric, x: number, t
     const byline = [s.author, s.date].filter(Boolean).join(' · ')
     if (byline) line(byline, 9, { color: FAINT })
     const shown = s.links.slice(0, SUMMARY_LINKS_SHOWN)
-    for (const l of shown) line(l.title, 10, { color: safeHref(l.url) ? ACCENT : INK })
+    for (const l of shown) line(l.title, 10, { color: safeHref(l.url) ? ACCENT : INK, href: l.url })
     const more = s.linksTotal - shown.length
     if (more > 0) line(`+ ${more} more link${more === 1 ? '' : 's'} in the appendix`, 9, { color: MUTED })
   }
@@ -408,7 +432,7 @@ function drawSummary(ctx: Ctx, page: PDFPage, metric: ReportMetric, x: number, t
   }
 }
 
-/** `Exec summaries · Oct 2026`: every summary of the month with each link's title and https URL (no annotations in v1). */
+/** `Exec summaries · Oct 2026`: every summary of the month with each link's title and https URL (each a link annotation when the URL is https). */
 function appendixPages(ctx: Ctx) {
   const { model } = ctx
   if (model.execSummaries.length === 0) return
@@ -419,9 +443,9 @@ function appendixPages(ctx: Ctx) {
     if (n.text === null) lines.push({ text: SUMMARY_NOT_WRITTEN, size: 11, font: ctx.bold, color: RED, gap: 2 })
     else lines.push({ text: n.text, size: 11, gap: 2 })
     for (const l of n.links) {
-      lines.push({ text: l.title, size: 10, indent: 8, gap: 4, keep: 14 })
       const href = safeHref(l.url)
-      if (href) lines.push({ text: href, size: 9, color: MUTED, indent: 8 })
+      lines.push({ text: l.title, size: 10, indent: 8, gap: 4, keep: 14, href: href ?? undefined })
+      if (href) lines.push({ text: href, size: 9, color: MUTED, indent: 8, href })
     }
   })
   flow(ctx, newPage(ctx, model.monthLabel, title), CONTENT_TOP, lines, () => newPage(ctx, model.monthLabel, `${title} (continued)`))
