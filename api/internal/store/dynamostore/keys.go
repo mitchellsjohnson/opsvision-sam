@@ -29,6 +29,7 @@ const (
 	skTenant            = "TENANT"
 	skAuth0Map          = "MAP"
 	skAssistantSettings = "ASSISTANTSETTINGS"
+	skSlackWebhook      = "SLACKWEBHOOK"
 
 	gsiTenants = "TENANTS"
 )
@@ -63,6 +64,7 @@ const (
 	prefixRCA           = "RCA#"
 	prefixCloseConfig   = "CLOSECFG#"
 	prefixPeriodLock    = "LOCK#"
+	prefixReminderSent  = "REMINDERSENT#"
 
 	versionMarker = "#VER#"
 )
@@ -198,6 +200,10 @@ func rcaSK(p period.Period, metric, subject string) string {
 func rcaRangeBounds(from, to period.Period) (lo, hi string) {
 	return prefixRCA + rcaMonth(store.RCAPeriodStart(from)) + "#", prefixRCA + rcaMonth(store.RCAPeriodEnd(to)) + "#~"
 }
+
+// reminderSentSK is the sort key of the record that one reminder occurrence
+// was sent. key is opaque and may hold any characters.
+func reminderSentSK(key string) string { return prefixReminderSent + key }
 
 func periodLockPrefix(scID string) string { return prefixPeriodLock + scID + "#" }
 func periodLockSK(scID string, month period.Period) string {

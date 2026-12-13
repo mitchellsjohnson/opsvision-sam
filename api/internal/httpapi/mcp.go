@@ -37,14 +37,20 @@ var mcpExcluded = map[string]bool{
 	"update_member":                  true,
 	"create_operator_tenant":         true,
 	"put_assistant_settings":         true,
-	"delete_metric_summary":          true,
-	"draft_metric_summary":           true,
-	"get_metric_summary_draft":       true,
+	// The Slack webhook URL is a secret, kept out of the model's context, and
+	// saving it outlives the call.
+	"get_slack_webhook":        true,
+	"put_slack_webhook":        true,
+	"delete_slack_webhook":     true,
+	"test_slack_webhook":       true,
+	"delete_metric_summary":    true,
+	"draft_metric_summary":     true,
+	"get_metric_summary_draft": true,
 	// Close config writes are admin actions, and the assistant gets read
 	// tools only.
-	"put_close_config":               true,
-	"assign_close_owners":            true,
-	"unlock_period":                  true,
+	"put_close_config":    true,
+	"assign_close_owners": true,
+	"unlock_period":       true,
 }
 
 var mcpCatalog = sync.OnceValues(func() ([]mcp.Tool, error) {

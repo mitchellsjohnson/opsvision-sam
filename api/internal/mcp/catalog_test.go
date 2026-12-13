@@ -12,11 +12,12 @@ import (
 	"opsvision/internal/mcp"
 )
 
-// secretOps are the access-token and assistant-credential operations, which
+// secretOps are the access-token, assistant-credential and Slack webhook operations, which
 // MCP must not expose.
 var secretOps = []string{
 	"listMyTokens", "createMyToken", "deleteMyToken",
 	"getMyAssistantCredential", "putMyAssistantCredential", "deleteMyAssistantCredential",
+	"getSlackWebhook", "putSlackWebhook", "deleteSlackWebhook", "testSlackWebhook",
 }
 
 // summaryOps are the exec summary operations MCP leaves out: the hard

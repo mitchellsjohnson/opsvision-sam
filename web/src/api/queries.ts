@@ -56,6 +56,7 @@ export type AssistantMessage = Schemas['AssistantMessage']
 export type AssistantUsage = Schemas['AssistantUsage']
 export type AssistantSettings = Schemas['AssistantSettings']
 export type AssistantCredentialStatus = Schemas['AssistantCredentialStatus']
+export type SlackWebhookStatus = Schemas['SlackWebhookStatus']
 export type ReportSummaryDraft = Schemas['ReportSummaryDraft']
 export type CellAttribution = Schemas['CellAttribution']
 export type MetricSummary = Schemas['MetricSummary']
@@ -139,6 +140,7 @@ export const keys = {
   myTokens: ['myTokens'] as const,
   assistantCredential: ['assistantCredential'] as const,
   assistantSettings: ['assistantSettings'] as const,
+  slackWebhook: ['slackWebhook'] as const,
   assistantThreads: ['assistantThreads'] as const,
   assistantThread: (id: string) => ['assistantThread', id] as const,
   askSam: ['askSam'] as const,
@@ -1221,6 +1223,38 @@ export function usePutAssistantSettings() {
 }
 
 /** The caller's chats, most recently used first. */
+/** Whether the organization has a Slack incoming webhook for close reminders (admins). The URL is never returned. */
+export function useSlackWebhook() {
+  const api = useApi()
+  return useQuery({
+    queryKey: keys.slackWebhook,
+    queryFn: () => unwrap(api.GET('/notifications/slack')),
+  })
+}
+
+export function usePutSlackWebhook() {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (webhookUrl: string) => unwrap(api.PUT('/notifications/slack', { body: { webhookUrl } })),
+    onSuccess: (data) => queryClient.setQueryData(keys.slackWebhook, data),
+  })
+}
+
+export function useDeleteSlackWebhook() {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => unwrap(api.DELETE('/notifications/slack')),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.slackWebhook }),
+  })
+}
+
+export function useTestSlackWebhook() {
+  const api = useApi()
+  return useMutation({ mutationFn: () => unwrap(api.POST('/notifications/slack/test')) })
+}
+
 export function useAssistantThreads(enabled = true) {
   const api = useApi()
   return useQuery({

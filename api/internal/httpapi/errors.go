@@ -26,8 +26,9 @@ const (
 	codePreviewOutOfDate = "preview_out_of_date"
 	// The assistant cannot serve the request (not configured, or the model
 	// provider is unreachable).
-	codeAssistantUnavailable = "assistant_unavailable"
-	codePeriodLocked         = "period_locked"
+	codeAssistantUnavailable     = "assistant_unavailable"
+	codeNotificationsUnavailable = "notifications_unavailable"
+	codePeriodLocked             = "period_locked"
 )
 
 // detail is one validation problem; path looks like `levels[0].id`.
@@ -108,6 +109,10 @@ func refuseLocked(months []period.Period, rows []detail) *apiError {
 
 func tooLarge(msg string) *apiError {
 	return &apiError{status: http.StatusRequestEntityTooLarge, code: codeTooLarge, message: msg}
+}
+
+func notificationsUnavailable(msg string) *apiError {
+	return &apiError{status: http.StatusServiceUnavailable, code: codeNotificationsUnavailable, message: msg}
 }
 
 func assistantUnavailable(msg string) *apiError {

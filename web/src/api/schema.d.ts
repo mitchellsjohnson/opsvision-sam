@@ -153,6 +153,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notifications/slack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether the active tenant has a Slack incoming webhook (tenant admin)
+         * @description The webhook URL is a secret and is never returned; only its host and the last 4 characters. Without a webhook, close reminders go by email only.
+         */
+        get: operations["getSlackWebhook"];
+        /**
+         * Save the active tenant's Slack incoming webhook (tenant admin)
+         * @description Close reminders are also posted to the webhook once it is saved. Only `https://hooks.slack.com/services/...` and `https://hooks.slack-gov.com/services/...` URLs are accepted: the scheme must be https, the host one of those two, with no port, user info, query or fragment (400 otherwise). The URL is encrypted before it is stored, replacing any previous one. When the server has no credential encryption configured nothing is stored (503 `notifications_unavailable`). Web app only.
+         */
+        put: operations["putSlackWebhook"];
+        post?: never;
+        /**
+         * Remove the active tenant's Slack incoming webhook (tenant admin)
+         * @description Reminders go by email only afterwards. Web app only.
+         */
+        delete: operations["deleteSlackWebhook"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/slack/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post a test message to the saved Slack webhook (tenant admin)
+         * @description 404 when no webhook is saved. 400 when Slack refuses the webhook (for example it was revoked). 503 `notifications_unavailable` when the webhook cannot be opened or Slack cannot be reached. Web app only.
+         */
+        post: operations["testSlackWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/assistant/threads": {
         parameters: {
             query?: never;
@@ -1758,7 +1806,7 @@ export interface components {
         Error: {
             error: {
                 /** @enum {string} */
-                code: "not_found" | "forbidden" | "conflict" | "invalid" | "unauthorized" | "not_implemented" | "too_large" | "already_applied" | "preview_out_of_date" | "assistant_unavailable" | "summaries_missing" | "period_locked";
+                code: "not_found" | "forbidden" | "conflict" | "invalid" | "unauthorized" | "not_implemented" | "too_large" | "already_applied" | "preview_out_of_date" | "assistant_unavailable" | "summaries_missing" | "period_locked" | "notifications_unavailable";
                 message: string;
                 details?: components["schemas"]["ErrorDetail"][];
                 /** @description The locked months a refused write touched, sorted and distinct. Present only with code `period_locked`. */
@@ -1919,6 +1967,30 @@ export interface components {
         PutAssistantCredentialRequest: {
             /** @description The model provider API key: 16 to 512 printable ASCII characters with no spaces (surrounding spaces are trimmed). Never returned or logged. */
             apiKey: string;
+        };
+        SlackWebhookStatus: {
+            configured: boolean;
+            /**
+             * @description The webhook's host; absent when none is saved.
+             * @example hooks.slack.com
+             */
+            host?: string;
+            /**
+             * @description The last 4 characters of the URL; absent when none is saved.
+             * @example x9Q2
+             */
+            last4?: string;
+            /**
+             * Format: date-time
+             * @description When the webhook was saved; absent when none is saved.
+             */
+            updatedAt?: string;
+            /** @description The user ID of the admin who saved it; absent when none is saved. */
+            updatedBy?: string;
+        };
+        PutSlackWebhookRequest: {
+            /** @description A Slack incoming webhook URL, https://hooks.slack.com/services/T…/B…/…. Treated as a secret: encrypted at rest, never returned or logged. */
+            webhookUrl: string;
         };
         AssistantSettings: {
             /** @description Whether members can use the assistant. Default true. */
@@ -3640,6 +3712,15 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description Notifications cannot do this now: the server has no credential encryption configured, or Slack cannot be reached (`notifications_unavailable`) */
+        NotificationsUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
     };
     parameters: {
         /** @description Client-supplied identifier. */
@@ -3987,6 +4068,100 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    getSlackWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The webhook's status (`configured` false when none is saved) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlackWebhookStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    putSlackWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutSlackWebhookRequest"];
+            };
+        };
+        responses: {
+            /** @description The stored webhook's status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlackWebhookStatus"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["NotificationsUnavailable"];
+        };
+    };
+    deleteSlackWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The webhook was removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    testSlackWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Slack accepted the test message */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["NotificationsUnavailable"];
         };
     };
     listAssistantThreads: {

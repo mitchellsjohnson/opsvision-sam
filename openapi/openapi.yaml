@@ -33,6 +33,7 @@ tags:
   - name: Records
   - name: Audit
   - name: Assistant
+  - name: Notifications
 
 paths:
   /me:
@@ -263,6 +264,81 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+
+  /notifications/slack:
+    get:
+      operationId: getSlackWebhook
+      tags: [Notifications]
+      summary: Whether the active tenant has a Slack incoming webhook (tenant admin)
+      description: >
+        The webhook URL is a secret and is never returned; only its host and
+        the last 4 characters. Without a webhook, close reminders go by email
+        only.
+      responses:
+        '200':
+          description: The webhook's status (`configured` false when none is saved)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SlackWebhookStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      operationId: putSlackWebhook
+      tags: [Notifications]
+      summary: Save the active tenant's Slack incoming webhook (tenant admin)
+      description: >
+        Close reminders are also posted to the webhook once it is saved. Only
+        `https://hooks.slack.com/services/...` and
+        `https://hooks.slack-gov.com/services/...` URLs are accepted: the
+        scheme must be https, the host one of those two, with no port, user
+        info, query or fragment (400 otherwise). The URL is encrypted before
+        it is stored, replacing any previous one. When the server has no
+        credential encryption configured nothing is stored (503
+        `notifications_unavailable`). Web app only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PutSlackWebhookRequest' }
+      responses:
+        '200':
+          description: The stored webhook's status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SlackWebhookStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/NotificationsUnavailable' }
+    delete:
+      operationId: deleteSlackWebhook
+      tags: [Notifications]
+      summary: Remove the active tenant's Slack incoming webhook (tenant admin)
+      description: Reminders go by email only afterwards. Web app only.
+      responses:
+        '204':
+          description: The webhook was removed
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /notifications/slack/test:
+    post:
+      operationId: testSlackWebhook
+      tags: [Notifications]
+      summary: Post a test message to the saved Slack webhook (tenant admin)
+      description: >
+        404 when no webhook is saved. 400 when Slack refuses the webhook (for
+        example it was revoked). 503 `notifications_unavailable` when the
+        webhook cannot be opened or Slack cannot be reached. Web app only.
+      responses:
+        '204':
+          description: Slack accepted the test message
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/NotificationsUnavailable' }
 
   /assistant/threads:
     get:
@@ -2649,6 +2725,14 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
+    NotificationsUnavailable:
+      description: >
+        Notifications cannot do this now: the server has no credential
+        encryption configured, or Slack cannot be reached
+        (`notifications_unavailable`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
 
   schemas:
     WorkbookExport:
@@ -2692,7 +2776,7 @@ components:
           properties:
             code:
               type: string
-              enum: [not_found, forbidden, conflict, invalid, unauthorized, not_implemented, too_large, already_applied, preview_out_of_date, assistant_unavailable, summaries_missing, period_locked]
+              enum: [not_found, forbidden, conflict, invalid, unauthorized, not_implemented, too_large, already_applied, preview_out_of_date, assistant_unavailable, summaries_missing, period_locked, notifications_unavailable]
             message: { type: string }
             details:
               type: array
@@ -2920,6 +3004,37 @@ components:
             The model provider API key: 16 to 512 printable ASCII characters
             with no spaces (surrounding spaces are trimmed). Never returned or
             logged.
+    SlackWebhookStatus:
+      type: object
+      required: [configured]
+      properties:
+        configured: { type: boolean }
+        host:
+          type: string
+          description: The webhook's host; absent when none is saved.
+          example: hooks.slack.com
+        last4:
+          type: string
+          description: The last 4 characters of the URL; absent when none is saved.
+          example: x9Q2
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the webhook was saved; absent when none is saved.
+        updatedBy:
+          type: string
+          description: The user ID of the admin who saved it; absent when none is saved.
+    PutSlackWebhookRequest:
+      type: object
+      required: [webhookUrl]
+      properties:
+        webhookUrl:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: >
+            A Slack incoming webhook URL, https://hooks.slack.com/services/T…/B…/….
+            Treated as a secret: encrypted at rest, never returned or logged.
     AssistantSettings:
       type: object
       required: [enabled, model]

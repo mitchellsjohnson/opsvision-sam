@@ -573,6 +573,7 @@ type Store interface {
 	RCAStore
 	CloseStore
 	PeriodLockStore
+	NotificationStore
 }
 
 // CloseStore holds each scorecard's close config: metric owners and due rules.
@@ -586,6 +587,27 @@ type CloseStore interface {
 	// A cfg that fails cfg.Validate is refused with that error, so one over
 	// the size limits wraps domain.ErrCloseConfigTooLarge.
 	PutCloseConfig(ctx context.Context, tenantID string, cfg domain.CloseConfig, expectedRevision int) (domain.CloseConfig, error)
+}
+
+// NotificationStore holds a tenant's notification settings and the record of
+// reminders already sent.
+type NotificationStore interface {
+	// GetSlackWebhook returns the tenant's Slack incoming webhook.
+	// ErrNotFound when none is saved.
+	GetSlackWebhook(ctx context.Context, tenantID string) (domain.SlackWebhook, error)
+	// PutSlackWebhook replaces the tenant's webhook.
+	PutSlackWebhook(ctx context.Context, tenantID string, w domain.SlackWebhook) error
+	// DeleteSlackWebhook removes the tenant's webhook; ErrNotFound if none.
+	DeleteSlackWebhook(ctx context.Context, tenantID string) error
+
+	// ClaimReminder records that the reminder occurrence key is being sent
+	// and reports whether this call recorded it: false when it was already
+	// recorded, so exactly one of any number of concurrent or repeated
+	// callers sends it. key is opaque and must not be empty.
+	ClaimReminder(ctx context.Context, tenantID, key string, at time.Time) (bool, error)
+	// ReleaseReminder forgets a claim whose send failed, so a later run
+	// sends it again. Releasing an absent key is not an error.
+	ReleaseReminder(ctx context.Context, tenantID, key string) error
 }
 
 // SortPeriodLocks sorts locks earliest month first, then by scorecard.

@@ -5,6 +5,7 @@ import { ShellDockProvider, useShellDock } from './ShellDock'
 import type { LucideIcon } from 'lucide-react'
 import {
   BarChart3,
+  Bell,
   BookOpen,
   Building2,
   CalendarClock,
@@ -47,6 +48,7 @@ const ADMIN_LINKS: { to: string; label: string; icon: LucideIcon }[] = [
   { to: '/admin/import', label: 'Import', icon: Upload },
   { to: '/admin/record-types', label: 'Record types', icon: Tags },
   { to: '/admin/templates', label: 'Templates', icon: FileText },
+  { to: '/admin/notifications', label: 'Notifications', icon: Bell },
   { to: '/admin/assistant', label: 'Ask SAM settings', icon: MessageCircleQuestion },
 ]
 

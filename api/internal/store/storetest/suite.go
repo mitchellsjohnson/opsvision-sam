@@ -102,6 +102,8 @@ func Run(t *testing.T, newStore func(t *testing.T) store.Store) {
 		{"PeriodLocksScoped", periodLocksScoped},
 		{"PeriodLocksSorted", periodLocksSorted},
 		{"PeriodLockGuardsWrites", periodLockGuardsWrites},
+		{"SlackWebhookLifecycle", slackWebhookLifecycle},
+		{"ReminderClaims", reminderClaims},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, newStore(t)) })
@@ -3028,4 +3030,95 @@ func periodLockGuardsWrites(t *testing.T, s store.Store) {
 	saved, err = s.PutDataPoints(ctx, tn, "sc", many, store.RequireUnlocked)
 	must(t, err)
 	wantEq(t, "large guarded batch saved", len(saved), len(many))
+}
+
+func slackWebhookLifecycle(t *testing.T, s store.Store) {
+	ctx := context.Background()
+	tn := newTenant(t, s)
+	other := newTenant(t, s)
+
+	_, err := s.GetSlackWebhook(ctx, tn)
+	wantErr(t, err, store.ErrNotFound)
+	wantErr(t, s.DeleteSlackWebhook(ctx, tn), store.ErrNotFound)
+
+	first := domain.SlackWebhook{Sealed: []byte{0, 1, 0xff}, Host: "hooks.slack.com", Last4: "abcd", UpdatedBy: "user-a", UpdatedAt: at(2)}
+	must(t, s.PutSlackWebhook(ctx, tn, first))
+	got, err := s.GetSlackWebhook(ctx, tn)
+	must(t, err)
+	wantEq(t, "first", got, first)
+	got.Sealed[0] = 9
+	again, err := s.GetSlackWebhook(ctx, tn)
+	must(t, err)
+	wantEq(t, "a returned value is a copy", again, first)
+	_, err = s.GetSlackWebhook(ctx, other)
+	wantErr(t, err, store.ErrNotFound)
+
+	second := domain.SlackWebhook{Sealed: []byte("sealed-2"), Host: "hooks.slack.com", Last4: "wxyz", UpdatedBy: "user-b", UpdatedAt: at(3)}
+	must(t, s.PutSlackWebhook(ctx, tn, second))
+	got, err = s.GetSlackWebhook(ctx, tn)
+	must(t, err)
+	wantEq(t, "replaced", got, second)
+
+	wantErr(t, s.DeleteSlackWebhook(ctx, other), store.ErrNotFound)
+	must(t, s.DeleteSlackWebhook(ctx, tn))
+	_, err = s.GetSlackWebhook(ctx, tn)
+	wantErr(t, err, store.ErrNotFound)
+}
+
+func reminderClaims(t *testing.T, s store.Store) {
+	ctx := context.Background()
+	tn := newTenant(t, s)
+	other := newTenant(t, s)
+	const key = "sc1#2026-M10#due#email#user|a#b"
+
+	won, err := s.ClaimReminder(ctx, tn, key, at(2))
+	must(t, err)
+	if !won {
+		t.Fatal("first claim lost")
+	}
+	won, err = s.ClaimReminder(ctx, tn, key, at(3))
+	must(t, err)
+	if won {
+		t.Error("second claim of the same key won")
+	}
+	won, err = s.ClaimReminder(ctx, tn, key+"x", at(3))
+	must(t, err)
+	if !won {
+		t.Error("another key lost")
+	}
+	won, err = s.ClaimReminder(ctx, other, key, at(3))
+	must(t, err)
+	if !won {
+		t.Error("another tenant's claim of the same key lost")
+	}
+
+	must(t, s.ReleaseReminder(ctx, tn, key))
+	must(t, s.ReleaseReminder(ctx, tn, key))
+	won, err = s.ClaimReminder(ctx, tn, key, at(4))
+	must(t, err)
+	if !won {
+		t.Error("claim after release lost")
+	}
+	won, err = s.ClaimReminder(ctx, other, key, at(4))
+	must(t, err)
+	if won {
+		t.Error("release in one tenant freed another tenant's claim")
+	}
+
+	const racers = 8
+	var wins atomic.Int32
+	var wg sync.WaitGroup
+	for range racers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if won, err := s.ClaimReminder(ctx, tn, "race", at(5)); err == nil && won {
+				wins.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if wins.Load() != 1 {
+		t.Errorf("%d of %d concurrent claims won, want 1", wins.Load(), racers)
+	}
 }
