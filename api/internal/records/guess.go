@@ -58,6 +58,9 @@ type SavedTemplate struct {
 //   - AttributeGuesses holds guesses for the type's start and end date-time
 //     attributes (incidents), with Field set to the attribute key; a column
 //     may also hold a built-in field (the start is often the created date).
+//     When the file looks like an incident export (IncidentLike) and no
+//     incident-shaped type is suggested, they are guessed against the
+//     incident preset, so the setup can offer to create that type.
 type Inspection struct {
 	Headers           []string
 	RowCount          int
@@ -65,6 +68,7 @@ type Inspection struct {
 	SuggestedType     string
 	Guesses           []ColumnGuess
 	AttributeGuesses  []ColumnGuess
+	IncidentLike      bool
 	Values            map[string][]ValueCount
 	DateFormats       map[string][]string
 	AmbiguousDates    []string
@@ -184,9 +188,13 @@ func Inspect(tbl Table, types []domain.RecordType, saved []SavedTemplate) Inspec
 		in.Added, in.Missing = added, missing
 	}
 
+	_, hasKey := byField["externalId"]
+	in.IncidentLike = hasKey && ins.looksLikeIncidents()
 	switch {
 	case match != nil && match.T.RecordType != "":
 		in.SuggestedType = match.T.RecordType
+	case in.IncidentLike:
+		in.SuggestedType = incidentTypeID(types)
 	default:
 		in.SuggestedType = suggestType(byField, types)
 	}
@@ -202,6 +210,10 @@ func Inspect(tbl Table, types []domain.RecordType, saved []SavedTemplate) Inspec
 	pt := rt
 	if pt == nil && len(types) == 1 {
 		pt = &types[0]
+	}
+	if pt == nil && in.IncidentLike {
+		preset := IncidentPreset()
+		pt = &preset
 	}
 	var allowed []string
 	if pt != nil {
@@ -235,6 +247,23 @@ func Inspect(tbl Table, types []domain.RecordType, saved []SavedTemplate) Inspec
 		in.Draft = draftTemplate(tbl, rt, in)
 	}
 	return in
+}
+
+// looksLikeIncidents reports whether the file has both an incident start and
+// an incident end column, by exact header synonym (attributeSynonyms). A
+// resolved date or a due date alone never makes a file an incident export.
+func (ins *inspector) looksLikeIncidents() bool {
+	return len(ins.guessAttributes(IncidentPreset())) == len(attributeSynonyms)
+}
+
+// incidentTypeID returns the ID of the first incident-shaped type, or "".
+func incidentTypeID(types []domain.RecordType) string {
+	for _, rt := range types {
+		if isIncidentType(rt) {
+			return rt.ID
+		}
+	}
+	return ""
 }
 
 // guessAttributes guesses the columns of rt's start and end date-time

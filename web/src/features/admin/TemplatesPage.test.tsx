@@ -5,7 +5,7 @@ import { axe } from 'vitest-axe'
 import { newRulesFake, rulesHandlers, type RulesFake } from '../../test/rulesFixtures'
 import { server } from '../../test/server'
 import { renderApp } from '../../test/utils'
-import { TemplatesPage } from './TemplatesPage'
+import { TemplatesPage, withFieldSetting } from './TemplatesPage'
 
 let fake: RulesFake
 
@@ -72,6 +72,33 @@ describe('TemplatesPage', () => {
     expect(await screen.findByText('Saved Defects export.')).toBeTruthy()
   })
 
+  it('saves the time zone from a form field', async () => {
+    const { user } = await setup()
+    await user.click(screen.getByRole('button', { name: 'Advanced JSON for Defects export' }))
+    await user.type(screen.getByLabelText('Time zone for Defects export'), 'America/New_York')
+    await user.click(screen.getByRole('button', { name: 'Save settings for Defects export' }))
+    await waitFor(() => expect(puts('defects-export')).toHaveLength(1))
+    const sent = puts('defects-export')[0]?.body as { body: Record<string, unknown> }
+    expect(sent.body.timeZone).toBe('America/New_York')
+    expect(sent.body.recordType).toBe('defect')
+    expect(await screen.findByText('Saved Defects export.')).toBeTruthy()
+  })
+
+  it('shows a server error for the time zone under its field', async () => {
+    const { user } = await setup()
+    fake.failNext.set('PUT /import-templates/defects-export', {
+      status: 400,
+      code: 'invalid',
+      message: 'invalid request',
+      details: [{ path: 'timeZone', message: 'time zone "Mars/Base" is not an IANA name' }],
+    })
+    await user.click(screen.getByRole('button', { name: 'Advanced JSON for Defects export' }))
+    await user.type(screen.getByLabelText('Time zone for Defects export'), 'Mars/Base')
+    await user.click(screen.getByRole('button', { name: 'Save settings for Defects export' }))
+    const field = screen.getByLabelText('Time zone for Defects export')
+    await waitFor(() => expect(field.getAttribute('aria-invalid')).toBe('true'))
+  })
+
   it('shows the server error under the JSON', async () => {
     const { user } = await setup()
     fake.failNext.set('PUT /import-templates/defects-export', {
@@ -92,5 +119,17 @@ describe('TemplatesPage', () => {
     const { user, container } = await setup()
     await user.click(screen.getByRole('button', { name: 'Advanced JSON for Defects export' }))
     expect((await axe(container)).violations).toEqual([])
+  })
+})
+
+describe('withFieldSetting', () => {
+  it('sets and clears a unit or separator without touching the rest', () => {
+    const body = { attributes: { downtime: { column: 'Minutes', transform: 'number' } }, fields: {} }
+    const set = withFieldSetting(body, 'attributes', 'downtime', 'unit', 'h')
+    expect(set.attributes).toEqual({ downtime: { column: 'Minutes', transform: 'number', unit: 'h' } })
+    expect(withFieldSetting(set, 'attributes', 'downtime', 'unit', '').attributes).toEqual({
+      downtime: { column: 'Minutes', transform: 'number' },
+    })
+    expect(withFieldSetting(body, 'fields', 'subjectKey', 'separator', ';').fields).toEqual({ subjectKey: { separator: ';' } })
   })
 })

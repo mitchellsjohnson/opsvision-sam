@@ -548,6 +548,37 @@ describe('SetupWizard: preview and apply', () => {
     expect(previews().at(-1)?.template?.recordType).toBe('incident')
   })
 
+  it('offers the incident preset for an incident export and creates the type with its start and end columns', async () => {
+    const { user } = await renderWizard('/admin/import/setup?upload=imp-inc')
+    await onStep('type')
+    expect(screen.getByText(/This looks like an incident export\. We’ll create an Incident type/)).toBeTruthy()
+    expect((screen.getByRole('radio', { name: 'A new type' }) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('Incident')
+    await walkTo(user, 'preview')
+    await waitFor(() => expect(previews('imp-inc').length).toBeGreaterThan(0))
+    const put = wizardRequests(fake, 'PUT', '/record-types/incident')[0]?.body as RecordType
+    expect(put.attributes.map((a) => a.key)).toEqual(['startedAt', 'endedAt', 'minutesDown', 'impactPct'])
+    const template = previews('imp-inc').at(-1)?.template
+    expect(template?.recordType).toBe('incident')
+    expect(template?.attributes?.startedAt?.column).toBe('Incident start')
+    expect(template?.attributes?.endedAt?.column).toBe('Incident end')
+  })
+
+  it('lets the admin pick the incident preset again after choosing another type', async () => {
+    const { user } = await renderWizard('/admin/import/setup?upload=imp-inc')
+    await onStep('type')
+    await user.click(screen.getByRole('radio', { name: 'Defect' }))
+    await user.click(screen.getByRole('button', { name: 'Use the incident preset' }))
+    expect((screen.getByRole('radio', { name: 'A new type' }) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('textbox', { name: 'Priorities, highest first' }) as HTMLInputElement).value).toBe('SEV1, SEV2, SEV3, SEV4')
+  })
+
+  it('does not offer the incident preset for a defects export', async () => {
+    await renderWizard()
+    await onStep('type')
+    expect(screen.queryByText(/looks like an incident export/)).toBeNull()
+  })
+
   it('has no axe violations on any step, or after applying', async () => {
     const { user, container } = await renderWizard()
     for (const step of ['type', 'columns', 'values', 'products', 'calculate', 'preview'] as const) {

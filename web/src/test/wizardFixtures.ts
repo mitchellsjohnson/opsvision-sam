@@ -31,6 +31,8 @@ export function defectsInspection(): RecordsInspectResult {
         ['PAY-9', 'Card retry fails', 'Commerce', 'High', 'Closed', '03/08/2026', '03/10/2026', '', ''],
       ],
       suggestedType: 'defect',
+      incidentLike: false,
+      attributeGuesses: [],
       guesses: [
         { field: 'externalId', column: 'Issue key', confidence: 0.95, samples: ['CHK-101', 'CHK-102', 'BIL-7'] },
         { field: 'subjectKey', column: 'Product', confidence: 0.95, samples: ['Checkout Svc', 'Identity', 'Billing'] },
@@ -103,6 +105,54 @@ export function defectsInspection(): RecordsInspectResult {
   }
 }
 
+/** An incident export: a start and an end time on each row, severities, services already linked. */
+export function incidentsInspection(): RecordsInspectResult {
+  const base = epicsInspection()
+  const priority = [
+    { value: 'SEV1', count: 2, suggested: 'SEV1' },
+    { value: 'SEV2', count: 5, suggested: 'SEV2' },
+  ]
+  return {
+    ...base,
+    inspection: {
+      ...base.inspection,
+      headers: ['Key', 'Service', 'Severity', 'Incident start', 'Incident end'],
+      rowCount: 7,
+      samples: [['INC-1', 'Checkout Svc', 'SEV2', '2026-10-03 14:05', '2026-10-03 18:15']],
+      suggestedType: '',
+      incidentLike: true,
+      guesses: [
+        { field: 'externalId', column: 'Key', confidence: 0.95, samples: ['INC-1'] },
+        { field: 'subjectKey', column: 'Service', confidence: 0.95, samples: ['Checkout Svc'] },
+        { field: 'priority', column: 'Severity', confidence: 0.95, samples: ['SEV2'] },
+      ],
+      attributeGuesses: [
+        { field: 'startedAt', column: 'Incident start', confidence: 0.95, samples: ['2026-10-03 14:05'] },
+        { field: 'endedAt', column: 'Incident end', confidence: 0.95, samples: ['2026-10-03 18:15'] },
+      ],
+      values: { priority },
+      dateFormats: { 'Incident start': ['2006-01-02 15:04'], 'Incident end': ['2006-01-02 15:04'] },
+      ambiguousDates: [],
+      draft: {
+        name: 'Tracker export',
+        recordType: '',
+        source: 'tracker',
+        file: { format: 'csv', headerRow: 1 },
+        fullExport: false,
+        fields: {
+          externalId: { column: 'Key' },
+          subjectKey: { column: 'Service' },
+          priority: { column: 'Severity', default: 'none', map: { SEV1: 'SEV1', SEV2: 'SEV2' } },
+        },
+        attributes: {
+          startedAt: { column: 'Incident start', dateFormats: ['2006-01-02 15:04'] },
+          endedAt: { column: 'Incident end', dateFormats: ['2006-01-02 15:04'] },
+        },
+      },
+    },
+  }
+}
+
 /** An epics export: due dates, no priorities, every product already linked. */
 export function epicsInspection(): RecordsInspectResult {
   return {
@@ -114,6 +164,8 @@ export function epicsInspection(): RecordsInspectResult {
         ['BIL-40', 'Tax by region', 'Billing', 'Done', '2026-07-12', '2026-09-30', '2026-09-28'],
       ],
       suggestedType: 'epic',
+      incidentLike: false,
+      attributeGuesses: [],
       guesses: [
         { field: 'externalId', column: 'Key', confidence: 0.95, samples: ['BIL-12', 'BIL-40'] },
         { field: 'subjectKey', column: 'Team', confidence: 0.95, samples: ['Billing'] },
@@ -254,7 +306,7 @@ export function newWizardFake(): WizardFake {
     recordTypes: structuredClone(recordTypes),
     templates: recordsTemplates(),
     versions: wizardVersions(),
-    inspections: { 'imp-1': defectsInspection(), 'imp-2': epicsInspection(), 'imp-9': defectsInspection() },
+    inspections: { 'imp-1': defectsInspection(), 'imp-2': epicsInspection(), 'imp-9': defectsInspection(), 'imp-inc': incidentsInspection() },
     preview: () => setupPreview(),
     plans: {},
     requests: [],
