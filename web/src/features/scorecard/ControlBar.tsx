@@ -4,7 +4,7 @@ import clsx from 'clsx'
 import { ChevronDown, ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { NavLink, useLocation, useParams } from 'react-router'
-import { useMe, useMetricSummaryCounts, useOrgUnits, useVersions } from '../../api/queries'
+import { useMe, useMetricSummaryCounts, useOrgUnits, useVersions, useWorkList } from '../../api/queries'
 import {
   GRAINS,
   convertGrain,
@@ -20,6 +20,7 @@ import { useElementHeight } from '../../ui/useElementHeight'
 import { usePhone } from '../../ui/usePhone'
 import { usePeriodState } from '../../shell/usePeriodState'
 import { useAskSam, usePageAssistantContext } from '../assistant/useAssistant'
+import { badgeQuery } from '../work/workList'
 import { GlobalFilters } from './GlobalFilters'
 
 const fieldClass = 'rounded-md border border-ink/30 bg-white px-2 py-1 text-sm'
@@ -95,6 +96,10 @@ export function ControlBar({ scorecardId }: { scorecardId: string }) {
   // The month's missing exec summaries, for everyone: the month cannot be published until it is 0.
   const counts = useMetricSummaryCounts(parsed?.grain === 'month' ? scorecardId : undefined, view.period)
   const needed = counts.data?.counts.missing ?? 0
+  // The open tasks of the month, for admins and contributors: the same query the Tasks page starts from.
+  const hasTasks = me.data?.role === 'admin' || me.data?.role === 'contributor'
+  const tasks = useWorkList(scorecardId, hasTasks && parsed?.grain === 'month' ? badgeQuery(view.period) : null)
+  const open = tasks.data?.period === view.period ? tasks.data.counts.total : 0
 
   if (!parsed) return null
 
@@ -148,6 +153,24 @@ export function ControlBar({ scorecardId }: { scorecardId: string }) {
         >
           Close
         </NavLink>
+        {hasTasks && (
+          <NavLink
+            to={{ pathname: `/scorecards/${sc}/tasks`, search }}
+            aria-label={open > 0 ? `Tasks, ${open} open` : undefined}
+            className={(s) => clsx(viewLinkClass(s), 'inline-flex items-center gap-1.5')}
+            onClick={() => setSheetOpen(false)}
+          >
+            Tasks
+            {open > 0 && (
+              <span
+                aria-hidden="true"
+                className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-status-r px-1 text-[11px] font-semibold leading-4 text-white"
+              >
+                {open}
+              </span>
+            )}
+          </NavLink>
+        )}
       </nav>
 
       <Popover.Root>

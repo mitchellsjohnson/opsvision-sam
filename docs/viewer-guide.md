@@ -171,7 +171,8 @@ due date and how late. Filter by state, or by owner (**My items** and **All
 items**). The line above the list gives counts such as "N of M in", and the
 banner "Everything expected for <month> is in" appears when nothing is
 outstanding. Below it, **Exec summaries** says how many are still needed for
-the month's report. Owners reminded of missing numbers are emailed.
+the month's report. Owners reminded of missing numbers are emailed. The **Tasks** tab, the to-do
+list for a month, is for admins and contributors; viewers do not see it.
 
 ## The Report and Report history
 

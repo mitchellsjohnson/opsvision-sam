@@ -696,6 +696,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scorecards/{sc}/work-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The live tasks that keep a month's data up to date
+         * @description Actionable close tasks computed on the spot from the scorecard's
+         *     current state; nothing is stored, so a task is gone on the next call
+         *     once the work behind it is done. Tasks come most urgent first:
+         *     `overdue` ones, then by category in the order of `WorkTaskCategory`,
+         *     then in methodology order. The categories are:
+         *
+         *     - `data`: an expected data point of the month (a row of the close
+         *       board) whose state is `missing` or `late`. It is `overdue` when late.
+         *     - `upload`: a saved records import template that feeds a measure of a
+         *       metric the month closes and has no upload as of the month's last
+         *       day or later. It is `overdue` when the metrics it feeds are past
+         *       their due date. Workbook templates are not tracked: the store does
+         *       not record which month a workbook upload covered.
+         *     - `explanation`: a result that is off track (Yellow or Red) with no
+         *       written exec summary and no unresolved comment thread on it, or a
+         *       written exec summary that went `stale`. Company level by default;
+         *       `includeUnitCells=true` adds off-track cells of org units, which
+         *       are explained by a comment thread on the cell. `overdue` when the
+         *       metric's close due date has passed.
+         *     - `thread`: an unresolved comment thread assigned to a member, of any
+         *       month; `overdue` when its due date has passed.
+         *     - `close`: admin only. Once no other task is open for the month, `lock`
+         *       the open month, `publish` the Report, or `republish` a published
+         *       Report whose data was revised since.
+         *
+         *     Any member may call. A viewer has no tasks and gets an empty list. A
+         *     contributor gets the tasks assigned to them, whatever `owner` says;
+         *     an admin gets every task, narrowed by `owner`. Tasks cover only what
+         *     the caller may read. `category` and `owner` narrow the tasks, and
+         *     `counts` are over the tasks that remain.
+         */
+        get: operations["getWorkList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scorecards/{sc}/reports": {
         parameters: {
             query?: never;
@@ -3304,6 +3356,66 @@ export interface components {
             rows: components["schemas"]["CloseBoardRow"][];
             execSummaries: components["schemas"]["CloseBoardSummaries"];
         };
+        /** @enum {string} */
+        WorkTaskCategory: "data" | "upload" | "explanation" | "thread" | "close";
+        /**
+         * @description What completes the task: `enter_data` (Enter data), `import` (Import),
+         *     `write_summary` (the exec summary editor), `open_thread` (the cell or
+         *     metric comment thread, or the thread itself), `lock_month`,
+         *     `publish_report`, `republish_report`.
+         * @enum {string}
+         */
+        WorkTaskAction: "enter_data" | "import" | "write_summary" | "open_thread" | "lock_month" | "publish_report" | "republish_report";
+        WorkTask: {
+            /** @description Stable while the task is open; names what the task is about. */
+            id: string;
+            category: components["schemas"]["WorkTaskCategory"];
+            action: components["schemas"]["WorkTaskAction"];
+            overdue: boolean;
+            /** @description What to do */
+            title: string;
+            /** @description Why */
+            detail: string;
+            /** @description Who the task is assigned to, or null when nobody is. */
+            owner?: components["schemas"]["OwnerRef"] | null;
+            dueDate?: components["schemas"]["Date"] | null;
+            /** @description The period the task is about, when it has one. */
+            period?: string;
+            metricKey?: string;
+            metricName?: string;
+            subjectId?: string;
+            subjectName?: string;
+            /** @description The import template of an `upload` task. */
+            templateId?: string;
+            templateName?: string;
+            /** @description The comment thread of a `thread` task. */
+            threadId?: string;
+            /** @description What a `thread` task's thread is about, or where an `explanation` task's comment thread would go. */
+            threadTarget?: components["schemas"]["CommentTarget"];
+            /** @description The off-track status of an `explanation` task. */
+            status?: string;
+            /** @description Of an `explanation` task at company level, `missing` or `stale`. */
+            summaryState?: components["schemas"]["SummaryState"];
+            /** @description Whether the caller may do the work in the task's `action` (write the summary, enter the data, lock or publish). */
+            canAct?: boolean;
+        };
+        WorkListCounts: {
+            total: number;
+            overdue: number;
+            data: number;
+            upload: number;
+            explanation: number;
+            thread: number;
+            close: number;
+        };
+        WorkList: {
+            period: components["schemas"]["MonthPeriod"];
+            /** @description Today's UTC date, the date overdue is judged against. */
+            asOf: components["schemas"]["Date"];
+            lock: components["schemas"]["PeriodLock"] | null;
+            counts: components["schemas"]["WorkListCounts"];
+            tasks: components["schemas"]["WorkTask"][];
+        };
         /** @description When a period's data is due. */
         DueRule: {
             /**
@@ -5257,6 +5369,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CloseBoard"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getWorkList: {
+        parameters: {
+            query: {
+                period: components["schemas"]["MonthPeriod"];
+                /**
+                 * @description Tasks assigned to this user ID (admins only). `me` is the caller;
+                 *     `unassigned` is tasks with no owner. Omit for everyone.
+                 */
+                owner?: string;
+                /** @description Tasks of these categories. Repeat for several. */
+                category?: components["schemas"]["WorkTaskCategory"][];
+                /** @description Also list off-track cells of org units that nothing explains. Default false. */
+                includeUnitCells?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The work list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkList"];
                 };
             };
             400: components["responses"]["BadRequest"];

@@ -1150,6 +1150,81 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /scorecards/{sc}/work-list:
+    parameters:
+      - $ref: '#/components/parameters/ScorecardId'
+    get:
+      operationId: getWorkList
+      tags: [Scorecards]
+      summary: The live tasks that keep a month's data up to date
+      description: |
+        Actionable close tasks computed on the spot from the scorecard's
+        current state; nothing is stored, so a task is gone on the next call
+        once the work behind it is done. Tasks come most urgent first:
+        `overdue` ones, then by category in the order of `WorkTaskCategory`,
+        then in methodology order. The categories are:
+
+        - `data`: an expected data point of the month (a row of the close
+          board) whose state is `missing` or `late`. It is `overdue` when late.
+        - `upload`: a saved records import template that feeds a measure of a
+          metric the month closes and has no upload as of the month's last
+          day or later. It is `overdue` when the metrics it feeds are past
+          their due date. Workbook templates are not tracked: the store does
+          not record which month a workbook upload covered.
+        - `explanation`: a result that is off track (Yellow or Red) with no
+          written exec summary and no unresolved comment thread on it, or a
+          written exec summary that went `stale`. Company level by default;
+          `includeUnitCells=true` adds off-track cells of org units, which
+          are explained by a comment thread on the cell. `overdue` when the
+          metric's close due date has passed.
+        - `thread`: an unresolved comment thread assigned to a member, of any
+          month; `overdue` when its due date has passed.
+        - `close`: admin only. Once no other task is open for the month, `lock`
+          the open month, `publish` the Report, or `republish` a published
+          Report whose data was revised since.
+
+        Any member may call. A viewer has no tasks and gets an empty list. A
+        contributor gets the tasks assigned to them, whatever `owner` says;
+        an admin gets every task, narrowed by `owner`. Tasks cover only what
+        the caller may read. `category` and `owner` narrow the tasks, and
+        `counts` are over the tasks that remain.
+      parameters:
+        - name: period
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/MonthPeriod' }
+        - name: owner
+          in: query
+          required: false
+          description: |
+            Tasks assigned to this user ID (admins only). `me` is the caller;
+            `unassigned` is tasks with no owner. Omit for everyone.
+          schema: { type: string, minLength: 1 }
+        - name: category
+          in: query
+          required: false
+          description: Tasks of these categories. Repeat for several.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/WorkTaskCategory' }
+        - name: includeUnitCells
+          in: query
+          required: false
+          description: Also list off-track cells of org units that nothing explains. Default false.
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: The work list
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /scorecards/{sc}/reports:
     parameters:
       - $ref: '#/components/parameters/ScorecardId'
@@ -4893,6 +4968,84 @@ components:
           type: array
           items: { $ref: '#/components/schemas/CloseBoardRow' }
         execSummaries: { $ref: '#/components/schemas/CloseBoardSummaries' }
+    WorkTaskCategory:
+      type: string
+      enum: [data, upload, explanation, thread, close]
+      x-enum-varnames: [WorkTaskCategoryData, WorkTaskCategoryUpload, WorkTaskCategoryExplanation, WorkTaskCategoryThread, WorkTaskCategoryClose]
+    WorkTaskAction:
+      type: string
+      description: |
+        What completes the task: `enter_data` (Enter data), `import` (Import),
+        `write_summary` (the exec summary editor), `open_thread` (the cell or
+        metric comment thread, or the thread itself), `lock_month`,
+        `publish_report`, `republish_report`.
+      enum: [enter_data, import, write_summary, open_thread, lock_month, publish_report, republish_report]
+      x-enum-varnames: [WorkTaskActionEnterData, WorkTaskActionImport, WorkTaskActionWriteSummary, WorkTaskActionOpenThread, WorkTaskActionLockMonth, WorkTaskActionPublishReport, WorkTaskActionRepublishReport]
+    WorkTask:
+      type: object
+      required: [id, category, action, overdue, title, detail]
+      properties:
+        id:
+          type: string
+          description: Stable while the task is open; names what the task is about.
+        category: { $ref: '#/components/schemas/WorkTaskCategory' }
+        action: { $ref: '#/components/schemas/WorkTaskAction' }
+        overdue: { type: boolean }
+        title: { type: string, description: What to do, in one line. }
+        detail: { type: string, description: Why, in one line. }
+        owner:
+          allOf: [{ $ref: '#/components/schemas/OwnerRef' }]
+          nullable: true
+          description: Who the task is assigned to, or null when nobody is.
+        dueDate:
+          allOf: [{ $ref: '#/components/schemas/Date' }]
+          nullable: true
+        period:
+          type: string
+          description: The period the task is about, when it has one.
+        metricKey: { type: string }
+        metricName: { type: string }
+        subjectId: { type: string }
+        subjectName: { type: string }
+        templateId: { type: string, description: The import template of an `upload` task. }
+        templateName: { type: string }
+        threadId: { type: string, description: The comment thread of a `thread` task. }
+        threadTarget:
+          allOf: [{ $ref: '#/components/schemas/CommentTarget' }]
+          description: What a `thread` task's thread is about, or where an `explanation` task's comment thread would go.
+        status: { type: string, description: The off-track status of an `explanation` task. }
+        summaryState:
+          allOf: [{ $ref: '#/components/schemas/SummaryState' }]
+          description: Of an `explanation` task at company level, `missing` or `stale`.
+        canAct:
+          type: boolean
+          description: Whether the caller may do the work in the task's `action` (write the summary, enter the data, lock or publish).
+    WorkListCounts:
+      type: object
+      required: [total, overdue, data, upload, explanation, thread, close]
+      properties:
+        total: { type: integer }
+        overdue: { type: integer }
+        data: { type: integer }
+        upload: { type: integer }
+        explanation: { type: integer }
+        thread: { type: integer }
+        close: { type: integer }
+    WorkList:
+      type: object
+      required: [period, asOf, lock, counts, tasks]
+      properties:
+        period: { $ref: '#/components/schemas/MonthPeriod' }
+        asOf:
+          allOf: [{ $ref: '#/components/schemas/Date' }]
+          description: Today's UTC date, the date overdue is judged against.
+        lock:
+          allOf: [{ $ref: '#/components/schemas/PeriodLock' }]
+          nullable: true
+        counts: { $ref: '#/components/schemas/WorkListCounts' }
+        tasks:
+          type: array
+          items: { $ref: '#/components/schemas/WorkTask' }
     DueRule:
       type: object
       description: When a period's data is due.

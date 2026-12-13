@@ -101,6 +101,10 @@ func TestCatalogHasOneToolPerOperation(t *testing.T) {
 	if !slices.Contains(got, "get_close_config") {
 		t.Error("get_close_config is not exposed")
 	}
+	// The work list only reads, like the close board, so agents may call it.
+	if !slices.Contains(got, "get_work_list") {
+		t.Error("get_work_list is not exposed")
+	}
 }
 
 func TestSnakeCase(t *testing.T) {
