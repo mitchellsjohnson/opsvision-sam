@@ -97,6 +97,7 @@ type tenantData struct {
 	locks           map[lockKey]domain.PeriodLock
 	slackWebhook    *domain.SlackWebhook
 	reminders       map[string]time.Time
+	comments        map[commentKey]domain.CommentThread
 }
 
 type snapshotKey struct{ recordType, id string }

@@ -16,6 +16,7 @@ import {
 import type { components } from '../../api/schema'
 import { parsePeriod } from '../../lib/period'
 import { ownerLabel } from '../../ui/OwnerName'
+import { CommentsPanel } from '../comments/CommentsPanel'
 import { StatusBadge } from '../../ui/StatusBadge'
 import { attributionAvailable } from '../rca/rcaState'
 import { useWhyCard } from '../rca/WhyCardProvider'
@@ -288,6 +289,13 @@ function DrawerBody({
       )}
 
       <History scorecardId={scorecardId} target={target} measureName={measureName} />
+
+      {cell.ytd ? null : (
+        <CommentsPanel
+          scorecardId={scorecardId}
+          target={{ kind: 'data_point', metricKey: row.metricKey, subjectId: row.subjectId, period: cell.period }}
+        />
+      )}
 
       {isAdmin &&
         (cell.ytd ? (

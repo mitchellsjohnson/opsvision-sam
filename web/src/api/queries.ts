@@ -57,6 +57,11 @@ export type AssistantUsage = Schemas['AssistantUsage']
 export type AssistantSettings = Schemas['AssistantSettings']
 export type AssistantCredentialStatus = Schemas['AssistantCredentialStatus']
 export type SlackWebhookStatus = Schemas['SlackWebhookStatus']
+export type CommentTarget = Schemas['CommentTarget']
+export type CommentThread = Schemas['CommentThread']
+export type CommentMember = Schemas['CommentMember']
+export type CreateCommentThreadRequest = Schemas['CreateCommentThreadRequest']
+export type UpdateCommentThreadRequest = Schemas['UpdateCommentThreadRequest']
 export type ReportSummaryDraft = Schemas['ReportSummaryDraft']
 export type CellAttribution = Schemas['CellAttribution']
 export type MetricSummary = Schemas['MetricSummary']
@@ -144,6 +149,7 @@ export const keys = {
   assistantThreads: ['assistantThreads'] as const,
   assistantThread: (id: string) => ['assistantThread', id] as const,
   askSam: ['askSam'] as const,
+  comments: (sc: string, t: CommentTarget) => ['comments', sc, t] as const,
 }
 
 /** How often the client asks for SAM's answer (or draft) while one is pending. */
@@ -1645,5 +1651,61 @@ export function useMetricSummaryDraft(sc: string) {
       }
       return draft
     },
+  })
+}
+
+// ---- Comments ---------------------------------------------------------------
+
+/** The live comment threads of one target, and the members who can be mentioned on it. */
+export function useCommentThreads(sc: string, target: CommentTarget, enabled = true) {
+  const api = useApi()
+  return useQuery({
+    queryKey: keys.comments(sc, target),
+    enabled: enabled && sc !== '',
+    queryFn: () =>
+      unwrap(
+        api.GET('/scorecards/{sc}/comment-threads', {
+          params: {
+            path: { sc },
+            query: { kind: target.kind, metricKey: target.metricKey, subjectId: target.subjectId, period: target.period },
+          },
+        }),
+      ),
+  })
+}
+
+export function useCreateCommentThread(sc: string, target: CommentTarget) {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: Omit<CreateCommentThreadRequest, 'target'>) =>
+      unwrap(api.POST('/scorecards/{sc}/comment-threads', { params: { path: { sc } }, body: { ...body, target } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.comments(sc, target) }),
+  })
+}
+
+export function useAddComment(sc: string, target: CommentTarget) {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, text, mentions }: { id: string; text: string; mentions: string[] }) =>
+      unwrap(
+        api.POST('/scorecards/{sc}/comment-threads/{id}/comments', {
+          params: { path: { sc, id } },
+          body: { text, mentions },
+        }),
+      ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.comments(sc, target) }),
+  })
+}
+
+/** Assigns, unassigns, resolves or reopens a thread. */
+export function useUpdateCommentThread(sc: string, target: CommentTarget) {
+  const api = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: UpdateCommentThreadRequest }) =>
+      unwrap(api.PATCH('/scorecards/{sc}/comment-threads/{id}', { params: { path: { sc, id } }, body })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.comments(sc, target) }),
   })
 }

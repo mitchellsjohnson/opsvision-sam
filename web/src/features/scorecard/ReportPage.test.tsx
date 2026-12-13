@@ -72,7 +72,7 @@ describe('ReportPage', () => {
     expect(await screen.findByRole('heading', { name: 'Report', level: 1 })).toBeTruthy()
     await screen.findByRole('heading', { name: 'Needs attention', level: 2 })
     const h2s = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
-    expect(h2s).toEqual(['Summary', 'Needs attention', 'Delivery', 'Quality', 'Scorecard table', 'Notes', 'Report history'])
+    expect(h2s).toEqual(['Summary', 'Needs attention', 'Delivery', 'Quality', 'Scorecard table', 'Notes', 'Discussion', 'Report history'])
     const table = screen.getByRole('table', { name: /Main scorecard, May 2026 – Oct 2026/ })
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
       'Metric',

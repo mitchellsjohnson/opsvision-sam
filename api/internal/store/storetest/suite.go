@@ -104,6 +104,7 @@ func Run(t *testing.T, newStore func(t *testing.T) store.Store) {
 		{"PeriodLockGuardsWrites", periodLockGuardsWrites},
 		{"SlackWebhookLifecycle", slackWebhookLifecycle},
 		{"ReminderClaims", reminderClaims},
+		{"CommentThreads", commentThreads},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { c.fn(t, newStore(t)) })
@@ -3121,4 +3122,90 @@ func reminderClaims(t *testing.T, s store.Store) {
 	if wins.Load() != 1 {
 		t.Errorf("%d of %d concurrent claims won, want 1", wins.Load(), racers)
 	}
+}
+
+func commentThread(sc, id string, created int) domain.CommentThread {
+	return domain.CommentThread{
+		ID: id, ScorecardID: sc,
+		Target: domain.CommentTarget{Kind: domain.CommentOnDataPoint, MetricKey: "uptime", SubjectID: "webhooks", Period: "2026-M10"},
+		Comments: []domain.Comment{{
+			ID: "m1", AuthorID: "user-a", AuthorName: "User A", Text: "Why the dip? @User B",
+			Mentions: []string{"user-b"}, CreatedAt: at(created),
+		}},
+		CreatedBy: "user-a", CreatedAt: at(created), UpdatedAt: at(created),
+	}
+}
+
+func commentThreads(t *testing.T, s store.Store) {
+	ctx := context.Background()
+	tn, other := newTenant(t, s), newTenant(t, s)
+
+	_, err := s.GetCommentThread(ctx, tn, "sc", "t1")
+	wantErr(t, err, store.ErrNotFound)
+	none, err := s.ListCommentThreads(ctx, tn, "sc")
+	wantEmpty(t, "no threads", none, err)
+
+	th := commentThread("sc", "t1", 3)
+	th.Revision = 9 // ignored
+	got, err := s.PutCommentThread(ctx, tn, th, 0)
+	must(t, err)
+	want := th
+	want.Revision = 1
+	wantEq(t, "create", got, want)
+	read, err := s.GetCommentThread(ctx, tn, "sc", "t1")
+	must(t, err)
+	wantEq(t, "round trip", read, want)
+
+	_, err = s.PutCommentThread(ctx, tn, th, 0)
+	wantErr(t, err, store.ErrConflict)
+	_, err = s.PutCommentThread(ctx, tn, commentThread("sc", "t2", 4), 3)
+	wantErr(t, err, store.ErrConflict)
+	_, err = s.PutCommentThread(ctx, tn, th, -1)
+	wantErr(t, err, store.ErrConflict)
+
+	// An update appends a reply, resolves and assigns, and bumps the revision.
+	upd := read
+	upd.Comments = append(upd.Comments, domain.Comment{ID: "m2", AuthorID: "user-b", AuthorName: "User B", Text: "Config deploy.", Mentions: []string{}, CreatedAt: at(5)})
+	upd.AssigneeID, upd.DueDate, upd.Resolved = "user-b", "2026-11-10", true
+	resolvedAt := at(6)
+	upd.ResolvedBy, upd.ResolvedAt = "user-a", &resolvedAt
+	got, err = s.PutCommentThread(ctx, tn, upd, 1)
+	must(t, err)
+	wantEq(t, "update revision", got.Revision, 2)
+	_, err = s.PutCommentThread(ctx, tn, upd, 1)
+	wantErr(t, err, store.ErrConflict)
+	read, err = s.GetCommentThread(ctx, tn, "sc", "t1")
+	must(t, err)
+	wantEq(t, "updated", read, got)
+	wantEq(t, "comments", len(read.Comments), 2)
+
+	// Reads are copies.
+	read.Comments[0].Text = "changed"
+	read.Comments[0].Mentions[0] = "nobody"
+	again, err := s.GetCommentThread(ctx, tn, "sc", "t1")
+	must(t, err)
+	wantEq(t, "copy of text", again.Comments[0].Text, "Why the dip? @User B")
+	wantEq(t, "copy of mentions", again.Comments[0].Mentions, []string{"user-b"})
+
+	// Listing is per scorecard, oldest first, and isolated by tenant.
+	_, err = s.PutCommentThread(ctx, tn, commentThread("sc", "t0", 1), 0)
+	must(t, err)
+	_, err = s.PutCommentThread(ctx, tn, commentThread("sc", "t3", 3), 0)
+	must(t, err)
+	_, err = s.PutCommentThread(ctx, tn, commentThread("sc2", "t9", 2), 0)
+	must(t, err)
+	list, err := s.ListCommentThreads(ctx, tn, "sc")
+	must(t, err)
+	ids := []string{}
+	for _, x := range list {
+		ids = append(ids, x.ID)
+	}
+	wantEq(t, "list order", ids, []string{"t0", "t1", "t3"})
+	_, err = s.GetCommentThread(ctx, tn, "sc2", "t1")
+	wantErr(t, err, store.ErrNotFound)
+
+	_, err = s.GetCommentThread(ctx, other, "sc", "t1")
+	wantErr(t, err, store.ErrNotFound)
+	foreign, err := s.ListCommentThreads(ctx, other, "sc")
+	wantEmpty(t, "other tenant's threads", foreign, err)
 }

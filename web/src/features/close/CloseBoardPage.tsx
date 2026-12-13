@@ -2,6 +2,7 @@ import clsx from 'clsx'
 import { CircleCheckBig, Lock, LockOpen } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
+import { CommentsPanel } from '../comments/CommentsPanel'
 import {
   useCloseBoard,
   useMe,
@@ -421,6 +422,8 @@ export function CloseBoardPage() {
         </section>
 
         <SummariesNeeded board={data} hrefOf={(s) => summaryHref(sc, view.period, s, search)} />
+
+        <CommentsPanel scorecardId={sc} target={{ kind: 'period', period: view.period }} />
       </>
     )
   }

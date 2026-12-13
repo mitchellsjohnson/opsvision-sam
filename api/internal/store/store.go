@@ -574,6 +574,7 @@ type Store interface {
 	CloseStore
 	PeriodLockStore
 	NotificationStore
+	CommentStore
 }
 
 // CloseStore holds each scorecard's close config: metric owners and due rules.
@@ -687,4 +688,29 @@ func ComparePeriod(a, b period.Period) int {
 		return int(a.Grain) - int(b.Grain)
 	}
 	return a.Index - b.Index
+}
+
+// CommentStore holds the live comment threads of scorecards. A thread holds
+// all of its comments and is written whole under a revision check.
+type CommentStore interface {
+	// GetCommentThread returns one thread; ErrNotFound when there is none.
+	GetCommentThread(ctx context.Context, tenantID, scorecardID, id string) (domain.CommentThread, error)
+	// PutCommentThread saves t with optimistic concurrency: expectedRevision
+	// 0 creates it at revision 1 (ErrConflict if it exists), otherwise it must
+	// equal the stored revision, which becomes expectedRevision+1. t.Revision
+	// is ignored. It returns the stored thread.
+	PutCommentThread(ctx context.Context, tenantID string, t domain.CommentThread, expectedRevision int) (domain.CommentThread, error)
+	// ListCommentThreads returns every thread of the scorecard, oldest first
+	// (CreatedAt, then ID); the non-nil slice is empty when there are none.
+	ListCommentThreads(ctx context.Context, tenantID, scorecardID string) ([]domain.CommentThread, error)
+}
+
+// SortCommentThreads sorts threads oldest first, then by ID.
+func SortCommentThreads(ts []domain.CommentThread) {
+	slices.SortFunc(ts, func(a, b domain.CommentThread) int {
+		if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
 }
