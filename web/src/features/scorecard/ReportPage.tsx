@@ -13,6 +13,7 @@ import {
   useMe,
   useMembers,
   useMetricSummaries,
+  useExportWorkbook,
   useOrgUnits,
   usePeriodLock,
   usePeriodLocks,
@@ -42,6 +43,8 @@ import { usageText } from '../assistant/usage'
 import { inputClass, primaryButton, secondaryButton } from '../admin/formUi'
 import { defaultStatusScale } from './charts/chartTheme'
 import { downloadBlob } from './exports'
+import { reportSheets, toApiSheets, workbookFileName } from './workbook'
+import { XLSX_TYPE } from '../admin/importModel'
 import { ReportStatusList, SpokenChip } from './report/ReportStatusList'
 import {
   buildReportModel,
@@ -65,6 +68,7 @@ type Frequency = components['schemas']['Frequency']
 const MIME = {
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   pdf: 'application/pdf',
+  xlsx: XLSX_TYPE,
 } as const
 
 /** Tailwind's `sm`: below it is a phone. Without matchMedia, assume a wider screen. */
@@ -101,7 +105,7 @@ const HEALTH_ITEM = 'flex min-w-0 items-center gap-1.5 rounded-lg border border-
 const MENU_ITEM = clsx(menuItemHighlight, 'flex h-8 cursor-default items-center rounded-md px-2.5 text-sm')
 
 /** Phones: one Download menu in place of the two buttons. */
-function DownloadMenu({ disabled, onDownload }: { disabled: boolean; onDownload: (kind: 'pptx' | 'pdf') => void }) {
+function DownloadMenu({ disabled, onDownload }: { disabled: boolean; onDownload: (kind: 'pptx' | 'pdf' | 'xlsx') => void }) {
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger disabled={disabled} className={clsx(secondaryButton, 'inline-flex items-center gap-1')}>
@@ -117,6 +121,9 @@ function DownloadMenu({ disabled, onDownload }: { disabled: boolean; onDownload:
         >
           <DropdownMenu.Item className={MENU_ITEM} onSelect={() => onDownload('pptx')}>
             PowerPoint (.pptx)
+          </DropdownMenu.Item>
+          <DropdownMenu.Item className={MENU_ITEM} onSelect={() => onDownload('xlsx')}>
+            Excel (.xlsx)
           </DropdownMenu.Item>
           <DropdownMenu.Item className={MENU_ITEM} onSelect={() => onDownload('pdf')}>
             PDF
@@ -695,7 +702,8 @@ export function ReportPage() {
   const layout = useLayout(scorecardId)
   const publish = usePublishReport(scorecardId, period.period)
   const [useMyLayout, setUseMyLayout] = useState(false)
-  const [exporting, setExporting] = useState<'' | 'pptx' | 'pdf'>('')
+  const exportWorkbook = useExportWorkbook()
+  const [exporting, setExporting] = useState<'' | 'pptx' | 'pdf' | 'xlsx'>('')
   const [exportError, setExportError] = useState('')
   const [summaryDirty, setSummaryDirty] = useState(false)
   const phone = useSyncExternalStore(subscribePhone, phoneSnapshot, () => false)
@@ -856,18 +864,26 @@ export function ReportPage() {
       return next
     })
 
-  const download = async (kind: 'pptx' | 'pdf') => {
+  const download = async (kind: 'pptx' | 'pdf' | 'xlsx') => {
     if (!model) return
     setExporting(kind)
     setExportError('')
     try {
+      if (kind === 'xlsx') {
+        const file = await exportWorkbook.mutateAsync({
+          fileName: workbookFileName(model.scorecardName, model.period),
+          sheets: toApiSheets(reportSheets(model)),
+        })
+        downloadBlob(file.fileName, MIME.xlsx, file.blob)
+        return
+      }
       const bytes =
         kind === 'pptx'
           ? await (await import('./report/pptx')).buildPptx(model)
           : await (await import('./report/pdf')).buildPdf(model)
       downloadBlob(reportFileName(model, kind), MIME[kind], new Blob([bytes.slice()], { type: MIME[kind] }))
     } catch (e) {
-      setExportError(`Could not build the ${kind.toUpperCase()}: ${e instanceof Error ? e.message : String(e)}`)
+      setExportError(`Could not build the ${kind === 'xlsx' ? 'Excel file' : kind.toUpperCase()}: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setExporting('')
     }
@@ -973,6 +989,9 @@ export function ReportPage() {
             <button type="button" className={secondaryButton} disabled={controlsDisabled || exporting !== ''} onClick={() => void download('pptx')}>
               Download PPTX
             </button>
+            <button type="button" className={secondaryButton} disabled={controlsDisabled || exporting !== ''} onClick={() => void download('xlsx')}>
+              Download Excel
+            </button>
             <button type="button" className={secondaryButton} disabled={controlsDisabled || exporting !== ''} onClick={() => void download('pdf')}>
               Download PDF
             </button>
@@ -997,7 +1016,7 @@ export function ReportPage() {
       )}
       {exporting && (
         <p role="status" className="mt-2 text-sm text-ink/80">
-          Building the {exporting.toUpperCase()}…
+          Building the {exporting === 'xlsx' ? 'Excel file' : exporting.toUpperCase()}…
         </p>
       )}
       {exportError && (

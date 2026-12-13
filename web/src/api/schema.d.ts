@@ -1136,6 +1136,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/exports/workbook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Build an Excel workbook from the rows the Table or Report shows
+         * @description Turns the sheets in the request into an .xlsx file and returns it.
+         *     Nothing is stored or read from the scorecard, so it needs no more
+         *     than a signed-in member. Text is always written as text, never as a
+         *     formula. A sheet name Excel would refuse, more than 20 sheets, 5,000
+         *     rows in a sheet, 100 columns in a row, or a number that is not finite
+         *     is refused with 400.
+         */
+        post: operations["createWorkbookExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scorecards/{sc}/entry/template": {
         parameters: {
             query?: never;
@@ -1710,6 +1735,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        WorkbookExport: {
+            /** @description The download's name, without the `.xlsx` extension. */
+            fileName: string;
+            sheets: {
+                /** @description Sheet name */
+                name: string;
+                rows: components["schemas"]["WorkbookCell"][][];
+            }[];
+        };
+        /** @description One cell. `number` wins over `text`; neither is an empty cell. */
+        WorkbookCell: {
+            text?: string;
+            /** Format: double */
+            number?: number;
+        };
         Error: {
             error: {
                 /** @enum {string} */
@@ -5638,6 +5678,37 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    createWorkbookExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkbookExport"];
+            };
+        };
+        responses: {
+            /** @description The workbook */
+            200: {
+                headers: {
+                    /** @description attachment; filename="<fileName>" */
+                    "Content-Disposition"?: string;
+                    /** @description Always `private, no-store`. */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     getEntryTemplate: {

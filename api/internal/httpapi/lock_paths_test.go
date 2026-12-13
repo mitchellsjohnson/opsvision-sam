@@ -742,6 +742,7 @@ var lockCoverage = map[string]lockDecision{
 	"putVersion":                  {reason: "a draft methodology; publishing it is the write"},
 	"validateVersion":             {reason: "writes nothing"},
 	"createEntryImport":           {reason: "creates an upload; previewing and applying it are covered"},
+	"createWorkbookExport":        {reason: "builds a file from the request body; reads and writes nothing stored"},
 	"createImportUpload":          {reason: "creates an upload; applying it is covered"},
 	"parseImport":                 {reason: "stores a parsed change set; applying it is covered"},
 	"inspectImport":               {reason: "reads the upload"},

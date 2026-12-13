@@ -1746,6 +1746,40 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /exports/workbook:
+    post:
+      operationId: createWorkbookExport
+      tags: [Data]
+      summary: Build an Excel workbook from the rows the Table or Report shows
+      description: |
+        Turns the sheets in the request into an .xlsx file and returns it.
+        Nothing is stored or read from the scorecard, so it needs no more
+        than a signed-in member. Text is always written as text, never as a
+        formula. A sheet name Excel would refuse, more than 20 sheets, 5,000
+        rows in a sheet, 100 columns in a row, or a number that is not finite
+        is refused with 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WorkbookExport' }
+      responses:
+        '200':
+          description: The workbook
+          headers:
+            Content-Disposition:
+              description: attachment; filename="<fileName>"
+              schema: { type: string }
+            Cache-Control:
+              description: Always `private, no-store`.
+              schema: { type: string }
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /scorecards/{sc}/entry/template:
     parameters:
       - $ref: '#/components/parameters/ScorecardId'
@@ -2610,6 +2644,36 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
 
   schemas:
+    WorkbookExport:
+      type: object
+      required: [fileName, sheets]
+      properties:
+        fileName:
+          type: string
+          description: The download's name, without the `.xlsx` extension.
+          minLength: 1
+          maxLength: 120
+        sheets:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [name, rows]
+            properties:
+              name: { type: string, description: Sheet name, at most 31 characters }
+              rows:
+                type: array
+                maxItems: 5000
+                items:
+                  type: array
+                  maxItems: 100
+                  items: { $ref: '#/components/schemas/WorkbookCell' }
+    WorkbookCell:
+      type: object
+      description: One cell. `number` wins over `text`; neither is an empty cell.
+      properties:
+        text: { type: string, maxLength: 4000 }
+        number: { type: number, format: double }
     # ---- Errors -----------------------------------------------------------
     Error:
       type: object

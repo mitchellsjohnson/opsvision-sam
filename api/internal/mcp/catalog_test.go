@@ -29,7 +29,7 @@ var closeWriteOps = []string{"putCloseConfig", "assignCloseOwners"}
 // reopens a month to edits.
 var lockOps = []string{"unlockPeriod"}
 
-var fileOps = []string{"getEntryTemplate"}
+var fileOps = []string{"getEntryTemplate", "createWorkbookExport"}
 
 // webAppOps grant roles, create tenants or change the assistant settings.
 // They outlive the call that makes them, so only the web app may.
