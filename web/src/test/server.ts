@@ -104,6 +104,7 @@ export const handlers = [
       defaultRevision: 0,
     })
   }),
+  http.get(`${API}/v1/scorecards/:sc/comment-threads`, () => HttpResponse.json({ threads: [], mentionable: [] })),
   ...rcaHandlers,
 ]
 

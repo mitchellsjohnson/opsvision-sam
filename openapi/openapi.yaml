@@ -34,6 +34,7 @@ tags:
   - name: Audit
   - name: Assistant
   - name: Notifications
+  - name: Comments
 
 paths:
   /me:
@@ -339,6 +340,128 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '503': { $ref: '#/components/responses/NotificationsUnavailable' }
+
+  /scorecards/{sc}/comment-threads:
+    parameters:
+      - $ref: '#/components/parameters/ScorecardId'
+    get:
+      operationId: listCommentThreads
+      tags: [Comments]
+      summary: List the comment threads of one target
+      description: >
+        Live discussion on a data point, a metric, a period or a report. The
+        target is named by `kind` and the fields it uses: a data point needs
+        `metricKey`, `subjectId` and `period`; a metric `metricKey`; a period
+        or a report `period`. 403 when the caller cannot read the target.
+        `mentionable` lists the members who can read the target, whom a
+        comment may @mention or a thread be assigned to. Legacy workbook
+        notes are not threads and never appear here.
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/CommentTargetKind' }
+        - name: metricKey
+          in: query
+          schema: { $ref: '#/components/schemas/Key' }
+        - name: subjectId
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: period
+          in: query
+          schema: { $ref: '#/components/schemas/Period' }
+      responses:
+        '200':
+          description: The threads of the target, oldest first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommentThreadList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: createCommentThread
+      tags: [Comments]
+      summary: Start a comment thread on a target
+      description: >
+        Any member who can read the target can start a thread. Mentioned
+        members, and the assignee, are emailed, and a post goes to the
+        tenant's Slack webhook when one is saved; a failed delivery never
+        fails the write. Mentions and the assignee must be members who can
+        read the target.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateCommentThreadRequest' }
+      responses:
+        '201':
+          description: The new thread
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommentThread' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /scorecards/{sc}/comment-threads/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ScorecardId'
+      - $ref: '#/components/parameters/ServerIdPath'
+    patch:
+      operationId: updateCommentThread
+      tags: [Comments]
+      summary: Assign, unassign, resolve or reopen a thread
+      description: >
+        Send at least one of `assign`, `unassign` and `resolved`. Assigning
+        replaces any earlier assignee and due date and notifies the assignee.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateCommentThreadRequest' }
+      responses:
+        '200':
+          description: The updated thread
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommentThread' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /scorecards/{sc}/comment-threads/{id}/comments:
+    parameters:
+      - $ref: '#/components/parameters/ScorecardId'
+      - $ref: '#/components/parameters/ServerIdPath'
+    post:
+      operationId: addComment
+      tags: [Comments]
+      summary: Reply in a comment thread
+      description: >
+        Notifies the newly mentioned members like createCommentThread. A
+        resolved thread is reopened by a reply. 400 when the thread already
+        holds the most comments a thread can.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddCommentRequest' }
+      responses:
+        '201':
+          description: The thread with the new comment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommentThread' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 
   /assistant/threads:
     get:
@@ -5275,3 +5398,108 @@ components:
         after:
           description: JSON of the target after the change; absent when it was removed.
         at: { type: string, format: date-time }
+
+    # ---- Comments ---------------------------------------------------------
+    CommentTargetKind:
+      type: string
+      enum: [data_point, metric, period, report]
+    CommentTarget:
+      type: object
+      description: >
+        What a thread is about. A data point (`metricKey`, `subjectId`,
+        `period`) is one metric cell; a metric (`metricKey`) spans all
+        subjects and periods; a period and a report (`period`, a month) are
+        scorecard-wide. Fields a kind does not use must be absent.
+      required: [kind]
+      properties:
+        kind: { $ref: '#/components/schemas/CommentTargetKind' }
+        metricKey: { $ref: '#/components/schemas/Key' }
+        subjectId: { $ref: '#/components/schemas/Id' }
+        period: { $ref: '#/components/schemas/Period' }
+    Comment:
+      type: object
+      required: [id, authorId, authorName, text, mentions, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/ServerId' }
+        authorId: { $ref: '#/components/schemas/UserId' }
+        authorName: { type: string }
+        text:
+          type: string
+          description: Plain text. Clients must not render it as markup.
+        mentions:
+          type: array
+          items: { $ref: '#/components/schemas/CommentMember' }
+        createdAt: { type: string, format: date-time }
+    CommentMember:
+      type: object
+      description: 'A member as the comments name them, without an email address.'
+      required: [userId, name]
+      properties:
+        userId: { $ref: '#/components/schemas/UserId' }
+        name: { type: string }
+    CommentThread:
+      type: object
+      required: [id, scorecardId, target, comments, resolved, createdBy, createdAt, updatedAt, revision]
+      properties:
+        id: { $ref: '#/components/schemas/ServerId' }
+        scorecardId: { $ref: '#/components/schemas/Id' }
+        target: { $ref: '#/components/schemas/CommentTarget' }
+        comments:
+          type: array
+          items: { $ref: '#/components/schemas/Comment' }
+        assignee: { $ref: '#/components/schemas/CommentMember' }
+        dueDate: { $ref: '#/components/schemas/Date' }
+        resolved: { type: boolean }
+        resolvedBy: { $ref: '#/components/schemas/CommentMember' }
+        resolvedAt: { type: string, format: date-time }
+        createdBy: { $ref: '#/components/schemas/UserId' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        revision: { type: integer, minimum: 1 }
+    CommentThreadList:
+      type: object
+      required: [threads, mentionable]
+      properties:
+        threads:
+          type: array
+          items: { $ref: '#/components/schemas/CommentThread' }
+        mentionable:
+          type: array
+          description: Members who can read the target, by name.
+          items: { $ref: '#/components/schemas/CommentMember' }
+    CommentAssignment:
+      type: object
+      required: [assigneeId]
+      properties:
+        assigneeId: { $ref: '#/components/schemas/UserId' }
+        dueDate: { $ref: '#/components/schemas/Date' }
+    CreateCommentThreadRequest:
+      type: object
+      required: [target, text]
+      properties:
+        target: { $ref: '#/components/schemas/CommentTarget' }
+        text:
+          type: string
+          description: Plain text, 1 to 1000 characters.
+        mentions:
+          type: array
+          description: User IDs of the members the text @mentions; at most 10.
+          items: { $ref: '#/components/schemas/UserId' }
+        assign: { $ref: '#/components/schemas/CommentAssignment' }
+    AddCommentRequest:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          description: Plain text, 1 to 1000 characters.
+        mentions:
+          type: array
+          description: User IDs of the members the text @mentions; at most 10.
+          items: { $ref: '#/components/schemas/UserId' }
+    UpdateCommentThreadRequest:
+      type: object
+      properties:
+        assign: { $ref: '#/components/schemas/CommentAssignment' }
+        unassign: { type: boolean, description: 'Remove the assignee and the due date.' }
+        resolved: { type: boolean, description: 'true resolves the thread, false reopens it.' }

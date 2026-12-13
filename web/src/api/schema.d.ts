@@ -201,6 +201,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scorecards/{sc}/comment-threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List the comment threads of one target
+         * @description Live discussion on a data point, a metric, a period or a report. The target is named by `kind` and the fields it uses: a data point needs `metricKey`, `subjectId` and `period`; a metric `metricKey`; a period or a report `period`. 403 when the caller cannot read the target. `mentionable` lists the members who can read the target, whom a comment may @mention or a thread be assigned to. Legacy workbook notes are not threads and never appear here.
+         */
+        get: operations["listCommentThreads"];
+        put?: never;
+        /**
+         * Start a comment thread on a target
+         * @description Any member who can read the target can start a thread. Mentioned members, and the assignee, are emailed, and a post goes to the tenant's Slack webhook when one is saved; a failed delivery never fails the write. Mentions and the assignee must be members who can read the target.
+         */
+        post: operations["createCommentThread"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scorecards/{sc}/comment-threads/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+                /** @description Server-generated identifier. */
+                id: components["parameters"]["ServerIdPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Assign, unassign, resolve or reopen a thread
+         * @description Send at least one of `assign`, `unassign` and `resolved`. Assigning replaces any earlier assignee and due date and notifies the assignee.
+         */
+        patch: operations["updateCommentThread"];
+        trace?: never;
+    };
+    "/scorecards/{sc}/comment-threads/{id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+                /** @description Server-generated identifier. */
+                id: components["parameters"]["ServerIdPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reply in a comment thread
+         * @description Notifies the newly mentioned members like createCommentThread. A resolved thread is reopened by a reply. 400 when the thread already holds the most comments a thread can.
+         */
+        post: operations["addComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/assistant/threads": {
         parameters: {
             query?: never;
@@ -3647,6 +3724,78 @@ export interface components {
             /** Format: date-time */
             at: string;
         };
+        /** @enum {string} */
+        CommentTargetKind: "data_point" | "metric" | "period" | "report";
+        /** @description What a thread is about. A data point (`metricKey`, `subjectId`, `period`) is one metric cell; a metric (`metricKey`) spans all subjects and periods; a period and a report (`period`, a month) are scorecard-wide. Fields a kind does not use must be absent. */
+        CommentTarget: {
+            kind: components["schemas"]["CommentTargetKind"];
+            metricKey?: components["schemas"]["Key"];
+            subjectId?: components["schemas"]["Id"];
+            period?: components["schemas"]["Period"];
+        };
+        Comment: {
+            id: components["schemas"]["ServerId"];
+            authorId: components["schemas"]["UserId"];
+            authorName: string;
+            /** @description Plain text. Clients must not render it as markup. */
+            text: string;
+            mentions: components["schemas"]["CommentMember"][];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /** @description A member as the comments name them, without an email address. */
+        CommentMember: {
+            userId: components["schemas"]["UserId"];
+            name: string;
+        };
+        CommentThread: {
+            id: components["schemas"]["ServerId"];
+            scorecardId: components["schemas"]["Id"];
+            target: components["schemas"]["CommentTarget"];
+            comments: components["schemas"]["Comment"][];
+            assignee?: components["schemas"]["CommentMember"];
+            dueDate?: components["schemas"]["Date"];
+            resolved: boolean;
+            resolvedBy?: components["schemas"]["CommentMember"];
+            /** Format: date-time */
+            resolvedAt?: string;
+            createdBy: components["schemas"]["UserId"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            revision: number;
+        };
+        CommentThreadList: {
+            threads: components["schemas"]["CommentThread"][];
+            /** @description Members who can read the target, by name. */
+            mentionable: components["schemas"]["CommentMember"][];
+        };
+        CommentAssignment: {
+            assigneeId: components["schemas"]["UserId"];
+            dueDate?: components["schemas"]["Date"];
+        };
+        CreateCommentThreadRequest: {
+            target: components["schemas"]["CommentTarget"];
+            /** @description Plain text, 1 to 1000 characters. */
+            text: string;
+            /** @description User IDs of the members the text @mentions; at most 10. */
+            mentions?: components["schemas"]["UserId"][];
+            assign?: components["schemas"]["CommentAssignment"];
+        };
+        AddCommentRequest: {
+            /** @description Plain text, 1 to 1000 characters. */
+            text: string;
+            /** @description User IDs of the members the text @mentions; at most 10. */
+            mentions?: components["schemas"]["UserId"][];
+        };
+        UpdateCommentThreadRequest: {
+            assign?: components["schemas"]["CommentAssignment"];
+            /** @description Remove the assignee and the due date. */
+            unassign?: boolean;
+            /** @description true resolves the thread, false reopens it. */
+            resolved?: boolean;
+        };
     };
     responses: {
         /** @description The request is malformed or fails validation (`invalid`) */
@@ -4162,6 +4311,137 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             503: components["responses"]["NotificationsUnavailable"];
+        };
+    };
+    listCommentThreads: {
+        parameters: {
+            query: {
+                kind: components["schemas"]["CommentTargetKind"];
+                metricKey?: components["schemas"]["Key"];
+                subjectId?: components["schemas"]["Id"];
+                period?: components["schemas"]["Period"];
+            };
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The threads of the target, oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentThreadList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createCommentThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCommentThreadRequest"];
+            };
+        };
+        responses: {
+            /** @description The new thread */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentThread"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateCommentThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+                /** @description Server-generated identifier. */
+                id: components["parameters"]["ServerIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCommentThreadRequest"];
+            };
+        };
+        responses: {
+            /** @description The updated thread */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentThread"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    addComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Scorecard ID. */
+                sc: components["parameters"]["ScorecardId"];
+                /** @description Server-generated identifier. */
+                id: components["parameters"]["ServerIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddCommentRequest"];
+            };
+        };
+        responses: {
+            /** @description The thread with the new comment */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentThread"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     listAssistantThreads: {

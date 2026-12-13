@@ -4,6 +4,7 @@ import { ChevronDown } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
+import { CommentsPanel } from '../comments/CommentsPanel'
 import {
   keys,
   PublishBlockedError,
@@ -1177,6 +1178,7 @@ export function ReportPage() {
             scorecardId={scorecardId}
             isAdmin={isAdmin}
           />
+          <CommentsPanel scorecardId={scorecardId} target={{ kind: 'report', period: period.period }} />
         </>
       )}
 

@@ -100,6 +100,8 @@ func TestKeys(t *testing.T) {
 		{"period lock SK", periodLockSK("sc1", period.Period{Grain: period.Month, FY: 2026, Index: 10}), "LOCK#sc1#2026-M10"},
 		{"period lock SK single digit month", periodLockSK("sc1", m), "LOCK#sc1#2026-M03"},
 		{"period lock SK prefix", periodLockPrefix("sc1"), "LOCK#sc1#"},
+		{"comment PK", commentPK("acme", "sc1"), "T#acme#SC#sc1#CMT"},
+		{"comment SK", commentSK("c1"), "CMT#c1"},
 		{"slack webhook SK", skSlackWebhook, "SLACKWEBHOOK"},
 		{"reminder sent SK", reminderSentSK("sc1#2026-M10#due#email#u1"), "REMINDERSENT#sc1#2026-M10#due#email#u1"},
 	}
@@ -131,6 +133,7 @@ func TestSKPrefixes(t *testing.T) {
 		prefixCloseConfig:  "CLOSECFG#",
 		prefixPeriodLock:   "LOCK#",
 		prefixReminderSent: "REMINDERSENT#",
+		prefixComment:      "CMT#",
 	}
 	for got, want := range cases {
 		if got != want {

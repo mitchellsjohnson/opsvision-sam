@@ -14,6 +14,7 @@ import { useWhyCard } from '../rca/WhyCardProvider'
 import { Breakdown } from './Breakdown'
 import { defaultStatusScale, MOVE_CLASS } from './charts/chartTheme'
 import { FOCUS_CHART_HEIGHT, MetricChart, type ChartParts } from './charts/MetricChart'
+import { CommentsPanel } from '../comments/CommentsPanel'
 import { formatMoneyCompact } from './charts/moneyPlan'
 import { buildPoints, halfChange, headerChange } from './charts/points'
 import { RANGES, rangeChange, rangeColumns, rangeMonths, type RangeKey } from './charts/ranges'
@@ -1061,6 +1062,7 @@ function MetricFocus({
           />
         )}
         {!isItems && details}
+        <CommentsPanel scorecardId={scorecardId} target={{ kind: 'metric', metricKey }} />
         {/* The switch shows at every width; the key hints only where there is a keyboard to use them. */}
         <div data-hints="" className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] leading-4 text-ink/70">
           {shortcuts.enabled && (

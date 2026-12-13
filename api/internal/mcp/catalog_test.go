@@ -32,9 +32,10 @@ var lockOps = []string{"unlockPeriod"}
 
 var fileOps = []string{"getEntryTemplate", "createWorkbookExport"}
 
-// webAppOps grant roles, create tenants or change the assistant settings.
-// They outlive the call that makes them, so only the web app may.
-var webAppOps = []string{"inviteMember", "updateMember", "createOperatorTenant", "putAssistantSettings"}
+// webAppOps grant roles, create tenants, change the assistant settings or
+// write comments, which email and post to Slack. They outlive the call that
+// makes them, so only the web app may.
+var webAppOps = []string{"inviteMember", "updateMember", "createOperatorTenant", "putAssistantSettings", "createCommentThread", "addComment", "updateCommentThread"}
 
 func apiSpec(t *testing.T) *openapi3.T {
 	t.Helper()

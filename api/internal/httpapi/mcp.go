@@ -39,9 +39,14 @@ var mcpExcluded = map[string]bool{
 	"put_assistant_settings":         true,
 	// The Slack webhook URL is a secret, kept out of the model's context, and
 	// saving it outlives the call.
-	"get_slack_webhook":        true,
-	"put_slack_webhook":        true,
-	"delete_slack_webhook":     true,
+	"get_slack_webhook":    true,
+	"put_slack_webhook":    true,
+	"delete_slack_webhook": true,
+	// A comment can email people and post to Slack, so only a person in the
+	// web app writes one; the assistant may read threads.
+	"create_comment_thread":    true,
+	"add_comment":              true,
+	"update_comment_thread":    true,
 	"test_slack_webhook":       true,
 	"delete_metric_summary":    true,
 	"draft_metric_summary":     true,

@@ -65,6 +65,7 @@ const (
 	prefixCloseConfig   = "CLOSECFG#"
 	prefixPeriodLock    = "LOCK#"
 	prefixReminderSent  = "REMINDERSENT#"
+	prefixComment       = "CMT#"
 
 	versionMarker = "#VER#"
 )
@@ -200,6 +201,11 @@ func rcaSK(p period.Period, metric, subject string) string {
 func rcaRangeBounds(from, to period.Period) (lo, hi string) {
 	return prefixRCA + rcaMonth(store.RCAPeriodStart(from)) + "#", prefixRCA + rcaMonth(store.RCAPeriodEnd(to)) + "#~"
 }
+
+// commentPK is the partition of every comment thread of one scorecard.
+func commentPK(tid, scID string) string { return "T#" + tid + "#SC#" + scID + "#CMT" }
+
+func commentSK(id string) string { return prefixComment + id }
 
 // reminderSentSK is the sort key of the record that one reminder occurrence
 // was sent. key is opaque and may hold any characters.
