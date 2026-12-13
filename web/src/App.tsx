@@ -21,6 +21,7 @@ import { SetupWizard } from './features/import/setup/SetupWizard'
 import { AccessTokensPage } from './features/settings/AccessTokensPage'
 import { AskSamSettingsPage } from './features/settings/AskSamSettingsPage'
 import { AssistantAdminPage } from './features/admin/AssistantAdminPage'
+import { NotificationsAdminPage } from './features/admin/NotificationsAdminPage'
 import { ClosePage } from './features/admin/ClosePage'
 import { CloseBoardPage } from './features/close/CloseBoardPage'
 
@@ -55,6 +56,7 @@ export function App() {
           <Route path="import/setup" element={<SetupWizard />} />
           <Route path="record-types" element={<RecordTypesPage />} />
           <Route path="templates" element={<TemplatesPage />} />
+          <Route path="notifications" element={<NotificationsAdminPage />} />
           <Route path="assistant" element={<AssistantAdminPage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />

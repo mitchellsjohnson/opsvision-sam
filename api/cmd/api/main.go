@@ -5,9 +5,10 @@
 // Configuration comes from the environment:
 //
 //	OPSVISION_AUTH_MODE    must be "auth0"; anything else refuses to start
-//	OPSVISION_EVENT_SOURCE "apigateway" (default), "alb", or "sqs" (the
-//	                       assistant turn worker, fed by the turn queue);
-//	                       anything else refuses to start
+//	OPSVISION_EVENT_SOURCE "apigateway" (default), "alb", "sqs" (the
+//	                       assistant turn worker, fed by the turn queue), or
+//	                       "scheduler" (the close reminder job, run by a
+//	                       schedule); anything else refuses to start
 //	TABLE_NAME           DynamoDB table
 //	UPLOADS_BUCKET       S3 bucket for uploaded workbooks and parsed change sets
 //	AUTH0_DOMAIN         Auth0 tenant domain, e.g. example.us.auth0.com
@@ -48,6 +49,24 @@
 // source mapping needs ReportBatchItemFailures, and the function a timeout
 // above the 90 s turn budget.
 //
+// Close reminders (OPSVISION_EVENT_SOURCE=scheduler) run from the same zip,
+// invoked once a day by an EventBridge schedule (any scheduled event; its
+// content is ignored). Running it again the same day sends nothing twice. It
+// emails the owner of each blank data point and, for tenants that saved a
+// Slack incoming webhook, posts the same reminders there. It needs the table
+// and the credential key (to open the webhooks) and:
+//
+//	OPSVISION_SMTP_ADDR      host:port of the SMTP server product email goes
+//	                     through (required). Port 465 uses TLS at connect;
+//	                     any other port must offer STARTTLS
+//	OPSVISION_SMTP_FROM      sender address of the emails (required)
+//	OPSVISION_SMTP_USERNAME  SMTP sign-in (optional; with the password)
+//	OPSVISION_SMTP_PASSWORD  SMTP password (a secret; never logged)
+//
+// The SMTP variables apply only to the scheduler; any of them elsewhere
+// refuses to start. This is product email, separate from the operations
+// alarm topic.
+//
 // With neither credential key set, saving an assistant API key answers 503
 // assistant_unavailable; keys are never stored unencrypted. A malformed
 // OPSVISION_CREDENTIAL_KEY or OPSVISION_ASSISTANT_BASE_URL refuses to start.
@@ -74,6 +93,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -93,6 +113,7 @@ import (
 	"opsvision/internal/auth"
 	"opsvision/internal/httpapi"
 	"opsvision/internal/lambdahttp"
+	"opsvision/internal/notify"
 	"opsvision/internal/objects"
 	"opsvision/internal/store"
 	"opsvision/internal/store/dynamostore"
@@ -109,6 +130,7 @@ const (
 	eventSourceAPIGateway = "apigateway"
 	eventSourceALB        = "alb"
 	eventSourceSQS        = "sqs"
+	eventSourceScheduler  = "scheduler"
 )
 
 type appConfig struct {
@@ -133,6 +155,8 @@ type appConfig struct {
 	CredentialKey      []byte
 	AssistantBaseURL   string // "" is the provider default
 	AssistantQueueURL  string // "" leaves the assistant without a queue
+
+	SMTP notify.SMTPConfig // set only for the scheduler
 }
 
 // loadConfig reads the configuration from getenv. The auth mode is checked
@@ -145,9 +169,9 @@ func loadConfig(getenv func(string) string) (appConfig, error) {
 	switch eventSource {
 	case "":
 		eventSource = eventSourceAPIGateway
-	case eventSourceAPIGateway, eventSourceALB, eventSourceSQS:
+	case eventSourceAPIGateway, eventSourceALB, eventSourceSQS, eventSourceScheduler:
 	default:
-		return appConfig{}, fmt.Errorf("refusing to start: OPSVISION_EVENT_SOURCE must be %s, %s or %s", eventSourceAPIGateway, eventSourceALB, eventSourceSQS)
+		return appConfig{}, fmt.Errorf("refusing to start: OPSVISION_EVENT_SOURCE must be %s, %s, %s or %s", eventSourceAPIGateway, eventSourceALB, eventSourceSQS, eventSourceScheduler)
 	}
 	c := appConfig{
 		EventSource:    eventSource,
@@ -175,6 +199,9 @@ func loadConfig(getenv func(string) string) (appConfig, error) {
 		return appConfig{}, err
 	}
 	if err := loadAssistant(getenv, &c); err != nil {
+		return appConfig{}, err
+	}
+	if err := loadSMTP(getenv, &c); err != nil {
 		return appConfig{}, err
 	}
 
@@ -303,6 +330,46 @@ func loadAssistant(getenv func(string) string, c *appConfig) error {
 	return nil
 }
 
+// loadSMTP reads the product email settings into c. The scheduler needs them;
+// any other event source refuses to start with one set, as configuration
+// drift. A malformed address or a half sign-in refuses to start.
+func loadSMTP(getenv func(string) string, c *appConfig) error {
+	cfg := notify.SMTPConfig{
+		Addr:     getenv("OPSVISION_SMTP_ADDR"),
+		From:     getenv("OPSVISION_SMTP_FROM"),
+		Username: getenv("OPSVISION_SMTP_USERNAME"),
+		Password: getenv("OPSVISION_SMTP_PASSWORD"),
+	}
+	set := cfg != notify.SMTPConfig{}
+	if c.EventSource != eventSourceScheduler {
+		if set {
+			return errors.New("refusing to start: the OPSVISION_SMTP_* settings apply only with OPSVISION_EVENT_SOURCE=scheduler")
+		}
+		return nil
+	}
+	if cfg.Addr == "" || cfg.From == "" {
+		return errors.New("refusing to start: OPSVISION_SMTP_ADDR and OPSVISION_SMTP_FROM are required with OPSVISION_EVENT_SOURCE=scheduler")
+	}
+	if _, err := notify.NewSMTP(cfg); err != nil {
+		return fmt.Errorf("refusing to start: OPSVISION_SMTP_*: %w", err)
+	}
+	c.SMTP = cfg
+	return nil
+}
+
+// newEmail returns the product email sender cfg selects, or nil when there is
+// no SMTP configuration (every event source but the scheduler).
+func newEmail(cfg appConfig) notify.Email {
+	if cfg.SMTP.Addr == "" {
+		return nil
+	}
+	e, err := notify.NewSMTP(cfg.SMTP)
+	if err != nil {
+		return nil // loadConfig has already checked it
+	}
+	return e
+}
+
 // newSealer returns the sealer for assistant credentials that cfg selects: KMS
 // (with the client newKMS builds), the local AES key, or none.
 func newSealer(cfg appConfig, newKMS func() assistant.KMSAPI) (assistant.Sealer, error) {
@@ -394,6 +461,8 @@ func newServer(cfg appConfig, st store.Store, objs objects.Store, sealer assista
 		Sealer:    sealer,
 		Provider:  assistant.NewHTTPProvider(cfg.AssistantBaseURL, nil),
 		Queue:     queue,
+		Email:     newEmail(cfg),
+		Slack:     notify.NewSlack(),
 		AppOrigin: cfg.AllowedOrigin,
 	})
 }
@@ -406,6 +475,18 @@ func newWorker(cfg appConfig, st store.Store, objs objects.Store, sealer assista
 		return nil, err
 	}
 	return assistant.SQSHandler(runner.Run), nil
+}
+
+// newScheduler is the reminder job's handler: any scheduled event runs the
+// day's close reminders. It logs counts only. A failed run returns an error,
+// so the schedule's retry runs it again; what was sent is not sent twice.
+func newScheduler(cfg appConfig, st store.Store, sealer assistant.Sealer) func(context.Context, json.RawMessage) error {
+	srv := newServer(cfg, st, nil, sealer, nil)
+	return func(ctx context.Context, _ json.RawMessage) error {
+		res, err := srv.RunReminders(ctx)
+		slog.Info("close reminders run", "emails", res.Emails, "slackPosts", res.SlackPosts, "alreadySent", res.Skipped, "failed", res.Failed)
+		return err
+	}
 }
 
 // isAPIPath reports whether p belongs to the API rather than the web app.
@@ -440,6 +521,13 @@ func run(ctx context.Context) error {
 			return err
 		}
 		lambda.StartWithOptions(worker, lambda.WithContext(ctx))
+		return nil
+	}
+	if cfg.EventSource == eventSourceScheduler {
+		if sealer == nil {
+			slog.Warn("no credential key is set; reminders go by email only, never to Slack")
+		}
+		lambda.StartWithOptions(newScheduler(cfg, st, sealer), lambda.WithContext(ctx))
 		return nil
 	}
 	var queue assistant.Queue

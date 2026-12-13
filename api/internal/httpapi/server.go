@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -22,6 +23,7 @@ import (
 	"opsvision/internal/assistant"
 	"opsvision/internal/auth"
 	"opsvision/internal/domain"
+	"opsvision/internal/notify"
 	"opsvision/internal/objects"
 	"opsvision/internal/period"
 	"opsvision/internal/store"
@@ -58,6 +60,11 @@ type Deps struct {
 	// without Sealer or Provider) asking SAM answers 503
 	// assistant_unavailable.
 	Queue assistant.Queue
+	// Email and Slack deliver product notifications (see RunReminders). Without
+	// Slack, testing a saved webhook answers 503 notifications_unavailable;
+	// without Email, RunReminders sends no email.
+	Email notify.Email
+	Slack notify.Slack
 	// AppOrigin is the web app's origin (https://app.example), when known.
 	// SAM's answers may link to its host; without it only paths in the app
 	// stay links.
@@ -66,15 +73,18 @@ type Deps struct {
 
 // Server implements StrictServerInterface.
 type Server struct {
-	store    store.Store
-	objects  objects.Store
-	calendar func(domain.Tenant) period.Calendar
-	now      func() time.Time
-	newID    func() string
-	sealer   assistant.Sealer
-	provider assistant.Provider
-	queue    assistant.Queue
-	appHosts []string
+	store     store.Store
+	objects   objects.Store
+	calendar  func(domain.Tenant) period.Calendar
+	now       func() time.Time
+	newID     func() string
+	sealer    assistant.Sealer
+	provider  assistant.Provider
+	queue     assistant.Queue
+	email     notify.Email
+	slack     notify.Slack
+	appOrigin string
+	appHosts  []string
 }
 
 var _ StrictServerInterface = (*Server)(nil)
@@ -86,15 +96,18 @@ func NewServer(d Deps) *Server {
 		panic("httpapi: Deps.Store is required")
 	}
 	s := &Server{
-		store:    d.Store,
-		objects:  d.Objects,
-		calendar: d.Calendar,
-		now:      d.Now,
-		newID:    d.NewID,
-		sealer:   d.Sealer,
-		provider: d.Provider,
-		queue:    d.Queue,
-		appHosts: originHosts(d.AppOrigin),
+		store:     d.Store,
+		objects:   d.Objects,
+		calendar:  d.Calendar,
+		now:       d.Now,
+		newID:     d.NewID,
+		sealer:    d.Sealer,
+		provider:  d.Provider,
+		queue:     d.Queue,
+		email:     d.Email,
+		slack:     d.Slack,
+		appOrigin: strings.TrimRight(d.AppOrigin, "/"),
+		appHosts:  originHosts(d.AppOrigin),
 	}
 	if s.calendar == nil {
 		s.calendar = func(t domain.Tenant) period.Calendar {

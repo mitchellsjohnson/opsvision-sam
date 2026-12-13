@@ -142,6 +142,9 @@ These operations are not tools:
   `updateMember`, `createOperatorTenant`, `putAssistantSettings`): these
   changes outlive the request that makes them, so only the web app can make
   them. A request made with an access token gets 403.
+- **The Slack webhook** (`getSlackWebhook`, `putSlackWebhook`,
+  `deleteSlackWebhook`, `testSlackWebhook`): the webhook URL is a secret, and
+  saving one outlives the call, so manage it in the web app.
 - **Your assistant key** (`getMyAssistantCredential`,
   `putMyAssistantCredential`, `deleteMyAssistantCredential`): a key handled
   by a tool would land in the model's context, so set it in the web app. A

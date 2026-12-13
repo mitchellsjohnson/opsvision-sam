@@ -661,3 +661,75 @@ func TestServerAppHostsFromAllowedOrigin(t *testing.T) {
 		}
 	}
 }
+
+func schedulerEnv() map[string]string {
+	e := validEnv()
+	e["OPSVISION_EVENT_SOURCE"] = "scheduler"
+	e["OPSVISION_SMTP_ADDR"] = "smtp.example.test:587"
+	e["OPSVISION_SMTP_FROM"] = "close@example.test"
+	return e
+}
+
+func TestLoadConfigScheduler(t *testing.T) {
+	e := schedulerEnv()
+	e["OPSVISION_SMTP_USERNAME"] = "mailer"
+	e["OPSVISION_SMTP_PASSWORD"] = "not-a-real-password"
+	cfg, err := loadConfig(env(e))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.EventSource != "scheduler" || cfg.SMTP.Addr != "smtp.example.test:587" || cfg.SMTP.From != "close@example.test" || cfg.SMTP.Username != "mailer" {
+		t.Errorf("cfg = %+v", cfg.SMTP)
+	}
+	if newEmail(cfg) == nil {
+		t.Error("no email sender for the scheduler")
+	}
+
+	for name, tc := range map[string]struct{ key, value string }{
+		"no address":  {"OPSVISION_SMTP_ADDR", ""},
+		"no sender":   {"OPSVISION_SMTP_FROM", ""},
+		"bad address": {"OPSVISION_SMTP_ADDR", "smtp.example.test"},
+		"bad sender":  {"OPSVISION_SMTP_FROM", "Ops <close@example.test>"},
+		"half login":  {"OPSVISION_SMTP_PASSWORD", "x"},
+	} {
+		e := schedulerEnv()
+		e[tc.key] = tc.value
+		if tc.value == "" {
+			delete(e, tc.key)
+		}
+		_, err := loadConfig(env(e))
+		if err == nil || !strings.Contains(err.Error(), "refusing to start") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+		if err != nil && strings.Contains(err.Error(), "not-a-real-password") {
+			t.Errorf("%s: the error has the password", name)
+		}
+	}
+
+	// The SMTP settings outside the scheduler are drift.
+	for _, src := range []string{"", "alb", "sqs"} {
+		e := schedulerEnv()
+		if src == "" {
+			delete(e, "OPSVISION_EVENT_SOURCE")
+		} else {
+			e["OPSVISION_EVENT_SOURCE"] = src
+		}
+		if _, err := loadConfig(env(e)); err == nil || !strings.Contains(err.Error(), "OPSVISION_SMTP") {
+			t.Errorf("source %q with SMTP settings: err = %v", src, err)
+		}
+	}
+	if cfg, err := loadConfig(env(validEnv())); err != nil || newEmail(cfg) != nil {
+		t.Errorf("no SMTP settings: %v", err)
+	}
+}
+
+func TestSchedulerRunsReminders(t *testing.T) {
+	cfg, err := loadConfig(env(schedulerEnv()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := newScheduler(cfg, memstore.New(), nil)
+	if err := run(context.Background(), []byte(`{"source":"aws.events"}`)); err != nil {
+		t.Errorf("a run over no tenants: %v", err)
+	}
+}

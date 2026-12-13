@@ -95,6 +95,8 @@ type tenantData struct {
 	rcas            map[rcaKey]domain.CellRCA
 	closeConfigs    map[string]domain.CloseConfig
 	locks           map[lockKey]domain.PeriodLock
+	slackWebhook    *domain.SlackWebhook
+	reminders       map[string]time.Time
 }
 
 type snapshotKey struct{ recordType, id string }

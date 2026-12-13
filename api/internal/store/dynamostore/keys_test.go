@@ -100,6 +100,8 @@ func TestKeys(t *testing.T) {
 		{"period lock SK", periodLockSK("sc1", period.Period{Grain: period.Month, FY: 2026, Index: 10}), "LOCK#sc1#2026-M10"},
 		{"period lock SK single digit month", periodLockSK("sc1", m), "LOCK#sc1#2026-M03"},
 		{"period lock SK prefix", periodLockPrefix("sc1"), "LOCK#sc1#"},
+		{"slack webhook SK", skSlackWebhook, "SLACKWEBHOOK"},
+		{"reminder sent SK", reminderSentSK("sc1#2026-M10#due#email#u1"), "REMINDERSENT#sc1#2026-M10#due#email#u1"},
 	}
 	for _, c := range cases {
 		if c.got != c.want {
@@ -110,24 +112,25 @@ func TestKeys(t *testing.T) {
 
 func TestSKPrefixes(t *testing.T) {
 	cases := map[string]string{
-		prefixMember:      "MEMBER#",
-		prefixLevel:       "LEVEL#",
-		prefixUnit:        "UNIT#",
-		prefixMove:        "MOVE#",
-		prefixKind:        "KIND#",
-		prefixItem:        "ITEM#",
-		prefixScorecard:   "SC#",
-		prefixTemplate:    "TEMPLATE#",
-		prefixPoint:       "DP#",
-		prefixOverride:    "OV#",
-		prefixRecType:     "RTYPE#",
-		prefixSnapshot:    "SNAP#",
-		prefixRecordRev:   "R#",
-		prefixLayout:      "LAYOUT#",
-		prefixLayoutDef:   "LAYOUTDEFAULT#",
-		prefixPreferences: "PREFS#",
-		prefixCloseConfig: "CLOSECFG#",
-		prefixPeriodLock:  "LOCK#",
+		prefixMember:       "MEMBER#",
+		prefixLevel:        "LEVEL#",
+		prefixUnit:         "UNIT#",
+		prefixMove:         "MOVE#",
+		prefixKind:         "KIND#",
+		prefixItem:         "ITEM#",
+		prefixScorecard:    "SC#",
+		prefixTemplate:     "TEMPLATE#",
+		prefixPoint:        "DP#",
+		prefixOverride:     "OV#",
+		prefixRecType:      "RTYPE#",
+		prefixSnapshot:     "SNAP#",
+		prefixRecordRev:    "R#",
+		prefixLayout:       "LAYOUT#",
+		prefixLayoutDef:    "LAYOUTDEFAULT#",
+		prefixPreferences:  "PREFS#",
+		prefixCloseConfig:  "CLOSECFG#",
+		prefixPeriodLock:   "LOCK#",
+		prefixReminderSent: "REMINDERSENT#",
 	}
 	for got, want := range cases {
 		if got != want {

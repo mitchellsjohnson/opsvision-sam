@@ -22,6 +22,9 @@ The variables group into modes:
   function, usually behind an Application Load Balancer.
 - **Assistant**: a credential key lets members save their own model
   provider API key for SAM, the in-app assistant.
+- **Close reminders**: a scheduled function (`OPSVISION_EVENT_SOURCE=scheduler`)
+  emails the owners of blank data points and, when a tenant saved a Slack
+  incoming webhook, posts the same reminders there.
 
 ## Variables
 
@@ -94,12 +97,53 @@ need the queue URL), runs each turn:
 - Permissions: read and write the table, `kms:Decrypt` (or nothing, with the
   AES key), and outbound https to the provider.
 
+### Close reminders
+
+Product email and Slack posts for the monthly close (spec section 6.2). This
+is separate from the operations alarm topic that tells developers a
+deployment is unhealthy.
+
+A third function from the same zip, with `OPSVISION_EVENT_SOURCE=scheduler`,
+runs the reminders. Invoke it once a day with an EventBridge schedule; the
+event's content is ignored. The function needs the same table, uploads bucket
+and Auth0 settings as the API, the credential key (to open tenants' Slack
+webhooks; without one, reminders go by email only), and:
+
+| Variable | Required | Default | Notes |
+|----------|----------|---------|-------|
+| `OPSVISION_SMTP_ADDR` | yes | none | `host:port` of the SMTP server, for example `smtp.example.test:587`. Port 465 uses TLS from the first byte; any other port must offer STARTTLS (required, with certificate checks) unless the host is a loopback address. |
+| `OPSVISION_SMTP_FROM` | yes | none | The sender's address, for example `close@example.test`. A bare address, with no display name. |
+| `OPSVISION_SMTP_USERNAME` | no | none | SMTP sign-in (PLAIN, over TLS only). Set with the password. |
+| `OPSVISION_SMTP_PASSWORD` | no | none | The SMTP password. A secret: keep it in a secret store, and it is never logged. |
+
+The SMTP variables belong to the scheduler only; setting one on another
+function refuses to start. The function needs outbound access to the SMTP
+server and to `hooks.slack.com` (https).
+
+**Schedule.** A reminder follows the due date the due rule gives (for example
+the 8th business day after month end). A blank, owned data point is
+reminded at three stages, once each: the business day before it is due, on the
+due date, and the first business day after it, through the fifth (overdue). Each owner gets
+one email per due date and stage listing their blank numbers. A locked month
+sends nothing. Running the function again the same day sends nothing twice: a
+record of each sent reminder is kept in the table, and a send that failed is
+retried by the next run.
+
+**Slack.** A tenant admin saves an incoming webhook under Admin, Notifications.
+Only `https://hooks.slack.com/services/...` and
+`https://hooks.slack-gov.com/services/...` URLs are accepted, so a saved URL
+cannot point at an internal address; connections also refuse any address that
+is not public. The URL is a secret: it is encrypted at rest with the
+credential key (encryption context `{tenant, purpose: slack-webhook}`), never
+returned by the API (only its host and last 4 characters), and never logged.
+The API function also needs outbound https to Slack for the Test button.
+
 ## Startup refusals
 
 The function refuses to start when:
 
 - `OPSVISION_AUTH_MODE` is not exactly `auth0`.
-- `OPSVISION_EVENT_SOURCE` is set to anything but `apigateway`, `alb` or `sqs`.
+- `OPSVISION_EVENT_SOURCE` is set to anything but `apigateway`, `alb`, `sqs` or `scheduler`.
 - `TABLE_NAME`, `UPLOADS_BUCKET`, `AUTH0_DOMAIN` or `AUTH0_AUDIENCE` is
   missing.
 - `OPSVISION_TRUSTED_SUB_PREFIXES`, `OPSVISION_BOOTSTRAP_ADMINS` or
@@ -124,6 +168,10 @@ The function refuses to start when:
   32 bytes.
 - `OPSVISION_ASSISTANT_BASE_URL` or `OPSVISION_ASSISTANT_QUEUE_URL` is not an
   https URL, or has user info, a query or a fragment.
+- Any `OPSVISION_SMTP_*` variable is set when `OPSVISION_EVENT_SOURCE` is not
+  `scheduler`; or with the scheduler, `OPSVISION_SMTP_ADDR` or
+  `OPSVISION_SMTP_FROM` is missing or malformed, or only one of the username
+  and password is set.
 
 Development sign-in and the `/dev/*` routes never exist in this function,
 whatever the configuration.
