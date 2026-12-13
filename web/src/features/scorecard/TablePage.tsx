@@ -12,7 +12,7 @@ import {
   type MouseEvent,
 } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
-import { useMe, useScorecards, useView } from '../../api/queries'
+import { useExportWorkbook, useMe, useOrgUnits, useScorecards, useView } from '../../api/queries'
 import type { components } from '../../api/schema'
 import { useShellDock } from '../../shell/ShellDock'
 import { usePeriodState } from '../../shell/usePeriodState'
@@ -28,9 +28,12 @@ import {
   sliceTableWindow,
   type Column,
 } from './columns'
+import { downloadBlob } from './exports'
 import { overrideSentence, shortDate } from './format'
 import { periodWindowSize, windowStart } from './logic/window'
+import { XLSX_TYPE } from '../admin/importModel'
 import { cellKey, groupRows } from './viewHelpers'
+import { tableSheets, toApiSheets, workbookFileName } from './workbook'
 import { useScorecardViewRequest } from './viewRequest'
 
 type Schemas = components['schemas']
@@ -451,6 +454,43 @@ export function TablePage({
 
   const { grouped, singles } = groupOverrides(overrideEntries)
 
+  const orgUnits = useOrgUnits()
+  const exportWorkbook = useExportWorkbook()
+  const downloadExcel = () => {
+    if (!view.data) return
+    let category = ''
+    const rows: { category: string; row: ViewRow }[] = []
+    const emptyMetrics: string[] = []
+    for (const entry of gridRows) {
+      if (entry.category !== undefined) category = entry.category
+      else if (entry.metricEmpty && entry.row) emptyMetrics.push(entry.row.metricName)
+      else if (entry.row) rows.push({ category, row: entry.row })
+    }
+    const shown = new Set(rows.map((r) => `${r.row.metricKey}|${r.row.subjectId}`))
+    const scopeLabel =
+      period.scope === ''
+        ? `All of ${me.data?.tenant?.name ?? 'the company'}`
+        : (orgUnits.data?.units.find((u) => u.id === period.scope)?.name ?? 'Selected unit')
+    const sheets = tableSheets({
+      scorecardName,
+      period: period.period,
+      scopeLabel,
+      columns: displayColumns,
+      rows,
+      filters: onlyOffTrack ? ['Only off track'] : [],
+      emptyMetrics,
+      overrides: overrideEntries
+        .filter((o) => shown.has(`${o.row.metricKey}|${o.row.subjectId}`) && windowKeys.has(o.column.key))
+        .map((o) => ({ row: o.row, column: o.column, text: overrideSentence(o.cell.override!) })),
+      scale,
+      exportedOn: new Date().toISOString().slice(0, 10),
+    })
+    exportWorkbook.mutate(
+      { fileName: workbookFileName(`${scorecardName} table`, period.period), sheets: toApiSheets(sheets) },
+      { onSuccess: ({ blob, fileName }) => downloadBlob(fileName, XLSX_TYPE, blob) },
+    )
+  }
+
   const moveFocus = useCallback(
     (dr: number, dc: number) => {
       if (flatDataRows.length === 0 || displayColumns.length === 0) return
@@ -757,7 +797,25 @@ export function TablePage({
         >
           Expand
         </button>
+        <button
+          type="button"
+          className="rounded-md border border-ink/30 bg-white px-2 py-1 text-sm disabled:opacity-50"
+          disabled={!view.data || view.data.rows.length === 0 || exportWorkbook.isPending}
+          onClick={downloadExcel}
+        >
+          Download Excel
+        </button>
       </div>
+      {exportWorkbook.isPending && (
+        <p role="status" className="mb-2 text-sm text-ink/80">
+          Building the Excel file…
+        </p>
+      )}
+      {exportWorkbook.isError && (
+        <p role="alert" className="mb-2 text-sm text-status-r">
+          Could not build the Excel file: {exportWorkbook.error.message}
+        </p>
+      )}
 
       {body}
 

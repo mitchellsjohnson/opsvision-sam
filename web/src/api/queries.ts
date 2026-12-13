@@ -273,6 +273,18 @@ export function useDownloadEntryTemplate(sc: string) {
   })
 }
 
+export function useExportWorkbook() {
+  const api = useApi()
+  return useMutation({
+    mutationFn: async (body: components['schemas']['WorkbookExport']) => {
+      const { data, response } = await api.POST('/exports/workbook', { body, parseAs: 'blob' })
+      if (data === undefined) throw await apiErrorFromResponse(response)
+      const fileName = attachmentName(response.headers.get('Content-Disposition')) ?? `${body.fileName}.xlsx`
+      return { blob: data, fileName }
+    },
+  })
+}
+
 export function useCreateEntryImport(sc: string) {
   const api = useApi()
   return useMutation({

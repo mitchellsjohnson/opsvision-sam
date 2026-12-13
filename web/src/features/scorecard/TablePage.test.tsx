@@ -1,9 +1,9 @@
 import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { http, HttpResponse } from 'msw'
+import { describe, expect, it, vi } from 'vitest'
 import type { components } from '../../api/schema'
-import { server } from '../../test/server'
+import { API, server } from '../../test/server'
 import { renderApp } from '../../test/utils'
 import { buildView, viewHandlers } from '../../test/viewFixtures'
 import { LEGACY_OVERRIDE_REASON } from './columns'
@@ -220,5 +220,33 @@ describe('TablePage', () => {
         .filter(Boolean)
       expect(letters).toHaveLength(6)
     })
+  })
+})
+
+describe('TablePage Excel export', () => {
+  it('sends the shown periods, scope, filters and footnotes, then downloads the file', async () => {
+    const posted: { fileName: string; sheets: { name: string; rows: { text?: string; number?: number }[][] }[] }[] = []
+    server.use(
+      http.post(`${API}/v1/exports/workbook`, async ({ request }) => {
+        posted.push((await request.json()) as (typeof posted)[number])
+        return new HttpResponse(new Uint8Array([80, 75, 3, 4]), {
+          headers: { 'Content-Disposition': 'attachment; filename="Main scorecard table 2026-M10.xlsx"' },
+        })
+      }),
+    )
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:table')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    renderTable()
+    await screen.findByRole('grid')
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Download Excel' }))
+    await vi.waitFor(() => expect(click).toHaveBeenCalled())
+    expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('Main scorecard table 2026-M10.xlsx')
+    const sheet = posted[0]!.sheets[0]!
+    expect(sheet.name).toBe('Table')
+    const text = sheet.rows.map((r) => r.map((c) => c.text ?? c.number ?? '').join('|'))
+    expect(text).toContain('Selected period|2026-M10')
+    expect(text).toContain('Filters|None')
+    expect(text.some((l) => l.includes('On-time delivery'))).toBe(true)
   })
 })

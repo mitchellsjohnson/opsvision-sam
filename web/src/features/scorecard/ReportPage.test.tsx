@@ -344,6 +344,48 @@ describe('ReportPage', () => {
     expect(created[0]!.type).toBe('application/pdf')
   })
 
+  it('downloads an Excel workbook built by the API from the report\'s sheets', async () => {
+    const posted: { fileName: string; sheets: { name: string; rows: unknown[][] }[] }[] = []
+    server.use(
+      http.post(`${API}/v1/exports/workbook`, async ({ request }) => {
+        posted.push((await request.json()) as (typeof posted)[number])
+        return new HttpResponse(new Uint8Array([80, 75, 3, 4]), {
+          headers: {
+            'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition': 'attachment; filename="Main scorecard 2026-M10.xlsx"',
+          },
+        })
+      }),
+    )
+    const created: Blob[] = []
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => {
+      created.push(b as Blob)
+      return 'blob:report'
+    })
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    renderReport()
+    await screen.findByRole('heading', { name: 'Needs attention', level: 2 })
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Download Excel' }))
+    await waitFor(() => expect(click).toHaveBeenCalled())
+    expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('Main scorecard 2026-M10.xlsx')
+    expect(created[0]!.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    expect(posted[0]!.fileName).toBe('Main scorecard 2026-M10')
+    expect(posted[0]!.sheets.map((x) => x.name).slice(0, 3)).toEqual(['Summary', 'Metrics', 'Table'])
+  })
+
+  it('says so when the Excel file cannot be built', async () => {
+    server.use(
+      http.post(`${API}/v1/exports/workbook`, () =>
+        HttpResponse.json({ error: { code: 'invalid', message: 'too many rows' } }, { status: 400 }),
+      ),
+    )
+    renderReport()
+    await screen.findByRole('heading', { name: 'Needs attention', level: 2 })
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Download Excel' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not build the Excel file')
+  })
+
   it('View live switches the URL to the live report', async () => {
     renderReport(ROUTE, { document: published, months: publishedMonths })
     await userEvent.setup().click(await screen.findByRole('button', { name: 'View live' }))
@@ -424,7 +466,7 @@ describe('ReportPage on phones', () => {
     expect((await axe(container)).violations).toEqual([])
   })
 
-  it('offers one Download menu with PowerPoint and PDF', async () => {
+  it('offers one Download menu with PowerPoint, Excel and PDF', async () => {
     const created: Blob[] = []
     vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => {
       created.push(b as Blob)
@@ -439,7 +481,7 @@ describe('ReportPage on phones', () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Download' }))
     const menu = await screen.findByRole('menu')
-    expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['PowerPoint (.pptx)', 'PDF'])
+    expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['PowerPoint (.pptx)', 'Excel (.xlsx)', 'PDF'])
     await user.click(within(menu).getByRole('menuitem', { name: 'PDF' }))
     await waitFor(() => expect(click).toHaveBeenCalled())
     expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('Main scorecard 2026-M10.pdf')
