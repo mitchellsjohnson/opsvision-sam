@@ -78,7 +78,7 @@ describe('applyLayout', () => {
       },
     )
     const saved = [
-      { id: 'widget:health', size: 'wide' as const, hidden: false },
+      { id: 'widget:summary', size: 'wide' as const, hidden: false },
       { id: 'metric:removed', size: 'small' as const, hidden: false },
       { id: 'section:delivery', size: 'wide' as const, hidden: false },
       { id: 'metric:on_time', size: 'small' as const, hidden: false },
@@ -98,14 +98,14 @@ describe('applyLayout', () => {
       b: [{ key: 'm2' }],
     })
     const saved = [
-      { id: 'widget:health', size: 'wide' as const, hidden: false },
+      { id: 'widget:summary', size: 'wide' as const, hidden: false },
       { id: 'section:a', size: 'wide' as const, hidden: false },
-      { id: 'metric:m1', size: 'small' as const, hidden: false },
+      { id: 'metric:m1', size: 'wide' as const, hidden: false },
     ]
     const merged = applyLayout(fallback, saved)
     const ids = merged.map((i) => i.id)
     const lastSavedIdx = ids.findIndex((id) => id === 'metric:m1')
-    expect(ids.indexOf('widget:needs')).toBeGreaterThan(lastSavedIdx)
+    expect(ids.indexOf('widget:unreported')).toBeGreaterThan(lastSavedIdx)
     expect(ids.indexOf('section:b')).toBeGreaterThan(lastSavedIdx)
     expect(ids.indexOf('metric:m2')).toBeGreaterThan(ids.indexOf('section:b'))
     expect(ids.slice(0, saved.length)).toEqual(saved.map((i) => i.id))

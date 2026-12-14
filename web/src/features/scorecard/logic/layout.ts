@@ -18,16 +18,13 @@ export function defaultLayout(
   categories: LayoutCategory[],
   metricsByCategory: Record<string, LayoutMetric[]>,
 ): LayoutItem[] {
-  const items: LayoutItem[] = [
-    layoutItem('widget:health', 'wide'),
-    layoutItem('widget:ribbon', 'wide'),
-    layoutItem('widget:needs', 'wide'),
-  ]
+  const items: LayoutItem[] = [layoutItem('widget:summary', 'wide')]
   for (const category of categories) {
     items.push(layoutItem(`section:${category.id}`, 'wide'))
     const metrics = metricsByCategory[category.id] ?? []
+    const tileSize: LayoutItem['size'] = metrics.length === 1 ? 'wide' : 'small'
     for (const metric of metrics) {
-      items.push(layoutItem(`metric:${metric.key}`, 'small'))
+      items.push(layoutItem(`metric:${metric.key}`, tileSize))
     }
   }
   items.push(layoutItem('widget:unreported', 'wide'))

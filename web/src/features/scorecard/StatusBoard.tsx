@@ -242,6 +242,12 @@ export interface StatusBoardProps {
   isAdmin?: boolean
   /** Every category in order, so one a filter leaves without rows still shows, reading `none match`; from the rows when absent. */
   categories?: { id: string; name: string }[]
+  /** Secondary context beside the heading, e.g. `Nov 2026 · 12-month status`. */
+  subtitle?: string
+  /** Optional action beside the legend, e.g. a link to write/edit the month's executive summary. */
+  headerAction?: ReactNode
+  /** Optional executive narrative rendered above the status grid inside the same card. */
+  narrative?: ReactNode
 }
 
 /**
@@ -316,7 +322,19 @@ function useStuckMark(ref: RefObject<HTMLElement | null>) {
  * color: the best status is a soft tint, the worst a solid fill. One tab
  * stop; arrow keys move between cells and Enter opens the metric.
  */
-export function StatusBoard({ label, columns, rows, scale, onOpen, onWhy, isAdmin = false, categories: allCategories }: StatusBoardProps) {
+export function StatusBoard({
+  label,
+  subtitle,
+  headerAction,
+  narrative,
+  columns,
+  rows,
+  scale,
+  onOpen,
+  onWhy,
+  isAdmin = false,
+  categories: allCategories,
+}: StatusBoardProps) {
   const headingId = useId()
   const noteId = useId()
   const [measure, width] = useElementWidth<HTMLDivElement>()
@@ -496,18 +514,23 @@ export function StatusBoard({ label, columns, rows, scale, onOpen, onWhy, isAdmi
           <h2 id={headingId} className="text-base font-semibold text-accent-deep">
             {label}
           </h2>
+          {subtitle && <span className="text-xs text-ink/70">{subtitle}</span>}
           {reduced && (
             <span id={noteId} className="text-xs text-ink/70">
               Last {layout.count} of {columns.length} {columnUnit(columns[0], columns.length)}
             </span>
           )}
         </div>
-        <Legend
-          scale={scale}
-          unrated={rows.some((r) => r.cells.slice(offset).some((c) => c.kind === 'unrated'))}
-          notDue={rows.some((r) => r.cells.slice(offset).some((c) => c.kind === 'notDue'))}
-        />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <Legend
+            scale={scale}
+            unrated={rows.some((r) => r.cells.slice(offset).some((c) => c.kind === 'unrated'))}
+            notDue={rows.some((r) => r.cells.slice(offset).some((c) => c.kind === 'notDue'))}
+          />
+          {headerAction}
+        </div>
       </div>
+      {narrative && <div className="mt-3 border-b border-ink/10 pb-3">{narrative}</div>}
       <div ref={measure} className="mt-3 min-w-0">
         <div className={clsx('relative isolate', inline ? 'w-full' : 'w-fit')}>
           {layout.cellWidth && (

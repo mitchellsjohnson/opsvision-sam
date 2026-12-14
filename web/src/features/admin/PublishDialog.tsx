@@ -24,13 +24,14 @@ function PublishForm({
   const publish = usePublishVersion(sc)
   const { formRef, focusErrors } = useFocusOnError()
   const [month, setMonth] = useState(defaultMonth ?? addMonths(now, 1))
+  const [replace, setReplace] = useState(false)
   const [messages, setMessages] = useState<string[]>([])
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     setMessages([])
     try {
-      const res = await publish.mutateAsync({ v: version.id, effectiveFrom: month })
+      const res = await publish.mutateAsync({ v: version.id, effectiveFrom: month, replace: replace || undefined })
       const done = `Published ${version.name}, effective ${labelOfMonth(month, fiscal)}`
       // The publish stands even when recalculating failed; say so rather than claim success.
       if (res.recalculationError) {
@@ -63,6 +64,15 @@ function PublishForm({
         options={monthOptions(now, fiscal, defaultMonth)}
         onChange={(e) => setMonth(e.target.value)}
       />
+      <label className="flex items-start gap-2 text-sm text-ink/90">
+        <input
+          type="checkbox"
+          className="mt-1"
+          checked={replace}
+          onChange={(e) => setReplace(e.target.checked)}
+        />
+        <span>Replace an existing published version effective from this month (marks the prior version superseded).</span>
+      </label>
       <FormError messages={messages} />
       <FormActions submitLabel="Publish" pending={publish.isPending} onCancel={close} />
     </form>

@@ -107,20 +107,6 @@ function renderUptime(route = ROUTE) {
   return renderApp(<App />, { route })
 }
 
-/** Appends company-only metrics in Delivery that have been Red (60%) all window. */
-function addRed(view: ScorecardView, count: number) {
-  const base = view.rows.find((r) => r.metricKey === 'on_time_pct' && r.subjectId === 'root')!
-  for (let i = 1; i <= count; i++) {
-    const key = `red_${i}`
-    view.rows.push({
-      ...base,
-      metricKey: key,
-      metricName: `Red metric ${i}`,
-      cells: base.cells.map((c) => ({ ...c, metricKey: key, value: 60, display: '60.0%', status: 'R', change: null, changeKind: '' })),
-    })
-  }
-}
-
 afterEach(() => {
   // @ts-expect-error matchMedia is absent in jsdom; tests that need it add it.
   delete window.matchMedia
@@ -154,9 +140,6 @@ describe('OverviewPage', () => {
     await waitFor(() => expect(statusCells().at(-1)!.getAttribute('aria-label')).toBe('On-time delivery, Oct 2026: Red, worst of 2 segments'))
     expect(boardRow.getAttribute('aria-label')).toBe('On-time delivery, Oct 2026: 70.0%, Red; worst Unit A; 1 of 2 Red')
     expect(within(boardRow).getByText('· 1 of 2 Red', { exact: false })).toBeTruthy()
-    expect(
-      within(within(screen.getByRole('region', { name: 'Needs attention' })).getByRole('listitem')).getByText('worst of 2 segments'),
-    ).toBeTruthy()
     const card = metricTile('On-time delivery')
     expect(within(card).getByText('Company total not reported; 2 segments reported')).toBeTruthy()
     // The value row leads with the worst segment (§7.6).
@@ -168,86 +151,26 @@ describe('OverviewPage', () => {
     expect(within(card).getByText('R')).toBeTruthy()
     expect(within(card).getByRole('button', { name: /Oct: 70\.0%/ })).toBeTruthy()
     expect(within(card).getByRole('button', { name: /Oct: 95\.0%/ })).toBeTruthy()
-    const health = screen.getByRole('region', { name: 'Health this month' })
-    expect(within(health).getByRole('button', { name: /^Red: 1 metric, up 1 since Sep$/ })).toBeTruthy()
   })
 
-  it('pressing Red leaves only Red metric tiles; pressing it again shows them all', async () => {
-    renderOverview(ROUTE, (view) => {
-      Object.assign(cellOf(view, 'on_time_pct', 'root', '2026-M10'), {
-        value: 60,
-        display: '60.0%',
-        status: 'R',
-        naReason: '',
-      })
-    })
-    await screen.findByRole('heading', { name: 'Overview', level: 1 })
-    const user = userEvent.setup()
-    const red = within(screen.getByRole('region', { name: 'Health this month' })).getByRole('button', { name: /^Red:/ })
-    await user.click(red)
-    expect(red.getAttribute('aria-pressed')).toBe('true')
-    expect(document.activeElement).toBe(red)
-    expect(screen.getByTestId('health-live').textContent).toBe('Showing 1 Red metric')
-    expect(metricTile('On-time delivery')).toBeTruthy()
-    expect(screen.queryByRole('article', { name: /Defect rate/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: /Clear health filter/ })).toBeNull()
-    await user.click(red)
-    expect(red.getAttribute('aria-pressed')).toBe('false')
-    expect(screen.getByRole('article', { name: /Defect rate/ })).toBeTruthy()
-  })
-
-  it('a Health filter shows where it was pressed: the board filters, empty sections go, and a Showing line clears it', async () => {
-    renderOverview(ROUTE, (view) => {
-      Object.assign(cellOf(view, 'on_time_pct', 'root', '2026-M10'), { value: 60, display: '60.0%', status: 'R', naReason: '' })
-    })
-    await screen.findByRole('heading', { name: 'Overview', level: 1 })
-    expect(screen.getByRole('heading', { name: 'Quality', level: 2 })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull()
-    const user = userEvent.setup()
-    const red = within(screen.getByRole('region', { name: 'Health this month' })).getByRole('button', { name: /^Red:/ })
-    await user.click(red)
-
-    const board = screen.getByRole('region', { name: '12-month status · Red only' })
-    expect(within(board).getAllByText('On-time delivery').length).toBeGreaterThan(0)
-    expect(within(board).queryByText('Defect rate')).toBeNull()
-    expect(screen.getByRole('heading', { name: 'Delivery', level: 2 })).toBeTruthy()
-    expect(screen.queryByRole('heading', { name: 'Quality', level: 2 })).toBeNull()
-    // The section with no Red tiles is gone; its board group stays, saying so.
-    expect(within(board).getByRole('rowheader', { name: /^Quality/ }).textContent).toBe('Quality · none match')
-    expect(within(board).getByRole('link', { name: 'Delivery' }).getAttribute('href')).toBe('#section-delivery')
-
-    const showAll = screen.getByRole('button', { name: 'Show all' })
-    expect(showAll.parentElement!.textContent).toBe('Showing 1 Red metric·Show all')
-    await user.click(showAll)
-    expect(red.getAttribute('aria-pressed')).toBe('false')
-    expect(document.activeElement).toBe(red)
-    expect(screen.getByRole('region', { name: '12-month status' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Quality', level: 2 })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull()
-  })
-
-  it('Health counts each metric once in the scale’s labels, with a proportion bar and the change since the prior month', async () => {
+  it('shows Summary up top with the month narrative and status table, without Health this month or Needs attention', async () => {
+    server.use(
+      http.get(`${API}/v1/scorecards/:sc/reports/:period/summary`, () =>
+        HttpResponse.json({ text: 'On-time delivery improved this month; uptime held steady.', revision: 1 }),
+      ),
+    )
     renderOverview()
     await screen.findByRole('heading', { name: 'Overview', level: 1 })
-    const health = screen.getByRole('region', { name: 'Health this month' })
-    expect(within(health).getByText('2 metrics · Oct 2026')).toBeTruthy()
-    expect(within(health).getByRole('img', { name: '1 Yellow, 1 Not reported of 2 metrics' })).toBeTruthy()
-    expect(within(within(health).getByRole('group', { name: 'Show metrics by status' })).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
-      'Red: 0 metrics, no change since Sep',
-      'Yellow: 1 metric, up 1 since Sep',
-      'Green: 0 metrics, down 1 since Sep',
-      'Not reported: 1 metric, no change since Sep',
-    ])
-    expect(within(health).getByTestId('health-since').textContent).toBe('Since Sep: 1 more Yellow, 1 fewer Green')
-    expect(within(health).queryByText(/On track|Off track|Watch/)).toBeNull()
-  })
-
-  it('Not reported is a real filter (?health=none)', async () => {
-    renderOverview()
-    await screen.findByRole('heading', { name: 'Overview', level: 1 })
-    await userEvent.setup().click(screen.getByRole('button', { name: /^Not reported:/ }))
-    expect(queryTile('Defect rate')).toBeTruthy()
-    expect(queryTile('On-time delivery')).toBeNull()
+    const summary = screen.getByRole('region', { name: 'Summary' })
+    expect(within(summary).getByTestId('overview-summary-text').textContent).toBe(
+      'On-time delivery improved this month; uptime held steady.',
+    )
+    expect(within(summary).getByRole('link', { name: 'Edit summary ›' }).getAttribute('href')).toBe(
+      '/scorecards/sc-main/report?period=2026-M10',
+    )
+    expect(within(summary).getByRole('grid', { name: 'Summary' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Health this month' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Needs attention' })).toBeNull()
   })
 
   it('shows not applicable and missing as different text', async () => {
@@ -431,7 +354,7 @@ describe('OverviewPage', () => {
       const why = within(tile.querySelector<HTMLElement>('[data-tile-why]')!).getByRole('button')
       expect(why.textContent).toBe('Why?Needed for Jun 2026')
       expect(why.getAttribute('aria-label')).toBe('Why is Accessibility compliance 82% in H1 FY2026? Exec summary needed for Jun 2026')
-      const board = screen.getByRole('grid', { name: '12-month status' })
+      const board = screen.getByRole('grid', { name: 'Summary' })
       const current = within(board).getByRole('button', { name: /^Accessibility compliance, Oct 2026: 82%, Green; exec summary needed for Jun 2026\.$/ })
       expect(current.textContent).toContain('Needed for Jun 2026')
       expect(current.textContent).not.toContain('Exec summary needed')
@@ -515,57 +438,6 @@ describe('OverviewPage', () => {
     expect(summary()).not.toContain('Methodology changed')
   })
 
-  it('a needs-attention card: a stretched link to the metric, the reason, value row, trend and why line', async () => {
-    renderOverview()
-    await screen.findByRole('heading', { name: 'Overview', level: 1 })
-    const needs = screen.getByRole('region', { name: 'Needs attention' })
-    expect(within(needs).getByText('1 slipping')).toBeTruthy()
-    const card = within(needs).getByRole('article', { name: 'On-time delivery' })
-    expect(within(card).getByText('Delivery')).toBeTruthy()
-    expect(within(card).getByText('Fell from Green')).toBeTruthy()
-    expect(within(card).getByText('84.3%')).toBeTruthy()
-    expect(within(card).getByText(/\+2\.1 pts vs Sep/)).toBeTruthy()
-    expect(card.querySelector('svg')).toBeTruthy()
-    expect(within(card).getByTestId('attention-ribbon').children).toHaveLength(12)
-    expect(within(card).getByTestId('attention-why').textContent).toBe('Lowest: Unit A 70.0% ◆R · 1 of 2 units Red')
-    const link = within(card).getByRole('link', { name: 'On-time delivery' })
-    expect(link.getAttribute('href')).toMatch(/[?&]focus=on_time_pct(&|$)/)
-    expect(link.getAttribute('href')).toMatch(/[?&]period=2026-M10(&|$)/)
-    const user = userEvent.setup()
-    await user.click(link)
-    expect(await screen.findByRole('dialog', { name: /On-time delivery/i })).toBeTruthy()
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(document.activeElement).toBe(link))
-  })
-
-  it('Needs attention: 3 of 5 Red, and Show all filters to Red and moves focus to the first tile', async () => {
-    renderOverview(ROUTE, (view) => addRed(view, 5))
-    await screen.findByRole('heading', { name: 'Overview', level: 1 })
-    const needs = screen.getByRole('region', { name: 'Needs attention' })
-    expect(within(needs).getByText('3 of 5 Red')).toBeTruthy()
-    expect(within(needs).getAllByRole('article')).toHaveLength(3)
-    expect(within(needs).getAllByText('Red all 12 months shown')).toHaveLength(3)
-    const user = userEvent.setup()
-    await user.click(within(needs).getByRole('button', { name: 'Show all 5 Red' }))
-    expect(within(screen.getByRole('region', { name: 'Health this month' })).getByRole('button', { name: /^Red:/ }).getAttribute('aria-pressed')).toBe(
-      'true',
-    )
-    expect(queryTile('On-time delivery')).toBeNull()
-    await waitFor(() => expect(document.activeElement).toBe(within(metricTile('Red metric 1')).getByRole('button', { name: 'Expand Red metric 1' })))
-  })
-
-  it('Needs attention, mixed: Red and slipping, with no Show all', async () => {
-    renderOverview(ROUTE, (view) => addRed(view, 1))
-    await screen.findByRole('heading', { name: 'Overview', level: 1 })
-    const needs = screen.getByRole('region', { name: 'Needs attention' })
-    expect(within(needs).getByText('1 Red · 1 slipping')).toBeTruthy()
-    expect(within(needs).queryByRole('button', { name: /^Show all/ })).toBeNull()
-    expect(within(needs).getAllByRole('article').map((a) => within(a).getByRole('heading', { level: 3 }).textContent)).toEqual([
-      'Red metric 1',
-      'On-time delivery',
-    ])
-  })
-
   it('the 12-month status widget uses the shared rule for each column', async () => {
     renderOverview(ROUTE, (view) => {
       Object.assign(cellOf(view, 'on_time_pct', 'root', '2026-M10'), {
@@ -589,7 +461,7 @@ describe('OverviewPage', () => {
   it('the status board is a grid of the trend window; a cell opens its metric full screen', async () => {
     renderOverview()
     await screen.findByRole('heading', { name: 'Overview', level: 1 })
-    const grid = screen.getByRole('grid', { name: '12-month status' })
+    const grid = screen.getByRole('grid', { name: 'Summary' })
     expect(within(grid).getByRole('columnheader', { name: 'Oct' }).hasAttribute('data-selected')).toBe(true)
     expect(within(grid).getByRole('rowheader', { name: 'On-time delivery' })).toBeTruthy()
     const user = userEvent.setup()
@@ -604,7 +476,7 @@ describe('OverviewPage', () => {
 
   it('the overview, status board included, has no axe violations', async () => {
     const { container } = renderOverview()
-    await screen.findByRole('grid', { name: '12-month status' })
+    await screen.findByRole('grid', { name: 'Summary' })
     expect((await axe(container)).violations).toEqual([])
   })
 
@@ -640,21 +512,9 @@ describe('OverviewPage', () => {
     await waitFor(() => expect(document.activeElement).toBe(row))
   })
 
-  it('an item-only metric in Needs attention: the worst service, the distribution and how many are Red', async () => {
-    renderUptime()
-    await screen.findByRole('heading', { name: 'Overview', level: 1 })
-    const needs = screen.getByRole('region', { name: 'Needs attention' })
-    const card = within(needs).getByRole('article', { name: 'Service uptime' })
-    await waitFor(() => expect(within(card).getByText('1 service Red')).toBeTruthy())
-    expect(within(card).getByTestId('attention-value').textContent).toMatch(/^Worst\s*Web service\s*99\.20%/)
-    expect(within(card).getByText('1 of 2 Green · ◆ 1 Red')).toBeTruthy()
-    expect(within(card).getByTestId('attention-mini-board').querySelectorAll('[data-kind]')).toHaveLength(24)
-    expect(within(card).getByTestId('attention-why').textContent).toBe('Web service: Red in 1 of the last 12 months')
-  })
-
   it('the overview with an item tile has no axe violations', async () => {
     const { container } = renderUptime()
-    await screen.findByRole('grid', { name: '12-month status' })
+    await screen.findByRole('grid', { name: 'Summary' })
     await within(metricTile('Service uptime')).findByText('2 services · Green at 99.90% or better')
     expect((await axe(container)).violations).toEqual([])
   })
@@ -718,7 +578,6 @@ describe('OverviewPage', () => {
       const notReported = await screen.findByRole('region', { name: /^Not reported for Oct 2026/ })
       await waitFor(() => expect(within(notReported).getByRole('rowheader', { name: 'Service uptime' })).toBeTruthy())
       expect(screen.queryByRole('article', { name: /Service uptime/ })).toBeNull()
-      expect(within(screen.getByRole('region', { name: 'Health this month' })).getByRole('button', { name: /^Not reported: \d+ metrics?,/ })).toBeTruthy()
     })
   })
 
@@ -731,14 +590,9 @@ describe('OverviewPage', () => {
       return renderApp(<App />, { route: ROUTE })
     }
 
-    it('reported for Q3: counted once in Health, not listed as not reported, named in the quiet line', async () => {
+    it('reported for Q3: not listed as not reported, named in the quiet line', async () => {
       renderQuarterly()
       await screen.findByRole('heading', { name: 'Overview', level: 1 })
-      const health = screen.getByRole('region', { name: 'Health this month' })
-      expect(within(health).getByRole('button', { name: /^Green: 1 metric,/ })).toBeTruthy()
-      expect(within(health).getByRole('button', { name: /^Yellow: 1 metric,/ })).toBeTruthy()
-      expect(within(health).getByRole('button', { name: /^Not reported: 1 metric,/ })).toBeTruthy()
-      expect(within(health).getByText('3 metrics · Oct 2026')).toBeTruthy()
       const listed = screen.getByRole('region', { name: /^Not reported for Oct 2026/ })
       const defect = within(listed).getByRole('rowheader', { name: 'Defect rate' }).closest('tr')!
       expect(within(defect).getByText('Not applicable: Not measured this month')).toBeTruthy()
@@ -777,7 +631,7 @@ describe('OverviewPage', () => {
 
     it('the board puts Q3 in Sep and leaves the other months not due, with no dot', async () => {
       renderQuarterly()
-      const grid = await screen.findByRole('grid', { name: '12-month status' })
+      const grid = await screen.findByRole('grid', { name: 'Summary' })
       const ribbon = within(grid).getByTestId('ribbon-concepts_value')
       const sep = within(ribbon).getByRole('button', { name: 'Concepts delivered expected value, Sep 2026: Green, 90%' })
       expect(sep.textContent).toBe('G')
@@ -872,7 +726,7 @@ describe('OverviewPage', () => {
       const chips = await within(header).findAllByRole('listitem')
       await waitFor(() => expect(chips.map((li) => li.querySelector('.sr-only')!.textContent)).toEqual(['1 Off track', '1 Watch']))
       // The board's category label takes you there.
-      const board = screen.getByRole('region', { name: '12-month status' })
+      const board = screen.getByRole('region', { name: 'Summary' })
       await userEvent.setup().click(within(board).getByRole('link', { name: 'Delivery' }))
       expect(document.activeElement).toBe(heading)
     })
@@ -1057,20 +911,12 @@ describe('Why? and exec summary states', () => {
   it('the board’s Current cell carries the summary state and opens the company card', async () => {
     renderRca(WRITTEN)
     await screen.findByRole('heading', { name: 'Overview', level: 1 })
-    const board = screen.getByRole('grid', { name: '12-month status' })
+    const board = screen.getByRole('grid', { name: 'Summary' })
     const current = within(board).getByRole('button', { name: 'On-time delivery, Oct 2026: 84.3%, Yellow; exec summary written.' })
     expect(current.querySelector('[data-summary-mark]')).toBeTruthy()
     current.focus()
     await userEvent.setup().keyboard('{Enter}')
     expect(await screen.findByRole('dialog', { name: 'All units · On-time delivery' })).toBeTruthy()
-  })
-
-  it('a Needs attention card carries the summary line', async () => {
-    renderRca(MISSING)
-    await screen.findByRole('heading', { name: 'Overview', level: 1 })
-    const needs = screen.getByRole('region', { name: 'Needs attention' })
-    const card = within(needs).getByRole('article', { name: 'On-time delivery' })
-    expect(within(within(card).getByTestId('attention-summary')).getByRole('button').textContent).toBe('Exec summary needed')
   })
 
   describe('an item metric (no company row): its state comes from the metric-summaries list', () => {
@@ -1114,7 +960,7 @@ describe('Why? and exec summary states', () => {
       expect(why.textContent).toBe('Summary:Web service lost 6h to a certificate expiry on 9 Oct; API s…')
       expect(asked[0]!.searchParams.get('period')).toBe('2026-M10')
       expect(asked[0]!.searchParams.get('state')).toBe('all')
-      const board = screen.getByRole('grid', { name: '12-month status' })
+      const board = screen.getByRole('grid', { name: 'Summary' })
       const current = within(board).getByRole('button', { name: /^Service uptime, Oct 2026: 99\.20%, Red; worst Web service; .*exec summary written\.$/ })
       expect(current.querySelector('[data-summary-mark]')).toBeTruthy()
     })

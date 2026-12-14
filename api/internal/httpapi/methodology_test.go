@@ -449,6 +449,36 @@ func TestPublishSameEffectiveFromConflicts(t *testing.T) {
 		map[string]any{"effectiveFrom": "2026-M04"})
 }
 
+func TestPublishReplaceSameEffectiveMonth(t *testing.T) {
+	e := newTestEnv(t)
+	seedScorecard(t, e, "delivery")
+	first := publishedVersion(t, e, "delivery", "2026", "2026-M01", sampleMethodology(90))
+	second := saveDraft(t, e, newDraft(t, e, "delivery", "2026 (focused)", ""), sampleMethodology(95))
+
+	// Without replace, same month is rejected.
+	e.expectError(t, 409, "conflict", e.tokens["t1-admin"], "POST", "/scorecards/delivery/versions/"+second.ID+"/publish",
+		map[string]any{"effectiveFrom": "2026-M01"})
+
+	// With replace: true, the new version publishes for 2026-M01 and supersedes the prior one.
+	var pub versionJSON
+	e.expect(t, 200, e.tokens["t1-admin"], "POST", "/scorecards/delivery/versions/"+second.ID+"/publish",
+		map[string]any{"effectiveFrom": "2026-M01", "replace": true}, &pub)
+	if got := getVersion(t, e, "delivery", first.ID); got.Status != "superseded" {
+		t.Errorf("first status = %q, want superseded", got.Status)
+	}
+	if got := getVersion(t, e, "delivery", second.ID); got.Status != "published" || got.EffectiveFrom != "2026-M01" {
+		t.Errorf("second = %+v, want published at 2026-M01", got)
+	}
+	// ListVersions orders the newly published 2026-M01 version ahead of the superseded one.
+	var list struct {
+		Versions []versionJSON `json:"versions"`
+	}
+	e.expect(t, 200, e.tokens["t1-admin"], "GET", "/scorecards/delivery/versions", nil, &list)
+	if len(list.Versions) < 2 || list.Versions[0].ID != second.ID {
+		t.Errorf("first listed version = %+v, want %s first", list.Versions, second.ID)
+	}
+}
+
 func TestPublishValidatesEffectiveFrom(t *testing.T) {
 	e := newTestEnv(t)
 	admin := e.tokens["t1-admin"]

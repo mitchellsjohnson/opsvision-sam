@@ -240,6 +240,18 @@ func (s *Server) ListVersions(ctx context.Context, req ListVersionsRequestObject
 		if c := store.ComparePeriod(b.EffectiveFrom, a.EffectiveFrom); c != 0 {
 			return c
 		}
+		if a.PublishedAt != nil && b.PublishedAt != nil && !a.PublishedAt.Equal(*b.PublishedAt) {
+			if b.PublishedAt.After(*a.PublishedAt) {
+				return 1
+			}
+			return -1
+		}
+		if a.PublishedAt == nil && b.PublishedAt != nil {
+			return 1
+		}
+		if a.PublishedAt != nil && b.PublishedAt == nil {
+			return -1
+		}
 		return strings.Compare(b.ID, a.ID)
 	})
 	return ListVersions200JSONResponse{Versions: apiVersions(vs)}, nil
@@ -461,14 +473,21 @@ func (s *Server) PublishVersion(ctx context.Context, req PublishVersionRequestOb
 	if err != nil {
 		return nil, err
 	}
+	replace := req.Body.Replace != nil && *req.Body.Replace
 	var predecessor *domain.MethodologyVersion
+	var sameMonth []domain.MethodologyVersion
 	for i, other := range all {
 		if other.ID == cur.ID || !inForce(other) {
 			continue
 		}
 		switch c := store.ComparePeriod(other.EffectiveFrom, month); {
 		case c == 0:
-			return nil, conflict(fmt.Sprintf("version %s is already effective from %s", other.ID, month))
+			if !replace {
+				return nil, conflict(fmt.Sprintf("version %s is already effective from %s", other.ID, month))
+			}
+			if other.Status == domain.VersionPublished {
+				sameMonth = append(sameMonth, other)
+			}
 		case c < 0 && (predecessor == nil || store.ComparePeriod(other.EffectiveFrom, predecessor.EffectiveFrom) > 0):
 			predecessor = &all[i]
 		}
@@ -487,17 +506,21 @@ func (s *Server) PublishVersion(ctx context.Context, req PublishVersionRequestOb
 		return nil, err
 	}
 
-	// The new version is stored first: if marking the predecessor fails, the
-	// status is stale but informational, and the engine treats published and
-	// superseded alike.
-	if predecessor != nil && predecessor.Status == domain.VersionPublished {
-		old := *predecessor
+	// The new version is stored first: if marking a predecessor or replaced
+	// version fails, the status is stale but informational, and the engine
+	// treats published and superseded alike (breaking ties by PublishedAt).
+	toSupersede := sameMonth
+	if len(sameMonth) == 0 && predecessor != nil && predecessor.Status == domain.VersionPublished {
+		toSupersede = append(toSupersede, *predecessor)
+	}
+	for _, prev := range toSupersede {
+		old := prev
 		old.Status = domain.VersionSuperseded
-		saved, err := s.saveVersion(ctx, tenantID, old, predecessor.Revision)
+		saved, err := s.saveVersion(ctx, tenantID, old, prev.Revision)
 		if err != nil {
 			return nil, err
 		}
-		if err := s.audit(ctx, p, tenantID, "version.supersede", "version", saved.ID, auditOfVersion(*predecessor), auditOfVersion(saved)); err != nil {
+		if err := s.audit(ctx, p, tenantID, "version.supersede", "version", saved.ID, auditOfVersion(prev), auditOfVersion(saved)); err != nil {
 			return nil, err
 		}
 	}

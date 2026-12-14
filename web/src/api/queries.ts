@@ -656,11 +656,11 @@ export function usePublishVersion(sc: string) {
   const api = useApi()
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ v, effectiveFrom }: { v: string; effectiveFrom: string }) =>
+    mutationFn: ({ v, effectiveFrom, replace }: { v: string; effectiveFrom: string; replace?: boolean }) =>
       unwrap(
         api.POST('/scorecards/{sc}/versions/{v}/publish', {
           params: { path: { sc, v } },
-          body: { effectiveFrom },
+          body: replace ? { effectiveFrom, replace: true } : { effectiveFrom },
         }),
       ),
     onSuccess: async () => {

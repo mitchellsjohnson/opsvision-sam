@@ -286,7 +286,7 @@ describe('LayoutGrid', () => {
 })
 
 describe('Customize layout mode', () => {
-  const TILES = ['Health this month', '12-month status', 'Needs attention', 'On-time delivery', 'Defect rate', 'Not reported']
+  const TILES = ['Summary', 'On-time delivery', 'Defect rate', 'Not reported']
 
   async function renderDefault() {
     renderOverviewWithLayout([])
@@ -323,8 +323,8 @@ describe('Customize layout mode', () => {
       expect(screen.getByRole('button', { name: `Move section ${name}. Space to pick up` })).toBeTruthy()
       expect(screen.getByRole('button', { name: `Layout options for section ${name}` })).toBeTruthy()
     }
-    expect(screen.getByText('On-time delivery · Small')).toBeTruthy()
-    expect(screen.getByText('Health this month · Wide')).toBeTruthy()
+    expect(screen.getByText('On-time delivery · Wide')).toBeTruthy()
+    expect(screen.getByText('Summary · Wide')).toBeTruthy()
     expect(screen.getByText('Section · Delivery')).toBeTruthy()
     const tile = tileOf(/On-time delivery/)
     const content = tile.closest('[inert]')
@@ -375,8 +375,8 @@ describe('Customize layout mode', () => {
     await customize(user)
     await user.click(screen.getByRole('button', { name: 'Layout options for On-time delivery' }))
     const menu = await screen.findByRole('menu')
-    expect(within(menu).getByRole('menuitemradio', { name: 'Small' }).getAttribute('aria-checked')).toBe('true')
-    expect(within(menu).getByRole('menuitemradio', { name: 'Wide' }).getAttribute('aria-checked')).toBe('false')
+    expect(within(menu).getByRole('menuitemradio', { name: 'Small' }).getAttribute('aria-checked')).toBe('false')
+    expect(within(menu).getByRole('menuitemradio', { name: 'Wide' }).getAttribute('aria-checked')).toBe('true')
     expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Hide', 'Move up', 'Move down', 'Move to top'])
   })
 
@@ -471,19 +471,15 @@ describe('Customize layout mode', () => {
     expect(tileOf(/On-time delivery/)).toBeTruthy()
   })
 
-  it('pins Health, then Needs attention, to the top', async () => {
+  it('pins Summary to the top', async () => {
     const fallback = baseFallback()
-    const health = fallback.find((i) => i.id === 'widget:health')!
-    const needs = fallback.find((i) => i.id === 'widget:needs')!
-    const rest = fallback.filter((i) => i !== health && i !== needs)
-    renderOverviewWithLayout([...rest.slice(0, 3), needs, ...rest.slice(3), health])
+    const summary = fallback.find((i) => i.id === 'widget:summary')!
+    const rest = fallback.filter((i) => i !== summary)
+    renderOverviewWithLayout([...rest, summary])
     await screen.findAllByRole('article', { name: /On-time delivery/ })
     await customize(userEvent.setup())
     const order = screen.getAllByRole('button', { name: /^Move .*Space to pick up$/ }).map((b) => b.getAttribute('aria-label'))
-    expect(order.slice(0, 2)).toEqual([
-      'Move Health this month. Space to pick up',
-      'Move Needs attention. Space to pick up',
-    ])
+    expect(order[0]).toBe('Move Summary. Space to pick up')
   })
 })
 
@@ -511,9 +507,7 @@ describe('Customize layout on phones', () => {
     ],
   }
   const LABELS: Record<string, string> = {
-    'widget:health': 'Health this month',
-    'widget:ribbon': '12-month status',
-    'widget:needs': 'Needs attention',
+    'widget:summary': 'Summary',
     'widget:unreported': 'Not reported',
     ...Object.fromEntries(CATEGORIES.map((c) => [`section:${c.id}`, c.name])),
     ...Object.fromEntries(Object.values(METRICS).flat().map((m) => [`metric:${m.key}`, m.name])),
@@ -537,7 +531,7 @@ describe('Customize layout on phones', () => {
     })
   }
 
-  /** 16 blocks: three widgets, three sections with nine tiles, and Not reported; Uptime is 7th. */
+  /** 14 blocks: Summary, three sections with nine tiles, and Not reported; Uptime is 5th. */
   function renderPhone(onPut?: (body: { items: LayoutItem[]; expectedRevision: number }) => void) {
     mockPhone()
     server.use(...layoutHandlers({ onPut }))
@@ -549,9 +543,7 @@ describe('Customize layout on phones', () => {
         isAdmin
         itemLabels={LABELS}
         metricCategories={{}}
-        renderHealth={() => content('widget:health')}
-        renderRibbon={() => content('widget:ribbon')}
-        renderNeeds={() => content('widget:needs')}
+        renderSummary={() => content('widget:summary')}
         renderUnreported={() => content('widget:unreported')}
         renderSection={(id) => content(`section:${id}`)}
         renderMetric={(key) => content(`metric:${key}`)}
@@ -571,7 +563,7 @@ describe('Customize layout on phones', () => {
     expect(screen.queryByTestId('content-metric:uptime')).toBeNull()
     expect(screen.queryAllByTestId(/^content-/)).toEqual([])
     const rows = screen.getAllByTestId('customize-row')
-    expect(rows).toHaveLength(16)
+    expect(rows).toHaveLength(14)
     const uptime = rows.find((r) => r.dataset.layoutItem === 'metric:uptime')!
     expect(within(uptime).getByText('Uptime').className).toContain('line-clamp-2')
     expect(uptime.className).toContain('min-h-14')
@@ -591,12 +583,12 @@ describe('Customize layout on phones', () => {
     const puts: Array<{ items: LayoutItem[]; expectedRevision: number }> = []
     const user = await phoneCustomize((body) => puts.push(body))
     await user.click(screen.getByRole('button', { name: 'Move Uptime down' }))
-    await waitFor(() => expect(screen.getByTestId('customize-live').textContent).toBe('Moved Uptime to position 8 of 16'))
+    await waitFor(() => expect(screen.getByTestId('customize-live').textContent).toBe('Moved Uptime to position 6 of 14'))
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move Uptime down' }))
     const ids = puts.at(-1)!.items.map((i) => i.id)
     expect(ids.indexOf('metric:uptime')).toBe(ids.indexOf('metric:defects') + 1)
     const order = screen.getAllByTestId('customize-row').map((r) => r.dataset.layoutItem)
-    expect(order.indexOf('metric:uptime')).toBe(7)
+    expect(order.indexOf('metric:uptime')).toBe(5)
   })
 
   it('quick moves during a slow save keep every move: one save at a time, the latest order, the returned revision', async () => {
@@ -621,17 +613,17 @@ describe('Customize layout on phones', () => {
     await user.click(screen.getByRole('button', { name: 'Move Uptime down' }))
     await user.click(screen.getByRole('button', { name: 'Move Uptime down' }))
     await user.click(screen.getByRole('button', { name: 'Move Uptime down' }))
-    expect(order().indexOf('metric:uptime')).toBe(9)
+    expect(order().indexOf('metric:uptime')).toBe(7)
     expect(puts).toHaveLength(1)
     release()
     await waitFor(() => expect(puts).toHaveLength(2))
     expect(puts[1]!.expectedRevision).toBe(2)
     await waitFor(() => expect(revision).toBe(3))
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(order().indexOf('metric:uptime')).toBe(9)
+    expect(order().indexOf('metric:uptime')).toBe(7)
     const saved = puts[1]!.items.filter((i) => !i.hidden).map((i) => i.id)
     expect(saved.indexOf('metric:uptime')).toBe(order().indexOf('metric:uptime'))
-    expect(screen.getByTestId('customize-live').textContent).toBe('Moved Uptime to position 10 of 16')
+    expect(screen.getByTestId('customize-live').textContent).toBe('Moved Uptime to position 8 of 14')
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move Uptime down' }))
   })
 
@@ -645,14 +637,14 @@ describe('Customize layout on phones', () => {
     await user.click(screen.getByRole('button', { name: 'Move Uptime down' }))
     expect((await screen.findByRole('alert')).textContent).toMatch(/couldn’t save your layout/i)
     await waitFor(() =>
-      expect(screen.getAllByTestId('customize-row').map((r) => r.dataset.layoutItem).indexOf('metric:uptime')).toBe(6),
+      expect(screen.getAllByTestId('customize-row').map((r) => r.dataset.layoutItem).indexOf('metric:uptime')).toBe(4),
     )
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move Uptime down' }))
   })
 
   it('the button at either end is disabled', async () => {
     await phoneCustomize()
-    expect((screen.getByRole('button', { name: 'Move Health this month up' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Move Summary up' }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Move Not reported down' }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Move Not reported up' }) as HTMLButtonElement).disabled).toBe(false)
   })
@@ -660,7 +652,7 @@ describe('Customize layout on phones', () => {
   it('moving a row to the end disables its button and keeps focus on the row', async () => {
     const user = await phoneCustomize()
     await user.click(screen.getByRole('button', { name: 'Move Spend vs plan down' }))
-    await waitFor(() => expect(screen.getByTestId('customize-live').textContent).toBe('Moved Spend vs plan to position 16 of 16'))
+    await waitFor(() => expect(screen.getByTestId('customize-live').textContent).toBe('Moved Spend vs plan to position 14 of 14'))
     expect((screen.getByRole('button', { name: 'Move Spend vs plan down' }) as HTMLButtonElement).disabled).toBe(true)
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move Spend vs plan up' }))
   })
