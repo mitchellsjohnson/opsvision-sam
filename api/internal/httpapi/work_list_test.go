@@ -308,7 +308,7 @@ func TestWorkListExplanations(t *testing.T) {
 		t.Errorf("contributor task = %+v", x)
 	}
 
-	// A comment thread on the metric explains it; resolving it brings the task back.
+	// A comment thread on the metric explains it; resolving it keeps it explained.
 	var th CommentThread
 	e.expect(t, 201, admin, "POST", "/scorecards/service-fulfillment/comment-threads", map[string]any{
 		"target": map[string]any{"kind": "metric", "metricKey": "support_backlog"}, "text": "A vendor outage drove it."}, &th)
@@ -316,8 +316,8 @@ func TestWorkListExplanations(t *testing.T) {
 		t.Errorf("a live thread leaves the task: %v", got)
 	}
 	e.expect(t, 200, admin, "PATCH", "/scorecards/service-fulfillment/comment-threads/"+th.Id, map[string]any{"resolved": true}, nil)
-	if got := taskIDs(getWorkAt(t, e, admin, demoWorkPath, q)); len(got) != len(want) {
-		t.Errorf("a resolved thread clears nothing: %v", got)
+	if got := taskIDs(getWorkAt(t, e, admin, demoWorkPath, q)); slices.Contains(got, "explanation:support_backlog:acme:2026-M10") || len(got) != len(want)-1 {
+		t.Errorf("a resolved thread brings the task back: %v", got)
 	}
 	// A thread does not settle a stale summary, but rewriting it does.
 	e.expect(t, 201, admin, "POST", "/scorecards/service-fulfillment/comment-threads", map[string]any{
@@ -413,5 +413,102 @@ func TestWorkListUploadTasks(t *testing.T) {
 	}
 	if got := getWorkAt(t, e, admin, demoWorkPath, q); got.Counts.Upload != 0 || !reflect.DeepEqual(got.Tasks, []WorkTask{}) {
 		t.Errorf("after the upload: %+v", got)
+	}
+}
+
+func TestWorkListResolvedThreadsStayExplanations(t *testing.T) {
+	e := newDemoEnv(t)
+	admin := e.tokens["admin"]
+	const sc = "/scorecards/service-fulfillment/comment-threads"
+	q := "period=2026-M10&includeUnitCells=true"
+	before := getWorkAt(t, e, admin, demoWorkPath, q)
+	var unit WorkTask
+	for _, x := range before.Tasks {
+		if x.Category == WorkTaskCategoryExplanation && x.SummaryState == nil {
+			unit = x
+			break
+		}
+	}
+	if unit.Id == "" {
+		t.Fatal("no unit cell task to explain")
+	}
+	const metricTask = "explanation:support_backlog:acme:2026-M10"
+	resolveAfterAssigning := func(target any, text string) {
+		t.Helper()
+		var th CommentThread
+		e.expect(t, 201, admin, "POST", sc, map[string]any{"target": target, "text": text}, &th)
+		e.expect(t, 200, admin, "PATCH", sc+"/"+th.Id, map[string]any{"assign": map[string]any{"assigneeId": "dev|contributor", "dueDate": "2026-11-20"}}, nil)
+		if !slices.Contains(taskIDs(getWorkAt(t, e, admin, demoWorkPath, q)), "thread:"+th.Id) {
+			t.Fatalf("assigned thread %s has no task", th.Id)
+		}
+		e.expect(t, 200, admin, "PATCH", sc+"/"+th.Id, map[string]any{"resolved": true}, nil)
+	}
+	resolveAfterAssigning(map[string]any{"kind": "metric", "metricKey": "support_backlog"}, "A vendor outage drove it.")
+	resolveAfterAssigning(unit.ThreadTarget, "Known.")
+
+	after := getWorkAt(t, e, admin, demoWorkPath, q)
+	got := taskIDs(after)
+	if after.Counts.Thread != 0 {
+		t.Errorf("resolved threads still have tasks: %v", got)
+	}
+	if slices.Contains(got, metricTask) || slices.Contains(got, unit.Id) {
+		t.Errorf("a resolved thread resurrected an explanation: %v", got)
+	}
+	if after.Counts.Explanation != before.Counts.Explanation-2 {
+		t.Errorf("explanations %d, want %d", after.Counts.Explanation, before.Counts.Explanation-2)
+	}
+	// A stale summary stays a task until the summary is updated.
+	if !slices.Contains(got, "explanation:spend_vs_plan:acme:2026-M10") {
+		t.Errorf("stale summary task gone: %v", got)
+	}
+}
+
+func TestWorkListLockedMonth(t *testing.T) {
+	e := seedWorkSeptember(t).testEnv
+	admin := e.tokens["t1-admin"]
+	cell := map[string]any{"kind": "data_point", "metricKey": "on_time_pct", "subjectId": "prod-1", "period": "2026-M09"}
+	th := startThread(t, e, admin, cell, "Can you confirm the count?")
+	e.expect(t, 200, admin, "PATCH", threadsPath+"/"+th.Id, map[string]any{"assign": map[string]any{"assigneeId": "u-t1-contributor", "dueDate": "2026-10-30"}}, nil)
+
+	open := getWork(t, e, admin, "period=2026-M09")
+	if open.Counts.Data == 0 {
+		t.Fatalf("an open month has no data tasks: %v", taskIDs(open))
+	}
+	e.expect(t, 200, admin, "PUT", "/scorecards/delivery/locks/2026-M09", map[string]string{"reason": "closed"}, nil)
+	w := getWork(t, e, admin, "period=2026-M09")
+	if w.Lock == nil || w.Counts.Data != 0 || w.Counts.Upload != 0 {
+		t.Fatalf("locked month: lock %+v, tasks %v", w.Lock, taskIDs(w))
+	}
+	if !slices.Contains(taskIDs(w), "thread:"+th.Id) {
+		t.Errorf("the open thread task was dropped: %v", taskIDs(w))
+	}
+	if !slices.Contains(taskIDs(w), "close:publish:2026-M09") || slices.Contains(taskIDs(w), "close:lock:2026-M09") {
+		t.Errorf("locked month close tasks: %v", taskIDs(w))
+	}
+	// Unlocking brings the data tasks back.
+	e.expect(t, 204, admin, "DELETE", "/scorecards/delivery/locks/2026-M09", nil, nil)
+	if n := getWork(t, e, admin, "period=2026-M09").Counts.Data; n != open.Counts.Data {
+		t.Errorf("after unlocking: %d data tasks, want %d", n, open.Counts.Data)
+	}
+}
+
+func TestWorkListLockedMonthUploads(t *testing.T) {
+	e := newDemoEnv(t)
+	admin := e.tokens["admin"]
+	body := `{"name":"Epics export","recordType":"epic","source":"epic-tracker","file":{"format":"csv","headerRow":1},"fullExport":false,"fields":{}}`
+	if err := e.store.PutTemplate(context.Background(), demo.TenantID, store.Template{ID: "epics-export", Name: "Epics export", Profile: "records", Body: []byte(body)}); err != nil {
+		t.Fatal(err)
+	}
+	q := "period=2026-M10&category=upload"
+	if n := getWorkAt(t, e, admin, demoWorkPath, q).Counts.Upload; n != 1 {
+		t.Fatalf("upload tasks = %d", n)
+	}
+	e.expect(t, 200, admin, "PUT", "/scorecards/service-fulfillment/locks/2026-M10", nil, nil)
+	if w := getWorkAt(t, e, admin, demoWorkPath, q); w.Counts.Upload != 0 || w.Lock == nil {
+		t.Errorf("a locked month keeps upload tasks: %v", taskIDs(w))
+	}
+	// Unwritten exec summaries stay tasks: the publish gate still waits for them.
+	if n := getWorkAt(t, e, admin, demoWorkPath, "period=2026-M10&category=explanation").Counts.Explanation; n == 0 {
+		t.Error("explanation tasks sunset with the lock")
 	}
 }
