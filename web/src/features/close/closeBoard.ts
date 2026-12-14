@@ -112,7 +112,7 @@ export function parseCell(raw: string | null): EntryTarget | null {
   return at > 0 && KEY.test(metricKey) && ID.test(subjectId) ? { metricKey, subjectId } : null
 }
 
-function viewParams(search: string): URLSearchParams {
+export function viewParams(search: string): URLSearchParams {
   const from = new URLSearchParams(search)
   const out = new URLSearchParams()
   for (const p of VIEW_PARAMS) for (const v of from.getAll(p)) out.append(p, v)

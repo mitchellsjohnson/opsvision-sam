@@ -105,6 +105,16 @@ export const handlers = [
     })
   }),
   http.get(`${API}/v1/scorecards/:sc/comment-threads`, () => HttpResponse.json({ threads: [], mentionable: [] })),
+  // The Tasks tab's badge asks for the month's open tasks; tests that care override this.
+  http.get(`${API}/v1/scorecards/:sc/work-list`, ({ request }) =>
+    HttpResponse.json({
+      period: new URL(request.url).searchParams.get('period') ?? '2026-M10',
+      asOf: '2026-11-14',
+      lock: null,
+      counts: { total: 0, overdue: 0, data: 0, upload: 0, explanation: 0, thread: 0, close: 0 },
+      tasks: [],
+    }),
+  ),
   ...rcaHandlers,
 ]
 

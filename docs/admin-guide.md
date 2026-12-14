@@ -20,6 +20,7 @@ systems belong in your deployment's private notes, not here.
 - [Record types and templates](#record-types-and-templates)
 - [Entering data](#entering-data)
 - [The close board, owners and due dates](#the-close-board-owners-and-due-dates)
+- [Tasks: the work list](#tasks-the-work-list)
 - [Locking a month](#locking-a-month)
 - [Close reminders](#close-reminders)
 - [Comments and @mentions](#comments-and-mentions)
@@ -262,6 +263,43 @@ navigation. The close board lists, for one month, every expected value as
 Missing, Late, Received, Overridden or Not applicable, with a count and a
 filter by owner. It also lists exec summaries still needed. Contributors see
 their own items first.
+
+## Tasks: the work list
+
+**Tasks** in a scorecard's navigation lists what still needs doing for one
+month, worked out from the scorecard as it is now. Nothing is stored: a task
+clears by itself on the next refresh once its work is done. The badge on the tab
+counts the open tasks of the month on screen. Tasks come most urgent first:
+overdue ones, then by kind.
+
+- **Missing data.** Each expected number that is missing or late, the rows of
+  the close board. **Enter data** opens the cell. Late means past its due date.
+  Numbers derived from records are not entered, so they are covered by uploads.
+- **Uploads.** A saved records import template that feeds a number due this
+  month and has no upload as of the month's last day or later. It is overdue
+  once the numbers it feeds pass their due date. **Import** opens the import
+  page. Workbook templates are not tracked, because the system does not record
+  which month a workbook upload covered.
+- **Explanations.** A Yellow or Red result with neither a written exec summary
+  nor an open comment thread, and any written exec summary that went stale
+  because the numbers changed. A comment thread explains a result but does not
+  replace a stale summary. By default these are company-level results. Turn on
+  **Include org unit results** to add Yellow and Red cells of org units, each
+  explained by a comment thread on the cell. They are overdue once the metric's
+  due date has passed.
+- **Comment threads.** Every open thread assigned to someone, with its due date;
+  overdue when that date has passed. Resolving the thread clears it.
+- **Close and publish.** Once no data, upload or explanation task is open, a
+  prompt to lock the month, then to publish the Report, or to publish it again
+  when a notice reads "Data revised since publication". Publishing waits for
+  every required exec summary to be written, because a comment thread does not
+  satisfy the publish gate. Months that have not begun have none.
+
+Admins see all tasks and filter by owner (**Everyone**, **Assigned to me**,
+**Unassigned**, or one member) and by kind. Contributors see the tasks
+assigned to them and can filter by kind. Viewers have no Tasks tab. The same
+list is available to tools as `get_work_list` and over the API at
+`GET /scorecards/{sc}/work-list`.
 
 ## Locking a month
 

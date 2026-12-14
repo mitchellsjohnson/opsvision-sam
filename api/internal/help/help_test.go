@@ -11,7 +11,7 @@ var wantTopics = []string{
 	"access-tokens-and-mcp", "asking-sam", "close-board-and-reminders", "comments-and-mentions",
 	"commitments-and-slips", "derived-measures", "imports-and-dedupe", "live-and-locked-periods",
 	"metric-kinds", "rca", "report-publishing", "restatement", "scope-and-filters",
-	"statuses-and-bands", "table-and-exports", "worst-of-n",
+	"statuses-and-bands", "table-and-exports", "work-list", "worst-of-n",
 }
 
 func TestEveryTopicFileParses(t *testing.T) {
@@ -82,6 +82,7 @@ func TestSearch(t *testing.T) {
 		{"close reminders by email and slack", "close-board-and-reminders"},
 		{"scoped ingestion token", "access-tokens-and-mcp"},
 		{"download the table as excel", "table-and-exports"},
+		{"what tasks are overdue in my work list", "work-list"},
 	} {
 		got := Search(c.query)
 		if len(got) == 0 || got[0].ID != c.want {

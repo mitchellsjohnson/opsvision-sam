@@ -80,6 +80,10 @@ export type CloseState = Schemas['CloseState']
 export type CloseBoard = Schemas['CloseBoard']
 export type CloseBoardRow = Schemas['CloseBoardRow']
 export type CloseBoardQuery = operations['getCloseBoard']['parameters']['query']
+export type WorkList = Schemas['WorkList']
+export type WorkTask = Schemas['WorkTask']
+export type WorkTaskCategory = Schemas['WorkTaskCategory']
+export type WorkListQuery = operations['getWorkList']['parameters']['query']
 export type RcaLink = Schemas['RcaLink']
 export type PeriodLock = Schemas['PeriodLock']
 /** One metric cell whose attribution a card shows. */
@@ -118,6 +122,13 @@ export const keys = {
   closeConfig: (sc: string) => ['closeConfig', sc] as const,
   closeBoard: (sc: string, q: CloseBoardQuery) =>
     ['closeBoard', sc, q.period, { owner: q.owner ?? '', scope: q.scope ?? '', state: [...(q.state ?? [])].sort() }] as const,
+  workList: (sc: string, q: WorkListQuery) =>
+    [
+      'workList',
+      sc,
+      q.period,
+      { owner: q.owner ?? '', category: [...(q.category ?? [])].sort(), includeUnitCells: q.includeUnitCells ?? false },
+    ] as const,
   view: (sc: string, req: ViewRequest) => ['view', sc, req] as const,
   entry: (sc: string, period: string) => ['entry', sc, period] as const,
   versions: (sc: string) => ['versions', sc] as const,
@@ -221,7 +232,7 @@ export function useEntry(sc: string | undefined, period: string) {
   })
 }
 
-const DATA_ROOTS = ['view', 'entry', 'contributions', 'closeBoard']
+const DATA_ROOTS = ['view', 'entry', 'contributions', 'closeBoard', 'workList']
 
 export async function refreshAfterDataChange(queryClient: QueryClient, sc: string) {
   await Promise.all([
@@ -249,6 +260,7 @@ function invalidateReports(queryClient: QueryClient, sc: string) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: ['report', sc] }),
     queryClient.invalidateQueries({ queryKey: keys.reportMonths(sc) }),
+    queryClient.invalidateQueries({ queryKey: ['workList', sc] }),
   ])
 }
 
@@ -258,6 +270,7 @@ async function refreshLocksAfterRefusal(queryClient: QueryClient, sc: string, e:
     queryClient.invalidateQueries({ queryKey: keys.periodLocks(sc) }),
     queryClient.invalidateQueries({ queryKey: ['entry', sc] }),
     queryClient.invalidateQueries({ queryKey: ['closeBoard', sc] }),
+    queryClient.invalidateQueries({ queryKey: ['workList', sc] }),
   ])
 }
 
@@ -560,6 +573,7 @@ async function refreshClose(queryClient: ReturnType<typeof useQueryClient>, sc: 
     queryClient.invalidateQueries({ queryKey: ['entry', sc] }),
     queryClient.invalidateQueries({ queryKey: ['view', sc] }),
     queryClient.invalidateQueries({ queryKey: ['closeBoard', sc] }),
+    queryClient.invalidateQueries({ queryKey: ['workList', sc] }),
   ])
 }
 
@@ -1012,6 +1026,7 @@ function invalidateAfterLockChange(queryClient: QueryClient, sc: string) {
     queryClient.invalidateQueries({ queryKey: keys.periodLocks(sc) }),
     queryClient.invalidateQueries({ queryKey: ['entry', sc] }),
     queryClient.invalidateQueries({ queryKey: ['closeBoard', sc] }),
+    queryClient.invalidateQueries({ queryKey: ['workList', sc] }),
     invalidateReports(queryClient, sc),
   ])
 }
@@ -1149,6 +1164,7 @@ export function usePublishReport(sc: string, period: string) {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['report', sc, period] }),
         queryClient.invalidateQueries({ queryKey: keys.reportMonths(sc) }),
+        queryClient.invalidateQueries({ queryKey: ['workList', sc] }),
       ])
     },
   })
@@ -1482,6 +1498,7 @@ async function refreshSummary(queryClient: QueryClient, sc: string, metric: stri
     queryClient.invalidateQueries({ predicate: (q) => isViewOf(q.queryKey, sc, periods) }),
     queryClient.invalidateQueries({ queryKey: ['report', sc, endMonth(period)] }),
     queryClient.invalidateQueries({ queryKey: ['closeBoard', sc] }),
+    queryClient.invalidateQueries({ queryKey: ['workList', sc] }),
   ])
 }
 
@@ -1617,6 +1634,17 @@ export function useMetricSummaryCounts(sc: string | undefined, period: string) {
   })
 }
 
+export function useWorkList(sc: string | undefined, q: WorkListQuery | null) {
+  const api = useApi()
+  return useQuery({
+    queryKey: keys.workList(sc ?? '', q ?? { period: '' }),
+    enabled: sc !== undefined && q !== null,
+    placeholderData: keepPreviousData,
+    queryFn: () =>
+      unwrap(api.GET('/scorecards/{sc}/work-list', { params: { path: { sc: sc ?? '' }, query: q ?? { period: '' } } })),
+  })
+}
+
 export function useCloseBoard(sc: string | undefined, q: CloseBoardQuery | null) {
   const api = useApi()
   return useQuery({
@@ -1680,7 +1708,11 @@ export function useCreateCommentThread(sc: string, target: CommentTarget) {
   return useMutation({
     mutationFn: (body: Omit<CreateCommentThreadRequest, 'target'>) =>
       unwrap(api.POST('/scorecards/{sc}/comment-threads', { params: { path: { sc } }, body: { ...body, target } })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.comments(sc, target) }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: keys.comments(sc, target) }),
+        queryClient.invalidateQueries({ queryKey: ['workList', sc] }),
+      ]),
   })
 }
 
@@ -1695,7 +1727,11 @@ export function useAddComment(sc: string, target: CommentTarget) {
           body: { text, mentions },
         }),
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.comments(sc, target) }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: keys.comments(sc, target) }),
+        queryClient.invalidateQueries({ queryKey: ['workList', sc] }),
+      ]),
   })
 }
 
@@ -1706,6 +1742,10 @@ export function useUpdateCommentThread(sc: string, target: CommentTarget) {
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: UpdateCommentThreadRequest }) =>
       unwrap(api.PATCH('/scorecards/{sc}/comment-threads/{id}', { params: { path: { sc, id } }, body })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.comments(sc, target) }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: keys.comments(sc, target) }),
+        queryClient.invalidateQueries({ queryKey: ['workList', sc] }),
+      ]),
   })
 }

@@ -24,6 +24,7 @@ import { AssistantAdminPage } from './features/admin/AssistantAdminPage'
 import { NotificationsAdminPage } from './features/admin/NotificationsAdminPage'
 import { ClosePage } from './features/admin/ClosePage'
 import { CloseBoardPage } from './features/close/CloseBoardPage'
+import { WorkListPage } from './features/work/WorkListPage'
 
 export function App() {
   return (
@@ -38,6 +39,7 @@ export function App() {
           <Route path="report" element={<ReportPage />} />
           <Route path="exec-summaries" element={<ExecSummariesPage />} />
           <Route path="close" element={<CloseBoardPage />} />
+          <Route path="tasks" element={<WorkListPage />} />
         </Route>
         <Route path="entry" element={<EntryPage />} />
         <Route path="settings">
