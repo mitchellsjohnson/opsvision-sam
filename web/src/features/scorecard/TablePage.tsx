@@ -32,7 +32,7 @@ import { downloadBlob } from './exports'
 import { overrideSentence, shortDate } from './format'
 import { periodWindowSize, windowStart } from './logic/window'
 import { XLSX_TYPE } from '../admin/importModel'
-import { cellKey, groupRows } from './viewHelpers'
+import { cellKey, filterActiveMetrics, groupRows } from './viewHelpers'
 import { tableSheets, toApiSheets, workbookFileName } from './workbook'
 import { useScorecardViewRequest } from './viewRequest'
 
@@ -362,6 +362,10 @@ export function TablePage({
   const canEnter = me.data?.role === 'admin' || me.data?.role === 'contributor'
   const worstKey = scale.length > 0 ? [...scale].sort((a, b) => b.rank - a.rank)[0]?.key : 'R'
   const selectedColumnKey = periodCols[selectedIdx]?.key ?? period.period
+  const activeView = useMemo(
+    () => (view.data ? filterActiveMetrics(view.data, selectedColumnKey) : undefined),
+    [view.data, selectedColumnKey],
+  )
 
   const rowId = useCallback((r: ViewRow) => `${uid}-row-${r.metricKey}-${r.subjectId}`, [uid])
   const noteId = (r: ViewRow, c: Column) => `${uid}-note-${r.metricKey}-${r.subjectId}-${c.key}`
@@ -381,9 +385,9 @@ export function TablePage({
   )
 
   const expandAll = () => {
-    if (!view.data) return
+    if (!activeView) return
     const next = new Set<string>()
-    for (const row of view.data.rows) {
+    for (const row of activeView.rows) {
       if (row.depth >= 1) next.add(expandKey(row))
     }
     setExpanded(next)
@@ -410,8 +414,8 @@ export function TablePage({
   const laterDisabled = start >= maxStart
 
   const gridRows = useMemo(() => {
-    if (!view.data) return []
-    const groups = groupRows(view.data)
+    if (!activeView) return []
+    const groups = groupRows(activeView)
     const rows: { key: string; row?: ViewRow; category?: string; state?: RowState; metricEmpty?: boolean; metric?: ViewRow[] }[] = []
     for (const g of groups) {
       rows.push({ key: `cat-${g.id}`, category: g.name })
@@ -432,7 +436,7 @@ export function TablePage({
       }
     }
     return rows
-  }, [view.data, expanded, onlyOffTrack, windowKeys, selectedColumnKey, worstKey, rowId])
+  }, [activeView, expanded, onlyOffTrack, windowKeys, selectedColumnKey, worstKey, rowId])
 
   const flatDataRows = useMemo(
     () => gridRows.filter((r) => r.row && !r.metricEmpty) as { key: string; row: ViewRow }[],
@@ -440,9 +444,9 @@ export function TablePage({
   )
 
   const overrideEntries: { row: ViewRow; cell: Cell; column: Column; noteId: string }[] = []
-  if (view.data) {
+  if (activeView) {
     const columnByKey = new Map(allColumns.map((c) => [c.key, c]))
-    for (const row of view.data.rows) {
+    for (const row of activeView.rows) {
       for (const cell of row.cells) {
         if (!cell.override) continue
         const column = columnByKey.get(cellKey(cell))
@@ -574,10 +578,10 @@ export function TablePage({
         </button>
       </div>
     )
-  } else if (view.data.rows.length === 0) {
+  } else if (!activeView || activeView.rows.length === 0) {
     body = <p className="text-sm text-ink/80">No results for this selection.</p>
   } else if (compact) {
-    const groups = groupRows(view.data)
+    const groups = groupRows(activeView)
     body = (
       <ul className="space-y-3">
         {groups.flatMap((g) =>

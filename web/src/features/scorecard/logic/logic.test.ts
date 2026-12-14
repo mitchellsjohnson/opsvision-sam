@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildTrendColumns, coarseColumns } from '../columns'
+import { filterActiveMetrics } from '../viewHelpers'
 import { applyLayout, defaultLayout } from './layout'
 import { distancePastWorst, needsAttention, streakMonths, type NeedsAttentionItem } from './needsAttention'
 import type { BoardCell } from './statusBoard'
@@ -337,5 +338,71 @@ describe('windowStart', () => {
     expect(end - 1).toBe(selectedIndex)
     expect(end).toBeLessThanOrEqual(columnCount)
     expect(selectedIndex).toBeLessThan(columnCount - 1)
+  })
+})
+
+describe('filterActiveMetrics', () => {
+  const mkCell = (metricKey: string, period: string, naReason: string, versionId: string) => ({
+    metricKey,
+    subjectId: 'co',
+    period,
+    ytd: false,
+    value: naReason ? null : 95,
+    display: naReason ? '' : '95%',
+    status: naReason ? '' : 'G',
+    naReason,
+    components: {},
+    coverage: [1, 1],
+    change: null,
+    changeKind: 'percent' as const,
+    target: null,
+    versionId,
+    notesCount: 0,
+    summary: { state: 'optional' as const },
+  })
+  const baseRow = (metricKey: string, categoryId: string, decNa: string, novNa: string) => ({
+    metricKey,
+    metricName: metricKey,
+    categoryId,
+    subjectId: 'co',
+    subjectName: 'Company',
+    subjectKind: 'unit' as const,
+    format: 'percent1' as const,
+    depth: 0,
+    direction: 'higher_better' as const,
+    frequency: 'monthly' as const,
+    chartKind: 'default' as const,
+    cells: [
+      mkCell(metricKey, '2025-M12', decNa, 'v2025'),
+      mkCell(metricKey, '2026-M11', novNa, 'v2026'),
+    ],
+  })
+
+  const view = {
+    periods: ['2025-M12', '2026-M11'],
+    ytd: [],
+    categories: [
+      { id: 'delivery', name: 'Delivery', order: 1 },
+      { id: 'on-time', name: 'On Time', order: 1 },
+      { id: 'quality', name: 'Quality', order: 2 },
+    ],
+    rows: [
+      baseRow('retired_budget', 'delivery', '', 'Not measured under 2026 (On Time, Up-time, Quality)'),
+      baseRow('epics_on_time', 'on-time', '', ''),
+      baseRow('defect_score', 'quality', '', 'No concepts closed'),
+    ],
+    versionByPeriod: { '2025-M12': 'v2025', '2026-M11': 'v2026' },
+  }
+
+  it('drops retired metrics and their empty categories for the selected period while keeping active and regular-na metrics', () => {
+    const filtered = filterActiveMetrics(view, '2026-M11')
+    expect(filtered.rows.map((r) => r.metricKey)).toEqual(['epics_on_time', 'defect_score'])
+    expect(filtered.categories.map((c) => c.id)).toEqual(['on-time', 'quality'])
+  })
+
+  it('keeps the metric when an earlier period under the old methodology is selected', () => {
+    const filtered = filterActiveMetrics(view, '2025-M12')
+    expect(filtered.rows.map((r) => r.metricKey)).toEqual(['retired_budget', 'epics_on_time', 'defect_score'])
+    expect(filtered.categories.map((c) => c.id)).toEqual(['delivery', 'on-time', 'quality'])
   })
 })

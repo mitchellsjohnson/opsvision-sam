@@ -8,7 +8,7 @@ import { needsAttention } from '../logic/needsAttention'
 import { absentItemMetrics, attentionInputs, healthTally, metricNoun, metricStandings } from '../logic/standings'
 import { cellReported, statusAtScope, type StatusScaleEntry } from '../logic/statusAtScope'
 import { worstChildValue } from '../logic/statusBoard'
-import { cellKey, groupRows, metricScope } from '../viewHelpers'
+import { cellKey, filterActiveMetrics, groupRows, metricScope } from '../viewHelpers'
 import { requiredFor } from '../../rca/rcaState'
 import { noteDate } from '../../rca/rcaText'
 
@@ -525,9 +525,10 @@ export function buildReportModel(input: ReportModelInput): ReportModel {
   const fy = input.fiscalYearStartMonth
   const companyScope = input.scope === ''
   const inScope = new Set(input.scopeSubjects)
-  const view: ScorecardView = companyScope
+  const scopedView: ScorecardView = companyScope
     ? doc.view
     : { ...doc.view, rows: doc.view.rows.filter((r) => inScope.has(r.subjectId)) }
+  const view = filterActiveMetrics(scopedView, period)
   const columns = reportColumns(view, fy)
   const monthColumns = columns.filter((c) => !c.ytd)
   const scaleEntries: StatusScaleEntry[] = scale.map((s) => ({ key: s.key, rank: s.rank }))
@@ -547,11 +548,12 @@ export function buildReportModel(input: ReportModelInput): ReportModel {
   // Counted as the Overview counts: the period's status (a coarse metric at its own grain), streaks and ranking.
   // A published revision counts from what it stored; a live one from the Overview's view.
   const counted = doc.standing ?? input.overview
-  const standingView = counted
+  const rawStandingView = counted
     ? companyScope
       ? counted
       : { ...counted, rows: counted.rows.filter((r) => inScope.has(r.subjectId)) }
     : view
+  const standingView = filterActiveMetrics(rawStandingView, period)
   const standings = metricStandings({ view: standingView, period, fy, scale: scaleEntries, versions: input.versions })
   const standingOf = new Map(standings.metrics.map((s) => [s.key, s]))
   // An older revision holds only the report's months, so a coarse metric has no period to count.

@@ -7,6 +7,33 @@ type Cell = Schemas['Cell']
 type ViewRow = Schemas['ViewRow']
 type ScorecardView = Schemas['ScorecardView']
 
+const NOT_MEASURED_PREFIX = 'Not measured under '
+
+/**
+ * Drops metrics that are not part of the methodology version in force for
+ * `selectedColumnKey` (marked by the engine with `naReason: "Not measured under …"`
+ * on that column), so metrics retired in an earlier version inside a trailing
+ * trend window do not appear as empty rows or stale sections on the selected period.
+ */
+export function filterActiveMetrics(view: ScorecardView, selectedColumnKey: string): ScorecardView {
+  if (!selectedColumnKey) return view
+  const retired = new Set<string>()
+  for (const row of view.rows) {
+    const cell = row.cells.find((c) => cellKey(c) === selectedColumnKey)
+    if (cell && cell.naReason.startsWith(NOT_MEASURED_PREFIX)) {
+      retired.add(row.metricKey)
+    }
+  }
+  if (retired.size === 0) return view
+  const rows = view.rows.filter((r) => !retired.has(r.metricKey))
+  const usedCategories = new Set(rows.map((r) => r.categoryId))
+  return {
+    ...view,
+    categories: view.categories.filter((c) => usedCategories.has(c.id)),
+    rows,
+  }
+}
+
 export interface MetricGroup {
   key: string
   name: string
