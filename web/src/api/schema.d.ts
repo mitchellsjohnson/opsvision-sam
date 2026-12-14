@@ -2531,6 +2531,8 @@ export interface components {
         };
         PublishVersionRequest: {
             effectiveFrom: components["schemas"]["Period"];
+            /** @description When true, supersedes any existing published version effective from the same month. */
+            replace?: boolean;
         };
         /** @description The published version, and how many derived data points publishing recalculated. */
         PublishVersionResult: components["schemas"]["MethodologyVersion"] & {

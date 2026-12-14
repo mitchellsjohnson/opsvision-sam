@@ -3807,6 +3807,9 @@ components:
       required: [effectiveFrom]
       properties:
         effectiveFrom: { $ref: '#/components/schemas/Period' }
+        replace:
+          type: boolean
+          description: When true, supersedes any existing published version effective from the same month.
     PublishVersionResult:
       description: The published version, and how many derived data points publishing recalculated.
       allOf:

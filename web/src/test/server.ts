@@ -105,6 +105,7 @@ export const handlers = [
     })
   }),
   http.get(`${API}/v1/scorecards/:sc/comment-threads`, () => HttpResponse.json({ threads: [], mentionable: [] })),
+  http.get(`${API}/v1/scorecards/:sc/reports/:period/summary`, () => HttpResponse.json({ text: '', revision: 0 })),
   // The Tasks tab's badge asks for the month's open tasks; tests that care override this.
   http.get(`${API}/v1/scorecards/:sc/work-list`, ({ request }) =>
     HttpResponse.json({

@@ -1,22 +1,19 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useMemo } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import clsx from 'clsx'
 import { LayoutDashboard } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { keys, useItemKinds, useMe, useMetricSummaries, useOrgLevels, useOrgUnits, useVersions, useView } from '../../api/queries'
+import { keys, useItemKinds, useMe, useMetricSummaries, useOrgLevels, useOrgUnits, useReportSummary, useVersions, useView } from '../../api/queries'
 import type { components } from '../../api/schema'
-import { lastMonth, monthLabel, monthsOf, parent, parsePeriod, periodLabel, type Grain, type Period } from '../../lib/period'
+import { lastMonth, monthLabel, monthsOf, parent, parsePeriod, periodLabel, type Period } from '../../lib/period'
 import { StatusChip } from '../../ui/status'
 import { usePeriodState } from '../../shell/usePeriodState'
 import { attributionAvailable, neededFor, summaryDisplay } from '../rca/rcaState'
 import { WhyButton } from '../rca/WhyButton'
 import { useWhyCard } from '../rca/WhyCardProvider'
-import { NeedsAttention, type AttentionMeta } from './AttentionCard'
 import { buildTrendColumns, shortLabel, type Column } from './columns'
-import { formatMetricValue } from './format'
-import { needsAttention } from './logic/needsAttention'
-import { chartTheme, defaultStatusScale, MOVE_CLASS } from './charts/chartTheme'
+import { defaultStatusScale, MOVE_CLASS } from './charts/chartTheme'
 import { MetricChart } from './charts/MetricChart'
 import { formatMoneyCompact, overPlanPhrase } from './charts/moneyPlan'
 import { buildPoints, halfChange, headerChange } from './charts/points'
@@ -24,19 +21,15 @@ import { multiSeriesHeader, noTotalNote } from './charts/seriesLayout'
 import { versionBoundaries } from './charts/versionMarkers'
 import { LAYOUT_BUTTON } from './CustomizeBar'
 import { focusReturnRef } from './focusTrigger'
-import { HealthSummary, NOT_REPORTED } from './HealthSummary'
 import { ItemSummaryTile } from './ItemSummaryTile'
 import { LayoutGrid } from './LayoutGrid'
 import { NotReportedCard } from './NotReportedCard'
 import { SectionHeader } from './SectionHeader'
 import { TileFrame } from './TileFrame'
-import { worstChildren } from './logic/drivers'
-import { ITEM_PARAM, itemSummary, sortItems } from './logic/itemGrid'
+import { ITEM_PARAM } from './logic/itemGrid'
 import { countNoun, nounForms, type NounForms } from './logic/nouns'
 import {
   absentItemMetrics,
-  attentionInputs,
-  healthTally,
   itemRowsOf,
   metricStandings,
   type MetricStanding,
@@ -54,33 +47,10 @@ type Cell = Schemas['Cell']
 type Frequency = Schemas['Frequency']
 type ItemKind = Schemas['ItemKind']
 
-const HEALTH_TITLE: Record<Grain, string> = {
-  month: 'Health this month',
-  quarter: 'Health this quarter',
-  half: 'Health this half',
-  year: 'Health this year',
-}
-
-/** The first matching tile's Expand button: where Show all moves focus. */
-const FIRST_TILE = '[data-layout-item^="metric:"] article button[aria-label^="Expand "]'
-
-/** The item kinds' names, asked for only where an item metric is drawn (so other pages never ask). */
-function WithItemKinds({ children }: { children: (kindName: (id: string | undefined) => string | undefined) => ReactNode }) {
-  const kinds = useItemKinds()
-  return children((id) => (id ? kinds.data?.find((k) => k.id === id)?.name : undefined))
-}
-
 /** Asks for the item kinds while the view has item rows, so captions can name them. */
 function ItemKindsLoader() {
   useItemKinds()
   return null
-}
-
-const NO_KINDS = () => undefined
-
-/** A column's short label under a ribbon: a month's initial, else the label (`Q3`). */
-function initialOf(column: Column): string {
-  return parsePeriod(column.period)?.grain === 'month' && !column.ytd ? column.label.slice(0, 1) : column.label
 }
 
 const MEASURED: Record<Frequency, string> = {
@@ -111,15 +81,6 @@ function PageSkeleton() {
       <p role="status" className="sr-only">
         Loading overview
       </p>
-      <div aria-hidden="true" className={clsx(card, 'sm:col-span-2')}>
-        <Bone className="h-5 w-48" />
-        <Bone className="mt-3 h-3 w-full" />
-        <div className="mt-3 flex flex-wrap gap-2">
-          {[0, 1, 2, 3].map((i) => (
-            <Bone key={i} className="h-9 w-28" />
-          ))}
-        </div>
-      </div>
       <div aria-hidden="true" className={clsx(card, 'sm:col-span-2')}>
         <Bone className="h-5 w-40" />
         <Bone className="mt-3 h-48 w-full" />
@@ -213,16 +174,6 @@ export function OverviewPage() {
   const statusLabel = (key: string) => statusColors.find((s) => s.key === key)?.label
   const companyName = me.data?.tenant?.name ?? 'Company'
   const canEnter = me.data?.role === 'admin' || me.data?.role === 'contributor'
-  const healthFilter = params.get('health') ?? ''
-  // Show all (Needs attention) moves focus to the first tile once the filtered tiles are drawn.
-  const focusFirstTile = useRef(false)
-  useEffect(() => {
-    if (!focusFirstTile.current) return
-    const first = document.querySelector<HTMLElement>(FIRST_TILE)
-    if (!first) return
-    focusFirstTile.current = false
-    first.focus()
-  })
 
   const trendColumns = useMemo(() => buildTrendColumns(period.period, fy), [period.period, fy])
   const selectedColumn = trendColumns[trendColumns.length - 1]
@@ -236,6 +187,11 @@ export function OverviewPage() {
   const roots = orgUnits.data?.units.filter((u) => u.parentId === '') ?? []
   const company = roots.length === 1 ? roots[0] : undefined
   const companyScope = period.scope === '' || period.scope === company?.id
+  const monthReportSummary = useReportSummary(
+    scorecardId || undefined,
+    period.period,
+    companyScope && parsed?.grain === 'month',
+  )
   // Item metrics have no company row, so their summary state comes from the month's list (live months only).
   const listPeriod =
     companyScope && !period.restate && parsed?.grain === 'month' && view.data?.rows.some((r) => r.subjectKind === 'item') ? period.period : ''
@@ -276,8 +232,7 @@ export function OverviewPage() {
   }
 
   const groups = groupRows(view.data)
-  const selectedGrain = parsed?.grain ?? 'month'
-  const { metrics, priorTrend } = metricStandings({
+  const { metrics } = metricStandings({
     view: view.data,
     period: period.period,
     fy,
@@ -290,20 +245,7 @@ export function OverviewPage() {
 
   const byRank = [...statusColors].sort((a, b) => a.rank - b.rank)
   const bestKey = byRank[0]?.key ?? ''
-  const worstLevel = byRank[byRank.length - 1]
-  const worstKey = worstLevel?.key ?? ''
-  const worstLabel = worstLevel?.label || worstKey
   const absent = absentItemMetrics(view.data, versions.data?.versions, selectedColumn, metrics)
-  const healthCounts = healthTally(metrics.map((m) => m.status?.status ?? ''), absent.length, NOT_REPORTED)
-  const priorCounts = priorTrend ? healthTally(metrics.map((m) => m.prior?.status ?? ''), absent.length, NOT_REPORTED) : null
-  const healthTitle = HEALTH_TITLE[selectedGrain]
-
-  const levelNoun = (children: ViewRow[]) =>
-    nounForms(orgLevels.data?.find((l) => l.depth === (children[0]?.depth ?? -1))?.name, 'unit')
-
-  const attentionOf = (kindName: (id: string | undefined) => string | undefined) =>
-    needsAttention(attentionInputs(metrics, { categories: view.data.categories, scale, fy, statusLabel, kindName }), scale)
-  const itemCandidates = metrics.some((m) => m.isItems && m.kindId && m.status?.status && m.status.status !== bestKey)
 
   /** The metric's exec summary state at company scope: its company cell's, or for an item metric with no company row, the list's. */
   const summaryOf = (m: MetricStanding) => {
@@ -375,9 +317,7 @@ export function OverviewPage() {
   const metricsByCategory: Record<string, { key: string }[]> = {}
   const metricCategories: Record<string, string> = {}
   const itemLabels: Record<string, string> = {
-    'widget:health': healthTitle,
-    'widget:ribbon': ribbonLabel,
-    'widget:needs': 'Needs attention',
+    'widget:summary': 'Summary',
     'widget:unreported': 'Not reported',
   }
   for (const g of groups) {
@@ -418,13 +358,6 @@ export function OverviewPage() {
     setParams(next)
   }
 
-  const shownByHealth = (status: string) =>
-    !healthFilter || (healthFilter === NOT_REPORTED ? status === '' : status === healthFilter)
-  const statusOf = new Map(metrics.map((m) => [m.key, m.status?.status ?? '']))
-  const metricShown = (key: string) => shownByHealth(statusOf.get(key) ?? '')
-  const filterLabel = healthFilter === NOT_REPORTED ? 'not reported' : (statusLabel(healthFilter) ?? healthFilter)
-  const filterCount = healthCounts.get(healthFilter) ?? 0
-
   /** An item tile's footer state: the company's summary, with the Exec summaries view for an admin to write a missing one. */
   const itemStanding = (m: MetricStanding) => {
     const display = displayOf(m)
@@ -436,7 +369,7 @@ export function OverviewPage() {
   const renderMetricCard = (metricKey: string) => {
     const meta = metrics.find((m) => m.key === metricKey)
     const shownStatus = meta?.status?.status ?? ''
-    if (!meta || !shownByHealth(shownStatus)) return null
+    if (!meta) return null
     const { key, scope, head, children, noun, columns, status, cell } = meta
     const columnKey = status?.counted.key ?? ''
     const scopeReported = cellReported(cell)
@@ -626,125 +559,42 @@ export function OverviewPage() {
     )
   }
 
-  const selectHealth = (key: string) => {
-    const next = new URLSearchParams(params)
-    if (key) next.set('health', key)
-    else next.delete('health')
-    setParams(next)
-  }
+  const summaryText = companyScope && parsed?.grain === 'month' ? (monthReportSummary.data?.text ?? '').trim() : ''
+  const reportHref = `/scorecards/${scorecardId}/report?${new URLSearchParams({ period: period.period })}`
 
-  const focusHref = (metricKey: string) => {
-    const next = new URLSearchParams(params)
-    next.set('focus', metricKey)
-    next.delete(ITEM_PARAM)
-    return `?${next.toString()}`
-  }
+  const renderSummary = () => {
+    if (boardRows.length === 0 && !summaryText) return null
+    const isAdmin = role === 'admin'
+    const headerAction =
+      isAdmin && companyScope && parsed?.grain === 'month' ? (
+        <Link to={reportHref} className="text-xs font-medium text-accent-deep hover:underline">
+          {summaryText ? 'Edit summary ›' : 'Write summary ›'}
+        </Link>
+      ) : undefined
+    const narrative = summaryText ? (
+      <p data-testid="overview-summary-text" className="whitespace-pre-wrap text-sm leading-6 text-ink/90">
+        {summaryText}
+      </p>
+    ) : isAdmin && companyScope && parsed?.grain === 'month' ? (
+      <p className="text-sm text-ink/70">No executive summary written for {selectedLabel} yet.</p>
+    ) : undefined
 
-  /** A needs-attention card's exec summary line, at company scope. */
-  const attentionSummary = (m: MetricStanding): AttentionMeta['summary'] => {
-    const display = displayOf(m)
-    return display ? { display, periodLabel: m.status?.counted.fullLabel ?? selectedLabel, onOpen: (el) => openWhy(m, el) } : null
-  }
-
-  /** What a needs-attention card shows besides its reason (§4.3). */
-  const attentionMeta = (m: MetricStanding): AttentionMeta => {
-    const { category, scope, head, children, columns, status, cell, own } = m
-    const columnKey = status?.counted.key ?? ''
-    const base = {
-      category: category.name,
-      scale: statusColors,
-      display: cell?.display ?? '',
-      caption: status?.caption ?? '',
-      change: headerChange(scope ?? emptyScope(head), cell, fy),
-      threshold: thresholdOf(m, levelNoun(children)),
-      ribbon: { cells: own.cells, labels: columns.map(initialOf) },
-      summary: attentionSummary(m),
-    }
-    if (m.isItems) {
-      const rows = itemRowsOf(m, scale, fy)
-      const summary = itemSummary(rows, scale)
-      const worst = summary.worst
-      const others = [...byRank]
-        .reverse()
-        .filter((l) => l.key !== bestKey && (summary.counts.get(l.key) ?? 0) > 0)
-        .map((l) => `${chartTheme(statusColors, l.key).shape} ${summary.counts.get(l.key)} ${l.label}`)
-      const distribution = [
-        `${summary.best} of ${summary.total} ${byRank[0]?.label ?? bestKey}`,
-        ...others,
-        ...(summary.notReported > 0 ? [`${summary.notReported} not reported`] : []),
-      ].join(' · ')
-      const worstRuns = worst ? worst.cells.filter((c) => c.kind === 'status' && c.status === worst.status).length : 0
-      return {
-        ...base,
-        display: '',
-        change: null,
-        threshold: '',
-        trend: null,
-        ribbon: { cells: worst?.cells ?? [], labels: columns.map(initialOf) },
-        why: null,
-        items: {
-          worst: worst ? { name: worst.name, display: worst.display, status: worst.status } : null,
-          distribution,
-          rows: sortItems(rows, 'worst', head.direction, scale)
-            .reported.slice(0, 3)
-            .map((r) => ({ id: r.id, name: r.name, display: r.display, cells: r.cells })),
-          why: worst
-            ? `${worst.name}: ${statusLabel(worst.status) ?? worst.status} in ${worstRuns} of the last ${columns.length} ${columnUnit(columns[columns.length - 1], columns.length)}`
-            : '',
-        },
-      }
-    }
-    const points = scope
-      ? columns.map((col) => {
-          const c = scopeCell(scope, col.key)
-          return { label: col.label, value: c && c.naReason === '' ? (c.value ?? null) : null, display: c?.display ?? '' }
-        })
-      : []
-    const valued = points.filter((p) => p.value !== null)
-    const goal = cell?.target ?? null
-    const goalText = goal !== null && cell ? `; goal ${formatMetricValue(head.format, goal)}` : ''
-    const unit = columnUnit(columns[columns.length - 1], columns.length)
-    const kids = worstChildren(children, columnKey, scale, head.direction)
-    const worstKid = kids.worst && kids.worst.cell.status ? kids.worst : null
-    const kidNoun = levelNoun(children)
-    return {
-      ...base,
-      trend:
-        valued.length > 1
-          ? {
-              points,
-              goal,
-              bands: m.rule?.type === 'bands' ? (m.rule.bands ?? []) : [],
-              summary: `Trend over ${columns.length} ${unit}: from ${valued[0]!.display} to ${valued[valued.length - 1]!.display}${goalText}`,
-            }
-          : null,
-      why: worstKid
-        ? {
-            lead: head.direction === 'lower_better' ? 'Highest' : 'Lowest',
-            name: worstKid.row.subjectName,
-            display: worstKid.cell.display,
-            status: worstKid.cell.status,
-            share: `${kids.worstCount} of ${countNoun(kids.total, kidNoun)} ${statusLabel(worstKid.cell.status) ?? worstKid.cell.status}`,
-          }
-        : null,
-    }
-  }
-
-  const renderAttention = (kindName: (id: string | undefined) => string | undefined) => {
-    const { shown, totals } = attentionOf(kindName)
-    if (shown.length === 0) return null
     return (
-      <NeedsAttention
-        shown={shown.flatMap((item) => {
-          const m = metrics.find((x) => x.head.metricKey === item.metricKey)
-          return m ? [{ item, meta: attentionMeta(m), href: focusHref(m.key) }] : []
-        })}
-        totals={totals}
-        worstLabel={worstLabel}
-        onShowAll={() => {
-          focusFirstTile.current = true
-          selectHealth(worstKey)
+      <StatusBoard
+        label="Summary"
+        subtitle={`${selectedLabel} · ${ribbonLabel}`}
+        headerAction={headerAction}
+        narrative={narrative}
+        columns={trendColumns}
+        rows={boardRows}
+        scale={statusColors}
+        onOpen={openFocus}
+        onWhy={(metricKey, periodKey, trigger) => {
+          const m = metrics.find((x) => x.key === metricKey)
+          if (m) openWhy(m, trigger, periodKey)
         }}
+        isAdmin={isAdmin}
+        categories={groups.map((g) => ({ id: g.id, name: g.name }))}
       />
     )
   }
@@ -760,72 +610,16 @@ export function OverviewPage() {
         isAdmin={me.data?.role === 'admin'}
         itemLabels={itemLabels}
         metricCategories={metricCategories}
-        renderHealth={() => (
-          <div>
-            <HealthSummary
-              title={healthTitle}
-              period={selectedLabel}
-              total={metrics.length + absent.length}
-              counts={healthCounts}
-              prior={priorCounts}
-              priorLabel={priorTrend?.label ?? ''}
-              selected={healthFilter}
-              onSelect={selectHealth}
-              scale={statusColors}
-            />
-            {healthFilter && (
-              <p className="mt-2 flex flex-wrap items-center gap-x-2 text-sm">
-                <span>{`Showing ${filterCount} ${filterLabel} ${filterCount === 1 ? 'metric' : 'metrics'}`}</span>
-                <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  className="min-h-6 font-medium text-accent-deep hover:underline"
-                  onClick={() => {
-                    // The pressed toggle stays in the page, so focus goes back to it rather than to the body.
-                    const pressed = document.querySelector<HTMLElement>('[role="group"][aria-label="Show metrics by status"] [aria-pressed="true"]')
-                    selectHealth('')
-                    pressed?.focus()
-                  }}
-                >
-                  Show all
-                </button>
-              </p>
-            )}
-          </div>
-        )}
-        renderRibbon={() => {
-          const rows = healthFilter ? boardRows.filter((r) => metricShown(r.key)) : boardRows
-          if (rows.length === 0) return null
-          return (
-            <StatusBoard
-              label={healthFilter ? `${ribbonLabel} · ${healthFilter === NOT_REPORTED ? 'Not reported' : filterLabel} only` : ribbonLabel}
-              columns={trendColumns}
-              rows={rows}
-              scale={statusColors}
-              onOpen={openFocus}
-              onWhy={(metricKey, periodKey, trigger) => {
-                const m = metrics.find((x) => x.key === metricKey)
-                if (m) openWhy(m, trigger, periodKey)
-              }}
-              isAdmin={role === 'admin'}
-              categories={groups.map((g) => ({ id: g.id, name: g.name }))}
-            />
-          )
-        }}
-        renderNeeds={() => {
-          // Which metrics show never depends on the item kinds' names, only their reasons do.
-          if (attentionOf(NO_KINDS).shown.length === 0) return null
-          return itemCandidates ? <WithItemKinds>{renderAttention}</WithItemKinds> : renderAttention(NO_KINDS)
-        }}
+        renderSummary={renderSummary}
         renderSection={(categoryId) => {
           const g = groups.find((x) => x.id === categoryId)
-          if (!g || !g.metrics.some((m) => metricShown(m.key))) return null
+          if (!g || g.metrics.length === 0) return null
           return (
             <SectionHeader
               categoryId={g.id}
               name={g.name}
               rows={boardRows.filter((r) => r.category.id === g.id)}
-              shown={boardRows.filter((r) => r.category.id === g.id && metricShown(r.key)).length}
+              shown={boardRows.filter((r) => r.category.id === g.id).length}
               scale={statusColors}
             />
           )

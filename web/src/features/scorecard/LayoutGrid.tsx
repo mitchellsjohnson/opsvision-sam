@@ -40,9 +40,7 @@ export interface LayoutGridProps {
   itemLabels: Record<string, string>
   /** Category names by metric key, for the eyebrow over a tile that is not under its own section. */
   metricCategories: Record<string, string>
-  renderHealth: () => React.ReactNode
-  renderRibbon: () => React.ReactNode
-  renderNeeds: () => React.ReactNode
+  renderSummary: () => React.ReactNode
   renderUnreported: () => React.ReactNode
   renderSection: (categoryId: string) => React.ReactNode
   renderMetric: (metricKey: string) => React.ReactNode
@@ -55,13 +53,13 @@ const MOBILE_MAX_WIDTH = '(max-width: 767px)'
 const PHONE_MAX_WIDTH = '(max-width: 639px)'
 /** The toolbar's inset from the tile edge (right-2) plus room between it and the header. */
 const TOOLBAR_GAP = 16
-const PINNED = ['widget:health', 'widget:needs']
+const PINNED = ['widget:summary']
 
 const ICON_BUTTON =
   'flex size-8 items-center justify-center rounded-md border border-ink/20 bg-white text-ink/80 hover:bg-cream hover:text-ink'
 const MENU_ITEM = clsx(menuItemHighlight, 'flex h-8 cursor-default items-center justify-between gap-4 rounded px-2.5 text-sm')
 
-/** Visible items in display order: Health, then Needs attention, pinned to the top. */
+/** Visible items in display order: Summary pinned to the top. */
 function displayOrder(items: LayoutItem[]): LayoutItem[] {
   const visible = items.filter((i) => !i.hidden)
   const pinned = PINNED.flatMap((id) => visible.filter((i) => i.id === id))
@@ -356,9 +354,7 @@ export function LayoutGrid({
   isAdmin,
   itemLabels,
   metricCategories,
-  renderHealth,
-  renderRibbon,
-  renderNeeds,
+  renderSummary,
   renderUnreported,
   renderSection,
   renderMetric,
@@ -523,9 +519,7 @@ export function LayoutGrid({
   }
 
   const renderNode = (item: LayoutItem) => {
-    if (item.id === 'widget:health') return renderHealth()
-    if (item.id === 'widget:ribbon') return renderRibbon()
-    if (item.id === 'widget:needs') return renderNeeds()
+    if (item.id === 'widget:summary') return renderSummary()
     if (item.id === 'widget:unreported') return renderUnreported()
     if (item.id.startsWith('section:')) return renderSection(item.id.slice('section:'.length))
     if (item.id.startsWith('metric:')) return renderMetric(item.id.slice('metric:'.length))
