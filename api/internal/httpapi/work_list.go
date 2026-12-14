@@ -128,7 +128,7 @@ func (s *Server) GetWorkList(ctx context.Context, req GetWorkListRequestObject) 
 	if err != nil {
 		return nil, err
 	}
-	if l, locked := locks.Covering(month); locked {
+	if l, isLocked := locks.Covering(month); isLocked {
 		pl := apiPeriodLock(l)
 		list.Lock = &pl
 	}
@@ -154,7 +154,9 @@ func (s *Server) GetWorkList(ctx context.Context, req GetWorkListRequestObject) 
 	var tasks []workTask
 	vi, hasVersion := newVersionLookup(in).at(month)
 	var data, uploads, explained []workTask
-	if hasVersion {
+	_, locked := locks.Covering(month)
+	// A locked month takes no more edits or imports, so it has no data or upload tasks.
+	if hasVersion && !locked {
 		data = w.dataTasks(vi)
 		if admin {
 			if uploads, err = w.uploadTasks(ctx, vi); err != nil {
@@ -350,7 +352,7 @@ func (w *workCtx) uploadTasks(ctx context.Context, vi *versionIndex) ([]workTask
 	return out, nil
 }
 
-// explainedBy are the unresolved comment threads that explain a result.
+// explainedBy are the comment threads, resolved or not, that explain a result.
 type explainedBy struct {
 	metric map[string]bool // metric threads, by metric key
 	cell   map[string]bool // data point threads, by metric, subject and period
@@ -368,7 +370,7 @@ func (w *workCtx) explanationTasks(ctx context.Context, e *explainer, unitCells 
 	}
 	by := explainedBy{metric: map[string]bool{}, cell: map[string]bool{}}
 	for _, t := range threads {
-		if t.Resolved {
+		if len(t.Comments) == 0 {
 			continue
 		}
 		switch t.Target.Kind {
