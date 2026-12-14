@@ -36,7 +36,7 @@ import {
 } from './logic/standings'
 import { columnUnit, thresholdText } from './logic/statusText'
 import { cellReported, type StatusScaleEntry } from './logic/statusAtScope'
-import { cellKey, groupRows, ratioParts } from './viewHelpers'
+import { cellKey, filterActiveMetrics, groupRows, ratioParts } from './viewHelpers'
 import { useScorecardViewRequest } from './viewRequest'
 import { StatusBoard } from './StatusBoard'
 import { buildBoardRow, listedState, stateDisplay } from './logic/statusBoard'
@@ -231,9 +231,10 @@ export function OverviewPage() {
     )
   }
 
-  const groups = groupRows(view.data)
+  const activeView = filterActiveMetrics(view.data, selectedColumn?.key ?? period.period)
+  const groups = groupRows(activeView)
   const { metrics } = metricStandings({
-    view: view.data,
+    view: activeView,
     period: period.period,
     fy,
     scale,
@@ -245,7 +246,7 @@ export function OverviewPage() {
 
   const byRank = [...statusColors].sort((a, b) => a.rank - b.rank)
   const bestKey = byRank[0]?.key ?? ''
-  const absent = absentItemMetrics(view.data, versions.data?.versions, selectedColumn, metrics)
+  const absent = absentItemMetrics(activeView, versions.data?.versions, selectedColumn, metrics)
 
   /** The metric's exec summary state at company scope: its company cell's, or for an item metric with no company row, the list's. */
   const summaryOf = (m: MetricStanding) => {
@@ -296,7 +297,7 @@ export function OverviewPage() {
           : '12-month status'
 
   const windowText = `No reports in the last ${trendColumns.length} ${columnUnit(selectedColumn, trendColumns.length)}`
-  const categoryName = (id: string) => view.data.categories.find((c) => c.id === id)?.name ?? ''
+  const categoryName = (id: string) => activeView.categories.find((c) => c.id === id)?.name ?? ''
   const unreported = [
     ...metrics.flatMap(({ category, key, head, status }) =>
       status?.notReported ? [{ key, name: head.metricName, why: status.notReported.text, category: category.name }] : [],
