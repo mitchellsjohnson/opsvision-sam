@@ -25,9 +25,10 @@ import { textWidth, uiFont, useFontsReady } from '../../ui/textWidth'
 import { useElementWidth } from '../../ui/useElementWidth'
 import { chartTheme } from './charts/chartTheme'
 import type { Column } from './columns'
-import { filterItems, groupItems, itemSummary, labelsNeedYear, type ItemRow, type ItemSort } from './logic/itemGrid'
+import { filterItems, groupItems, hasItemTiers, itemSummary, labelsNeedYear, type ItemRow, type ItemSort } from './logic/itemGrid'
 import { CHIP_MD_WIDTH, itemGridLayout, type ItemGridNeeds } from './logic/itemGridLayout'
 import { countNoun, nounForms, type NounForms } from './logic/nouns'
+import { platformRollupAt } from './logic/rollupItems'
 import { cellName, fiscalGroups, streakAt, valueName } from './logic/statusBoard'
 import { columnUnit, sinceText } from './logic/statusText'
 import { cellKey } from './viewHelpers'
@@ -657,6 +658,11 @@ export function ItemGrid({
 
   const scopeCell = head.subjectKind !== 'item' && selected ? head.cells.find((c) => cellKey(c) === selected.key) : undefined
   const scopeLead = scopeCell && scopeCell.naReason === '' && scopeCell.value != null ? scopeCell : undefined
+  const platformRollup = !scopeLead && selected ? platformRollupAt(rows.map((r) => r.row), selected.key, undefined, head.format) : null
+  const tiered = hasItemTiers(rows)
+  const tierGroups = sort === 'tier' && tiered
+  const reportedTier1 = tierGroups ? reported.filter((r) => r.tier === 1) : []
+  const reportedTier2 = tierGroups ? reported.filter((r) => r.tier !== 1) : []
   const counts = [...byRank]
     .reverse()
     .filter((l) => l.key !== best?.key && (summary.counts.get(l.key) ?? 0) > 0)
@@ -705,6 +711,22 @@ export function ItemGrid({
                 {scopeLead.status && (
                   <span role="img" aria-label={statusLabel(scopeLead.status) ?? scopeLead.status} className="inline-flex self-center">
                     <StatusChip status={scopeLead.status} scale={scale} size="lg" />
+                  </span>
+                )}
+                <span aria-hidden="true">·</span>
+              </span>
+            )}
+            {platformRollup && (
+              <span className="mr-2 inline-flex flex-wrap items-baseline gap-x-2">
+                <span>Platform</span>
+                <span>{platformRollup.display}</span>
+                {platformRollup.status && (
+                  <span
+                    role="img"
+                    aria-label={statusLabel(platformRollup.status) ?? platformRollup.status}
+                    className="inline-flex self-center"
+                  >
+                    <StatusChip status={platformRollup.status} scale={scale} size="lg" />
                   </span>
                 )}
                 <span aria-hidden="true">·</span>
@@ -770,6 +792,7 @@ export function ItemGrid({
             <SegmentedControl
               label={`Sort ${noun.many}`}
               options={[
+                ...(tiered ? [{ value: 'tier' as const, label: 'Tier' }] : []),
                 { value: 'worst', label: 'Worst now' },
                 { value: 'reds', label: `Most ${worstLabel} ${unit(2)}` },
                 { value: 'name', label: 'Name' },
@@ -922,7 +945,24 @@ export function ItemGrid({
                   )}
                 </tr>
               </thead>
-              {reported.length > 0 && <tbody>{reported.map(rowOf)}</tbody>}
+              {tierGroups ? (
+                <>
+                  {reportedTier1.length > 0 && (
+                    <tbody>
+                      {groupHeader(`Tier 1 · ${reportedTier1.length}`)}
+                      {reportedTier1.map(rowOf)}
+                    </tbody>
+                  )}
+                  {reportedTier2.length > 0 && (
+                    <tbody>
+                      {groupHeader(`Tier 2 · Breakout · ${reportedTier2.length}`)}
+                      {reportedTier2.map(rowOf)}
+                    </tbody>
+                  )}
+                </>
+              ) : (
+                reported.length > 0 && <tbody>{reported.map(rowOf)}</tbody>
+              )}
               {notReported.length > 0 && (
                 <tbody>
                   {groupHeader(`Not reported this ${unit(1)} · ${notReported.length}`)}

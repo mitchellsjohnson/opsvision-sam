@@ -63,11 +63,14 @@ type Row struct {
 	// tracked items one more than the unit they are attached to, or 0 when
 	// unattached.
 	Depth      int
-	Direction  domain.Direction
-	Frequency  domain.Frequency
-	ChartKind  string
-	Definition string
-	Cells      []Cell
+	Direction        domain.Direction
+	Frequency        domain.Frequency
+	ChartKind        string
+	Definition       string
+	ItemTier         int
+	ItemDisplayOrder int
+	ItemRollupGroup  string
+	Cells            []Cell
 }
 
 // View is the table a scorecard renders.
@@ -148,6 +151,7 @@ func Compute(in *Input, req ViewRequest) (View, error) {
 		return len(used) - 1
 	}
 	latest := -1
+	earliest := -1
 	for i := range cols {
 		c := &cols[i]
 		c.ver = -1
@@ -165,11 +169,15 @@ func Compute(in *Input, req ViewRequest) (View, error) {
 		if c.lastOK && (latest < 0 || monthOrdinal(c.last) > monthOrdinal(cols[latest].last)) {
 			latest = i
 		}
+		if c.lastOK && (earliest < 0 || monthOrdinal(c.last) < monthOrdinal(cols[earliest].last)) {
+			earliest = i
+		}
 	}
 	if latest < 0 {
 		return view, nil // no valid columns: nothing to show
 	}
 	asOfMonth := cols[latest].last
+	firstMonth := cols[earliest].last
 
 	// The org structure the whole view is computed against.
 	tree := in.Tree
@@ -339,7 +347,7 @@ func Compute(in *Input, req ViewRequest) (View, error) {
 		if len(keepMetric) > 0 && !keepMetric[k] {
 			continue
 		}
-		for _, s := range subjectsFor(refs[k].m, org, in.Items) {
+		for _, s := range subjectsFor(refs[k].m, org, in.Items, firstMonth) {
 			if len(keep) > 0 && !keep[s.id] {
 				continue
 			}
@@ -361,6 +369,7 @@ func Compute(in *Input, req ViewRequest) (View, error) {
 			SubjectID: sp.s.id, SubjectName: sp.s.name, SubjectKind: kind, Format: ref.m.Format,
 			Depth: sp.s.depth, Direction: ref.m.Direction,
 			Frequency: ref.m.Frequency, ChartKind: ChartKind(ref.m), Definition: ref.m.Definition,
+			ItemTier: sp.s.tier, ItemDisplayOrder: sp.s.displayOrder, ItemRollupGroup: sp.s.rollupGroup,
 			Cells: cells[i*len(cols) : (i+1)*len(cols) : (i+1)*len(cols)],
 		}
 		for j, c := range cols {
@@ -401,9 +410,12 @@ func cellFor(ix *Index, c column, used []domain.MethodologyVersion, metricsBy []
 
 // subject is one row subject.
 type subject struct {
-	id, name string
-	depth    int
-	item     bool
+	id, name     string
+	depth        int
+	item         bool
+	tier         int
+	displayOrder int
+	rollupGroup  string
 }
 
 // orgListing is the org tree flattened in pre-order as of one month.
@@ -439,8 +451,8 @@ func listOrg(tree *orgtree.Tree, at period.Period) orgListing {
 
 // subjectsFor lists the rows for metric m: org units at its reported levels
 // plus their ancestors in tree order, then tracked items of its reported
-// kinds.
-func subjectsFor(m domain.Metric, org orgListing, items []domain.TrackedItem) []subject {
+// kinds (excluding items retired on or before firstMonth).
+func subjectsFor(m domain.Metric, org orgListing, items []domain.TrackedItem, firstMonth period.Period) []subject {
 	include := map[string]bool{}
 	for _, u := range org.units {
 		if !m.ReportsAt(domain.SubjectLevel, org.level[u.id]) {
@@ -458,14 +470,36 @@ func subjectsFor(m domain.Metric, org orgListing, items []domain.TrackedItem) []
 	}
 	var its []domain.TrackedItem
 	for _, it := range items {
-		if m.ReportsAt(domain.SubjectItemKind, it.KindID) {
-			its = append(its, it)
+		if !m.ReportsAt(domain.SubjectItemKind, it.KindID) {
+			continue
 		}
+		if it.RetiredFrom != nil && firstMonth.Grain == period.Month && monthOrdinal(*it.RetiredFrom) <= monthOrdinal(firstMonth) {
+			continue
+		}
+		its = append(its, it)
+	}
+	tierRank := func(t int) int {
+		if t > 0 {
+			return t
+		}
+		return 1000
+	}
+	orderRank := func(o int) int {
+		if o > 0 {
+			return o
+		}
+		return 1_000_000
 	}
 	sort.SliceStable(its, func(i, j int) bool {
 		a, b := its[i], its[j]
 		if a.KindID != b.KindID {
 			return a.KindID < b.KindID
+		}
+		if ta, tb := tierRank(a.Tier), tierRank(b.Tier); ta != tb {
+			return ta < tb
+		}
+		if oa, ob := orderRank(a.DisplayOrder), orderRank(b.DisplayOrder); oa != ob {
+			return oa < ob
 		}
 		if a.Name != b.Name {
 			return a.Name < b.Name
@@ -477,7 +511,10 @@ func subjectsFor(m domain.Metric, org orgListing, items []domain.TrackedItem) []
 		if d, ok := org.depth[it.OrgUnitID]; ok && it.OrgUnitID != "" {
 			depth = d + 1
 		}
-		out = append(out, subject{id: it.ID, name: it.Name, depth: depth, item: true})
+		out = append(out, subject{
+			id: it.ID, name: it.Name, depth: depth, item: true,
+			tier: it.Tier, displayOrder: it.DisplayOrder, rollupGroup: it.RollupGroup,
+		})
 	}
 	return out
 }

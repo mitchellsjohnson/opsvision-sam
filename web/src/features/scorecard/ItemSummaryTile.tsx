@@ -7,11 +7,21 @@ import { textWidth, uiFont, useFontsReady } from '../../ui/textWidth'
 import { useElementWidth } from '../../ui/useElementWidth'
 import { chartTheme, statusFill } from './charts/chartTheme'
 import type { Column } from './columns'
-import { groupItems, itemSummary, labelsNeedYear, lastReportedLabel, tileExceptions, type ItemRow } from './logic/itemGrid'
+import {
+  compareByTierOrder,
+  groupItems,
+  hasItemTiers,
+  itemSummary,
+  labelsNeedYear,
+  lastReportedLabel,
+  tileExceptions,
+  type ItemRow,
+} from './logic/itemGrid'
 import { CELL_MIN, itemGridLayout } from './logic/itemGridLayout'
 import type { SummaryDisplay } from '../rca/rcaState'
 import { WhyButton } from '../rca/WhyButton'
 import { countNoun, type NounForms } from './logic/nouns'
+import { platformRollupAt } from './logic/rollupItems'
 import { columnUnit, sinceText, thresholdText } from './logic/statusText'
 import { TileFrame } from './TileFrame'
 
@@ -91,6 +101,8 @@ export function ItemSummaryTile({ head, rows, columns, scale, direction, noun, r
 
   const summary = itemSummary(rows, scale)
   const unrated = rows.filter((r) => r.reported && !r.status).length
+  const tiered = hasItemTiers(rows)
+  const platformRollup = selected ? platformRollupAt(rows.map((r) => r.row), selected.key, rule, head.format) : null
 
   const ownTargets = (rule?.perSubject ?? []).flatMap((p) => {
     const band = p.bands.find((b) => b.status === best?.key && b.op !== '')
@@ -140,7 +152,7 @@ export function ItemSummaryTile({ head, rows, columns, scale, direction, noun, r
   const bestKey = best?.key
   const needs = useMemo(() => {
     const g = groupItems(rows, columns, 'worst', direction, scale)
-    const candidates = [...g.reported.filter((r) => r.status !== bestKey), ...g.notReported]
+    const candidates = tiered ? rows : [...g.reported.filter((r) => r.status !== bestKey), ...g.notReported]
     const valueOf = (r: ItemRow) =>
       r.reported ? textWidth(r.display, uiFont(600, 12)) : textWidth(lastText(r, long), uiFont(400, 11))
     return {
@@ -150,7 +162,7 @@ export function ItemSummaryTile({ head, rows, columns, scale, direction, noun, r
       extra: 0,
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `fontsReady` asks for a new measurement.
-  }, [rows, columns, direction, scale, bestKey, long, fontsReady])
+  }, [rows, columns, direction, scale, bestKey, long, fontsReady, tiered])
   const inner = width > 0 ? width - ROW_PAD : 0
   const layout = itemGridLayout(inner, columns.length, needs, {
     nameFloor: Math.max(NAME_FLOOR_MIN, Math.min(NAME_FLOOR, inner - INLINE_MONTHS * CELL_MIN - needs.value)),
@@ -159,6 +171,20 @@ export function ItemSummaryTile({ head, rows, columns, scale, direction, noun, r
   const offset = columns.length - layout.count
   const shownColumns = columns.slice(offset)
   const ex = tileExceptions(rows, { columns, offset, scale, direction, max: MAX_ROWS })
+  const tier1Rows = useMemo(
+    () => (tiered ? rows.filter((r) => r.tier === 1).sort(compareByTierOrder) : []),
+    [rows, tiered],
+  )
+  const tier2Info = useMemo(() => {
+    if (!tiered) return { shown: [] as ItemRow[], silent: 0 }
+    const t2 = rows.filter((r) => r.tier !== 1)
+    const reported = t2.filter((r) => r.reported).sort(compareByTierOrder)
+    const stopped = t2
+      .filter((r) => !r.reported && r.lastReported !== null && r.lastReported.index >= offset)
+      .sort(compareByTierOrder)
+    const silent = t2.length - reported.length - stopped.length
+    return { shown: [...reported, ...stopped], silent }
+  }, [rows, tiered, offset])
   const inlineColumns = `${layout.nameWidth}px ${layout.count * layout.cellWidth}px ${layout.valueWidth}px`
   const cellsStyle: CSSProperties = {
     gridTemplateColumns: `repeat(${layout.count}, ${layout.cellWidth}px)`,
@@ -174,31 +200,53 @@ export function ItemSummaryTile({ head, rows, columns, scale, direction, noun, r
     return `Open ${r.name} trend: not reported this ${unit}, ${last}`
   }
 
-  const rest = [
-    summary.best > 0 && summary.best === summary.total ? (
-      <span key="best">
-        All <strong className="font-semibold">{summary.total}</strong> {summary.total === 1 ? noun.one : noun.many} {bestLabel}
-      </span>
-    ) : summary.best > 0 ? (
-      <span key="best">
-        All other <strong className="font-semibold">{summary.best}</strong> {summary.best === 1 ? noun.one : noun.many} {bestLabel}
-      </span>
-    ) : null,
-    ex.hiddenWorse > 0 ? <span key="worse">{ex.hiddenWorse} more below {bestLabel}</span> : null,
-    ex.hiddenStopped > 0 ? <span key="stopped">{ex.hiddenStopped} more stopped reporting</span> : null,
-    ex.stoppedBefore > 0 ? (
-      <span key="before">
-        {ex.stoppedBefore} stopped before {ex.stoppedBeforeLabel}
-      </span>
-    ) : null,
-    ex.silent > 0 ? (
-      <span key="silent">
-        {ex.silent} with no reports in {columns.length} {columnUnit(selected, columns.length)}
-      </span>
-    ) : null,
-  ].filter((x) => x !== null)
+  const rest = tiered
+    ? [
+        tier2Info.silent > 0 ? (
+          <span key="silent">
+            {tier2Info.silent} more Tier 2 with no recent reports
+          </span>
+        ) : null,
+      ].filter((x) => x !== null)
+    : [
+        summary.best > 0 && summary.best === summary.total ? (
+          <span key="best">
+            All <strong className="font-semibold">{summary.total}</strong> {summary.total === 1 ? noun.one : noun.many} {bestLabel}
+          </span>
+        ) : summary.best > 0 ? (
+          <span key="best">
+            All other <strong className="font-semibold">{summary.best}</strong> {summary.best === 1 ? noun.one : noun.many} {bestLabel}
+          </span>
+        ) : null,
+        ex.hiddenWorse > 0 ? <span key="worse">{ex.hiddenWorse} more below {bestLabel}</span> : null,
+        ex.hiddenStopped > 0 ? <span key="stopped">{ex.hiddenStopped} more stopped reporting</span> : null,
+        ex.stoppedBefore > 0 ? (
+          <span key="before">
+            {ex.stoppedBefore} stopped before {ex.stoppedBeforeLabel}
+          </span>
+        ) : null,
+        ex.silent > 0 ? (
+          <span key="silent">
+            {ex.silent} with no reports in {columns.length} {columnUnit(selected, columns.length)}
+          </span>
+        ) : null,
+      ].filter((x) => x !== null)
 
-  const value = worst ? (
+  const value = platformRollup ? (
+    <span data-testid="item-tile-platform" className="contents">
+      <span className="text-xs text-ink/70">Platform</span>
+      <span className="text-[28px] font-semibold leading-9 tabular-nums">{platformRollup.display}</span>
+      {platformRollup.status && (
+        <span
+          role="img"
+          aria-label={statusLabel(platformRollup.status) ?? platformRollup.status}
+          className="inline-flex self-center"
+        >
+          <StatusChip status={platformRollup.status} scale={scale} size="lg" />
+        </span>
+      )}
+    </span>
+  ) : worst ? (
     <span data-testid="item-tile-worst" className="contents">
       <span className="text-xs text-ink/70">Worst</span>
       <span className="text-base font-semibold">{worst.name}</span>
@@ -215,12 +263,66 @@ export function ItemSummaryTile({ head, rows, columns, scale, direction, noun, r
     </span>
   )
 
+  const platformExtras = platformRollup
+    ? `${platformRollup.groupCount} equally-weighted ${platformRollup.groupCount === 1 ? 'unit' : 'units'} (${platformRollup.groups.map((g) => g.name).join(', ')})`
+    : since || undefined
+
+  const renderItemRow = (r: ItemRow) => {
+    const cells = (
+      <span data-cells="" aria-hidden="true" className={clsx('grid', layout.stacked && 'col-span-2')} style={cellsStyle}>
+        {r.cells.slice(offset).map((cell) => (
+          <span key={cell.key} className="px-0.5">
+            <StatusCell cell={cell} name="" scale={scale} size="sm" decorative />
+          </span>
+        ))}
+      </span>
+    )
+    const shownValue = r.reported ? (
+      <span data-value="" className="whitespace-nowrap text-right font-semibold tabular-nums">
+        {r.display || chartTheme(scale, r.status).label}
+      </span>
+    ) : (
+      <span data-value="" className="whitespace-nowrap text-right text-[11px] text-ink/70">
+        {lastText(r, long)}
+      </span>
+    )
+    return (
+      <button
+        key={r.id}
+        type="button"
+        aria-label={rowName(r)}
+        className={clsx(
+          'grid min-h-7 w-full items-center rounded-md px-1.5 py-0.5 text-left text-xs hover:bg-ink/[0.035]',
+          'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-deep',
+          layout.stacked && 'grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 py-1',
+        )}
+        style={layout.stacked ? undefined : { gridTemplateColumns: inlineColumns }}
+        onClick={(e) => onOpenItem(r.id, e.currentTarget)}
+      >
+        <ItemName name={r.name} group={r.group} className={clsx('pr-2 font-medium', !r.reported && 'text-ink/70')} />
+        {layout.stacked ? (
+          <>
+            {shownValue}
+            {cells}
+          </>
+        ) : (
+          <>
+            {cells}
+            {shownValue}
+          </>
+        )}
+      </button>
+    )
+  }
+
+  const hasRows = tiered ? tier1Rows.length > 0 || tier2Info.shown.length > 0 : ex.shown.length > 0
+
   return (
     <TileFrame
       head={head}
       threshold={threshold}
       value={value}
-      extras={since || undefined}
+      extras={platformExtras}
       onExpand={onExpand}
       state="normal"
       footer={
@@ -235,7 +337,7 @@ export function ItemSummaryTile({ head, rows, columns, scale, direction, noun, r
                 summary={standing.display}
                 attribution
                 subjectName={head.metricName}
-                valueDisplay={worst?.display ?? ''}
+                valueDisplay={platformRollup?.display ?? worst?.display ?? ''}
                 periodLabel={selected?.fullLabel ?? ''}
                 nameSubject
                 prefix="summary"
@@ -251,7 +353,7 @@ export function ItemSummaryTile({ head, rows, columns, scale, direction, noun, r
             </button>
           </span>
           <span className="text-[11px] text-ink/70">
-            {['Exceptions first', layout.count < columns.length ? `last ${layout.count} ${columnUnit(selected, layout.count)}` : '', selected?.fullLabel ?? '']
+            {[tiered ? 'Tier 1 & Tier 2' : 'Exceptions first', layout.count < columns.length ? `last ${layout.count} ${columnUnit(selected, layout.count)}` : '', selected?.fullLabel ?? '']
               .filter(Boolean)
               .join(' · ')}
           </span>
@@ -282,7 +384,7 @@ export function ItemSummaryTile({ head, rows, columns, scale, direction, noun, r
         </p>
       </div>
       <div ref={measure} data-testid="item-tile-board" data-stacked={String(layout.stacked)} className="mt-2 min-w-0">
-        {!layout.stacked && ex.shown.length > 0 && (
+        {!layout.stacked && hasRows && (
           <div
             data-testid="item-tile-months"
             aria-hidden="true"
@@ -300,53 +402,28 @@ export function ItemSummaryTile({ head, rows, columns, scale, direction, noun, r
             <span className="text-right">{selected?.label}</span>
           </div>
         )}
-        {ex.shown.map((r) => {
-          const cells = (
-            <span data-cells="" aria-hidden="true" className={clsx('grid', layout.stacked && 'col-span-2')} style={cellsStyle}>
-              {r.cells.slice(offset).map((cell) => (
-                <span key={cell.key} className="px-0.5">
-                  <StatusCell cell={cell} name="" scale={scale} size="sm" decorative />
-                </span>
-              ))}
-            </span>
-          )
-          const shownValue = r.reported ? (
-            <span data-value="" className="whitespace-nowrap text-right font-semibold tabular-nums">
-              {r.display || chartTheme(scale, r.status).label}
-            </span>
-          ) : (
-            <span data-value="" className="whitespace-nowrap text-right text-[11px] text-ink/70">
-              {lastText(r, long)}
-            </span>
-          )
-          return (
-            <button
-              key={r.id}
-              type="button"
-              aria-label={rowName(r)}
-              className={clsx(
-                'grid min-h-7 w-full items-center rounded-md px-1.5 py-0.5 text-left text-xs hover:bg-ink/[0.035]',
-                'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-deep',
-                layout.stacked && 'grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 py-1',
-              )}
-              style={layout.stacked ? undefined : { gridTemplateColumns: inlineColumns }}
-              onClick={(e) => onOpenItem(r.id, e.currentTarget)}
-            >
-              <ItemName name={r.name} group={r.group} className={clsx('pr-2 font-medium', !r.reported && 'text-ink/70')} />
-              {layout.stacked ? (
-                <>
-                  {shownValue}
-                  {cells}
-                </>
-              ) : (
-                <>
-                  {cells}
-                  {shownValue}
-                </>
-              )}
-            </button>
-          )
-        })}
+        {tiered ? (
+          <>
+            {tier1Rows.length > 0 && (
+              <div data-testid="item-tile-tier1" className="mt-1">
+                <p className="border-b border-ink/10 px-1.5 pb-0.5 text-[11px] font-semibold uppercase tracking-wide text-ink/70">
+                  Tier 1
+                </p>
+                {tier1Rows.map(renderItemRow)}
+              </div>
+            )}
+            {tier2Info.shown.length > 0 && (
+              <div data-testid="item-tile-tier2" className="mt-2">
+                <p className="border-b border-ink/10 px-1.5 pb-0.5 text-[11px] font-semibold uppercase tracking-wide text-ink/70">
+                  Tier 2 · Breakout
+                </p>
+                {tier2Info.shown.map(renderItemRow)}
+              </div>
+            )}
+          </>
+        ) : (
+          ex.shown.map(renderItemRow)
+        )}
         {rest.length > 0 && (
           <p data-testid="item-tile-rest" className="px-1.5 pt-1 text-xs text-ink/80">
             {rest.map((node, i) => (

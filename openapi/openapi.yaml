@@ -3478,6 +3478,22 @@ components:
         sourceKeys:
           type: array
           items: { type: string }
+        tier:
+          type: integer
+          minimum: 0
+          maximum: 9
+          description: Display tier (1 = Tier 1, 2 = Tier 2; 0 or omitted = unset).
+        displayOrder:
+          type: integer
+          minimum: 0
+          description: Explicit sort order within a tier (1-based; 0 or omitted = alphabetical after ordered items).
+        rollupGroup:
+          type: string
+          maxLength: 100
+          description: Platform rollup unit name; items sharing a rollupGroup combine into one equally-weighted platform unit. Empty means breakout only.
+        retiredFrom:
+          allOf:
+            - $ref: '#/components/schemas/MonthPeriod'
     UpdateItemRequest:
       type: object
       minProperties: 1
@@ -3489,6 +3505,19 @@ components:
         sourceKeys:
           type: array
           items: { type: string }
+        tier:
+          type: integer
+          minimum: 0
+          maximum: 9
+        displayOrder:
+          type: integer
+          minimum: 0
+        rollupGroup:
+          type: string
+          maxLength: 100
+        retiredFrom:
+          allOf:
+            - $ref: '#/components/schemas/MonthPeriod'
 
     # ---- Methodology ------------------------------------------------------
     Scorecard:
@@ -3974,6 +4003,18 @@ components:
         frequency: { $ref: '#/components/schemas/Frequency' }
         chartKind: { type: string }
         definition: { type: string }
+        itemTier:
+          type: integer
+          minimum: 0
+          maximum: 9
+          description: Tracked item tier (1 = Tier 1, 2 = Tier 2), when subjectKind is item and set.
+        itemDisplayOrder:
+          type: integer
+          minimum: 0
+          description: Tracked item display order within its tier, when subjectKind is item and set.
+        itemRollupGroup:
+          type: string
+          description: Tracked item platform rollup unit name, when subjectKind is item and set.
         rcaIdeal:
           type: number
           format: double

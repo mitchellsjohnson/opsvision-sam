@@ -209,6 +209,7 @@ func cloneUnit(u domain.OrgUnit) domain.OrgUnit {
 
 func cloneItem(it domain.TrackedItem) domain.TrackedItem {
 	it.SourceKeys = cloneStrings(it.SourceKeys)
+	it.RetiredFrom = clonePtr(it.RetiredFrom)
 	return it
 }
 

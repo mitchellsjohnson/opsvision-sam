@@ -676,7 +676,11 @@ func (s *Store) ListTrackedItems(ctx context.Context, tenantID string) ([]domain
 	}
 	out := make([]domain.TrackedItem, len(items))
 	for i, it := range items {
-		out[i] = it.domain()
+		d, err := it.domain()
+		if err != nil {
+			return nil, err
+		}
+		out[i] = d
 	}
 	slices.SortFunc(out, func(a, b domain.TrackedItem) int { return strings.Compare(a.ID, b.ID) })
 	return out, nil

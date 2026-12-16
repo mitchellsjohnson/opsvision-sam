@@ -81,8 +81,12 @@ func TestItemRoundTrip(t *testing.T) {
 
 	kind := domain.ItemKind{ID: "k", Name: "K"}
 	eq(t, "kind", roundTrip(t, newKindItem("t1", kind)).domain(), kind)
-	ti := domain.TrackedItem{ID: "i", KindID: "k", Name: "I", OrgUnitID: "u", SourceKeys: []string{"s"}}
-	eq(t, "tracked item", roundTrip(t, newTrackedItem("t1", ti)).domain(), ti)
+	ti := domain.TrackedItem{ID: "i", KindID: "k", Name: "I", OrgUnitID: "u", SourceKeys: []string{"s"}, Tier: 1, DisplayOrder: 2, RollupGroup: "Central", RetiredFrom: &retired}
+	gotTI, err := roundTrip(t, newTrackedItem("t1", ti)).domain()
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, "tracked item", gotTI, ti)
 	sc := domain.Scorecard{ID: "sc", Name: "SC"}
 	eq(t, "scorecard", roundTrip(t, newScorecardItem("t1", sc)).domain(), sc)
 

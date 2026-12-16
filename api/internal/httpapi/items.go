@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"opsvision/internal/domain"
+	"opsvision/internal/period"
 	"opsvision/internal/store"
 )
 
@@ -63,13 +64,30 @@ func (s *Server) CreateItemKind(ctx context.Context, req CreateItemKindRequestOb
 }
 
 func apiItem(it domain.TrackedItem) TrackedItem {
-	return TrackedItem{
+	out := TrackedItem{
 		Id:         it.ID,
 		KindId:     it.KindID,
 		Name:       it.Name,
 		OrgUnitId:  it.OrgUnitID,
 		SourceKeys: append([]string{}, it.SourceKeys...),
 	}
+	if it.Tier > 0 {
+		t := it.Tier
+		out.Tier = &t
+	}
+	if it.DisplayOrder > 0 {
+		o := it.DisplayOrder
+		out.DisplayOrder = &o
+	}
+	if it.RollupGroup != "" {
+		g := it.RollupGroup
+		out.RollupGroup = &g
+	}
+	if it.RetiredFrom != nil {
+		s := it.RetiredFrom.String()
+		out.RetiredFrom = &s
+	}
+	return out
 }
 
 // ListItems lists tracked items, optionally of one kind.
@@ -118,6 +136,35 @@ func (s *Server) CreateItem(ctx context.Context, req CreateItemRequestObject) (C
 	pr.nonEmpty("name", b.Name)
 	pr.optionalID("orgUnitId", b.OrgUnitId)
 	keys := trimKeys(&pr, "sourceKeys", b.SourceKeys)
+	tier := 0
+	if b.Tier != nil {
+		if *b.Tier < 0 || *b.Tier > 9 {
+			pr.add("tier", "must be between 0 and 9")
+		} else {
+			tier = *b.Tier
+		}
+	}
+	displayOrder := 0
+	if b.DisplayOrder != nil {
+		if *b.DisplayOrder < 0 {
+			pr.add("displayOrder", "must be >= 0")
+		} else {
+			displayOrder = *b.DisplayOrder
+		}
+	}
+	rollupGroup := ""
+	if b.RollupGroup != nil {
+		rollupGroup = strings.TrimSpace(*b.RollupGroup)
+		if len(rollupGroup) > 100 {
+			pr.add("rollupGroup", "must be at most 100 characters")
+		}
+	}
+	var retired *period.Period
+	if b.RetiredFrom != nil {
+		if m, ok := pr.month("retiredFrom", *b.RetiredFrom); ok {
+			retired = &m
+		}
+	}
 	if err := pr.err(); err != nil {
 		return nil, err
 	}
@@ -153,7 +200,17 @@ func (s *Server) CreateItem(ctx context.Context, req CreateItemRequestObject) (C
 		return nil, err
 	}
 
-	item := domain.TrackedItem{ID: b.Id, KindID: b.KindId, Name: strings.TrimSpace(b.Name), OrgUnitID: b.OrgUnitId, SourceKeys: keys}
+	item := domain.TrackedItem{
+		ID:           b.Id,
+		KindID:       b.KindId,
+		Name:         strings.TrimSpace(b.Name),
+		OrgUnitID:    b.OrgUnitId,
+		SourceKeys:   keys,
+		Tier:         tier,
+		DisplayOrder: displayOrder,
+		RollupGroup:  rollupGroup,
+		RetiredFrom:  retired,
+	}
 	if err := s.store.PutTrackedItem(ctx, tenantID, item); err != nil {
 		return nil, err
 	}
@@ -178,8 +235,8 @@ func (s *Server) UpdateItem(ctx context.Context, req UpdateItemRequestObject) (U
 
 	var pr problems
 	pr.id("id", req.Id)
-	if b.Name == nil && b.OrgUnitId == nil && b.SourceKeys == nil {
-		pr.add("", "name, orgUnitId, or sourceKeys is required")
+	if b.Name == nil && b.OrgUnitId == nil && b.SourceKeys == nil && b.Tier == nil && b.DisplayOrder == nil && b.RollupGroup == nil && b.RetiredFrom == nil {
+		pr.add("", "at least one field is required")
 	}
 	if b.Name != nil {
 		pr.nonEmpty("name", *b.Name)
@@ -190,6 +247,21 @@ func (s *Server) UpdateItem(ctx context.Context, req UpdateItemRequestObject) (U
 	var keys []string
 	if b.SourceKeys != nil {
 		keys = trimKeys(&pr, "sourceKeys", *b.SourceKeys)
+	}
+	if b.Tier != nil && (*b.Tier < 0 || *b.Tier > 9) {
+		pr.add("tier", "must be between 0 and 9")
+	}
+	if b.DisplayOrder != nil && *b.DisplayOrder < 0 {
+		pr.add("displayOrder", "must be >= 0")
+	}
+	if b.RollupGroup != nil && len(strings.TrimSpace(*b.RollupGroup)) > 100 {
+		pr.add("rollupGroup", "must be at most 100 characters")
+	}
+	var retired *period.Period
+	if b.RetiredFrom != nil {
+		if m, ok := pr.month("retiredFrom", *b.RetiredFrom); ok {
+			retired = &m
+		}
 	}
 	if err := pr.err(); err != nil {
 		return nil, err
@@ -237,6 +309,18 @@ func (s *Server) UpdateItem(ctx context.Context, req UpdateItemRequestObject) (U
 	}
 	if b.SourceKeys != nil {
 		updated.SourceKeys = keys
+	}
+	if b.Tier != nil {
+		updated.Tier = *b.Tier
+	}
+	if b.DisplayOrder != nil {
+		updated.DisplayOrder = *b.DisplayOrder
+	}
+	if b.RollupGroup != nil {
+		updated.RollupGroup = strings.TrimSpace(*b.RollupGroup)
+	}
+	if b.RetiredFrom != nil {
+		updated.RetiredFrom = retired
 	}
 	if err := s.store.PutTrackedItem(ctx, tenantID, updated); err != nil {
 		if errors.Is(err, store.ErrNotFound) {

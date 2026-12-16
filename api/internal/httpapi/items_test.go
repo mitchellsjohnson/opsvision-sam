@@ -176,3 +176,36 @@ func TestSourceKeysUniqueAcrossUnitsAndItems(t *testing.T) {
 		}
 	}
 }
+
+func TestItemTierOrderRollupAndRetiredAPI(t *testing.T) {
+	e := newTestEnv(t)
+	seedOrg(t, e)
+	seedKinds(t, e)
+	admin := e.tokens["t1-admin"]
+
+	var created TrackedItem
+	e.expect(t, 201, admin, "POST", "/items", map[string]any{
+		"id":           "svc-hds",
+		"kindId":       "app",
+		"name":         "HDS",
+		"orgUnitId":    "",
+		"sourceKeys":   []string{"HDS"},
+		"tier":         1,
+		"displayOrder": 1,
+		"rollupGroup":  "HDS",
+	}, &created)
+	if created.Tier == nil || *created.Tier != 1 || created.DisplayOrder == nil || *created.DisplayOrder != 1 || created.RollupGroup == nil || *created.RollupGroup != "HDS" {
+		t.Fatalf("created = %+v", created)
+	}
+
+	var updated TrackedItem
+	e.expect(t, 200, admin, "PATCH", "/items/svc-hds", map[string]any{
+		"tier":         2,
+		"displayOrder": 4,
+		"rollupGroup":  "Central",
+		"retiredFrom":  "2026-M01",
+	}, &updated)
+	if updated.Tier == nil || *updated.Tier != 2 || updated.DisplayOrder == nil || *updated.DisplayOrder != 4 || updated.RollupGroup == nil || *updated.RollupGroup != "Central" || updated.RetiredFrom == nil || *updated.RetiredFrom != "2026-M01" {
+		t.Fatalf("updated = %+v", updated)
+	}
+}
