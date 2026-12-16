@@ -36,6 +36,7 @@ import { ItemMonths } from './ItemMonths'
 import { periodStatus } from './logic/coarse'
 import {
   buildItemRows,
+  hasItemTiers,
   ITEM_PARAM,
   itemSummary,
   parseItemSort,
@@ -296,12 +297,13 @@ function MetricFocus({
   // Item views: the sort and the item drilled into live in the URL (`item`, not the view's `subject` filter); stale values fall back (and are cleaned below).
   const subject = params.get(ITEM_PARAM) ?? ''
   const sortParam = params.get(SORT_PARAM)
-  const sort = parseItemSort(sortParam)
   // Kept per response and window, so the grid's memoized rows skip when the filter or an announcement changes.
   const itemRows = useMemo(() => {
     const rows = view.data ? groupRows(view.data).flatMap((g) => g.metrics).find((m) => m.key === metricKey)?.rows : undefined
     return isItems && rows ? buildItemRows(rows, itemColumns, scale, groupOf, fy) : []
   }, [view.data, metricKey, isItems, itemColumns, scale, groupOf, fy])
+  const defaultSort: ItemSort = hasItemTiers(itemRows) ? 'tier' : 'worst'
+  const sort = parseItemSort(sortParam, defaultSort)
   const subjectRow = isItems && subject ? metricGroup?.rows.find((r) => r.subjectKind === 'item' && r.subjectId === subject) : undefined
   const drillRow = subjectRow ? buildItemRows([subjectRow], trendColumns, scale, groupOf, fy)[0] : undefined
   const drilling = drillRow !== undefined
@@ -329,7 +331,7 @@ function MetricFocus({
   useEffect(() => {
     if (!settled) return
     const staleSubject = subject !== '' && !hasSubjectRow
-    const staleSort = sortParam !== null && (!isItems || parseItemSort(sortParam) === 'worst')
+    const staleSort = sortParam !== null && (!isItems || parseItemSort(sortParam, defaultSort) === defaultSort)
     if (!staleSubject && !staleSort) return
     setParams(
       (prev) => {
@@ -340,7 +342,7 @@ function MetricFocus({
       },
       { replace: true },
     )
-  }, [settled, subject, hasSubjectRow, sortParam, isItems, setParams])
+  }, [settled, subject, hasSubjectRow, sortParam, isItems, defaultSort, setParams])
 
   // Into a drill-in, however it came (the grid, a tile row, a link, Forward): focus its heading. Back to the
   // grid: the scroll position it had (the grid refocuses the item). Undecided until the metric's rows are in.
@@ -440,7 +442,7 @@ function MetricFocus({
     setParams(
       (prev) => {
         const q = new URLSearchParams(prev)
-        if (next === 'worst') q.delete(SORT_PARAM)
+        if (next === defaultSort) q.delete(SORT_PARAM)
         else q.set(SORT_PARAM, next)
         return q
       },

@@ -1,4 +1,8 @@
+import type { components } from '../../../api/schema'
 import { countNoun, type NounForms } from './nouns'
+import { hasItemRollupGroups, platformRollupAt } from './rollupItems'
+
+type StatusRule = components['schemas']['StatusRule']
 
 export interface StatusScaleEntry {
   key: string
@@ -9,9 +13,13 @@ export interface ScopeCell {
   value: number | null
   status: string
   naReason: string
+  components?: Record<string, number>
+  rule?: StatusRule
 }
 
 export interface ScopeRow {
+  itemRollupGroup?: string
+  format?: string
   cells: Array<ScopeCell & { period: string; ytd: boolean }>
 }
 
@@ -37,6 +45,8 @@ export function statusAtScope({
   columnKey,
   scale,
   noun,
+  rule,
+  format,
 }: {
   scope: ScopeRow
   children: ScopeRow[]
@@ -44,10 +54,23 @@ export function statusAtScope({
   scale: StatusScaleEntry[]
   /** The children's noun; the old strings still read as their forms. */
   noun: NounForms | 'segments' | 'services' | 'items'
-}): { status: string; caption: string } {
+  rule?: StatusRule
+  format?: string
+}): { status: string; caption: string; display?: string; value?: number } {
   const scopeCell = findCell(columnKey, scope.cells)
   if (cellReported(scopeCell)) {
     return { status: scopeCell!.status, caption: '' }
+  }
+
+  if (hasItemRollupGroups(children)) {
+    const rollup = platformRollupAt(children, columnKey, rule, format)
+    if (!rollup) return { status: '', caption: '' }
+    return {
+      status: rollup.status,
+      caption: `${rollup.groupCount} platform ${rollup.groupCount === 1 ? 'unit' : 'units'}`,
+      display: rollup.display,
+      value: rollup.value,
+    }
   }
 
   const reported = children.filter((child) => cellReported(findCell(columnKey, child.cells)))

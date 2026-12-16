@@ -256,22 +256,48 @@ func (i kindItem) domain() domain.ItemKind { return domain.ItemKind{ID: i.ID, Na
 
 type trackedItem struct {
 	keys
-	ID         string   `dynamodbav:"ID"`
-	KindID     string   `dynamodbav:"KindID,omitempty"`
-	Name       string   `dynamodbav:"Name,omitempty"`
-	OrgUnitID  string   `dynamodbav:"OrgUnitID,omitempty"`
-	SourceKeys []string `dynamodbav:"SourceKeys,omitempty"`
+	ID           string   `dynamodbav:"ID"`
+	KindID       string   `dynamodbav:"KindID,omitempty"`
+	Name         string   `dynamodbav:"Name,omitempty"`
+	OrgUnitID    string   `dynamodbav:"OrgUnitID,omitempty"`
+	SourceKeys   []string `dynamodbav:"SourceKeys,omitempty"`
+	Tier         int      `dynamodbav:"Tier,omitempty"`
+	DisplayOrder int      `dynamodbav:"DisplayOrder,omitempty"`
+	RollupGroup  string   `dynamodbav:"RollupGroup,omitempty"`
+	RetiredFrom  *string  `dynamodbav:"RetiredFrom,omitempty"`
 }
 
 func newTrackedItem(tid string, it domain.TrackedItem) trackedItem {
 	return trackedItem{
-		keys: keys{PK: tenantPK(tid), SK: itemSK(it.ID)},
-		ID:   it.ID, KindID: it.KindID, Name: it.Name, OrgUnitID: it.OrgUnitID, SourceKeys: it.SourceKeys,
+		keys:         keys{PK: tenantPK(tid), SK: itemSK(it.ID)},
+		ID:           it.ID,
+		KindID:       it.KindID,
+		Name:         it.Name,
+		OrgUnitID:    it.OrgUnitID,
+		SourceKeys:   it.SourceKeys,
+		Tier:         it.Tier,
+		DisplayOrder: it.DisplayOrder,
+		RollupGroup:  it.RollupGroup,
+		RetiredFrom:  encPeriodPtr(it.RetiredFrom),
 	}
 }
 
-func (i trackedItem) domain() domain.TrackedItem {
-	return domain.TrackedItem{ID: i.ID, KindID: i.KindID, Name: i.Name, OrgUnitID: i.OrgUnitID, SourceKeys: i.SourceKeys}
+func (i trackedItem) domain() (domain.TrackedItem, error) {
+	rf, err := decPeriodPtr(i.RetiredFrom)
+	if err != nil {
+		return domain.TrackedItem{}, fmt.Errorf("item %s retiredFrom: %w", i.SK, err)
+	}
+	return domain.TrackedItem{
+		ID:           i.ID,
+		KindID:       i.KindID,
+		Name:         i.Name,
+		OrgUnitID:    i.OrgUnitID,
+		SourceKeys:   i.SourceKeys,
+		Tier:         i.Tier,
+		DisplayOrder: i.DisplayOrder,
+		RollupGroup:  i.RollupGroup,
+		RetiredFrom:  rf,
+	}, nil
 }
 
 // --- methodology ------------------------------------------------------------

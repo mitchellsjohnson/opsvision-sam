@@ -19,12 +19,13 @@ export const ITEM_PARAM = 'item'
 /** The query parameter holding a non-default item sort (`&sort=reds`). */
 export const SORT_PARAM = 'sort'
 
-/** Worst now (default), most worst-status periods, or name. */
-export type ItemSort = 'worst' | 'reds' | 'name'
+/** Worst now (default), Tier order, most worst-status periods, or name. */
+export type ItemSort = 'tier' | 'worst' | 'reds' | 'name'
 
-/** The `sort` query value as a sort; anything unknown is Worst now. */
-export function parseItemSort(value: string | null | undefined): ItemSort {
-  return value === 'reds' || value === 'name' ? value : 'worst'
+/** The `sort` query value as a sort; anything unknown is Worst now (or `fallback`). */
+export function parseItemSort(value: string | null | undefined, fallback: ItemSort = 'worst'): ItemSort {
+  if (value === 'tier' || value === 'worst' || value === 'reds' || value === 'name') return value
+  return fallback
 }
 
 /** One item of an item metric (a service of uptime) over the columns shown. */
@@ -34,6 +35,12 @@ export interface ItemRow {
   name: string
   /** The item's org unit name, or `Unassigned`. */
   group: string
+  /** Item tier (1 = Tier 1, 2 = Tier 2; undefined/0 when unset). */
+  tier?: number
+  /** Explicit display order within tier (1-based; undefined/0 when unset). */
+  displayOrder?: number
+  /** Platform rollup unit name (undefined/'' for breakout-only items). */
+  rollupGroup?: string
   row: ViewRow
   /** One board cell per column, by the board's rule. */
   cells: BoardCell[]
@@ -110,6 +117,9 @@ export function buildItemRows(
         id: r.subjectId,
         name: r.subjectName,
         group: groupOf(r.subjectId),
+        tier: r.itemTier,
+        displayOrder: r.itemDisplayOrder,
+        rollupGroup: r.itemRollupGroup,
         row: r,
         cells: board.cells,
         current,
@@ -146,6 +156,23 @@ export function lastReportedLabel(last: NonNullable<ItemRow['lastReported']>, co
 
 const byName = (a: ItemRow, b: ItemRow) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
 
+const tierRank = (tier: number | undefined) => (tier && tier > 0 ? tier : 1000)
+const orderRank = (order: number | undefined) => (order && order > 0 ? order : 1_000_000)
+
+/** True when at least one item has an explicit tier (1, 2, ...). */
+export function hasItemTiers(rows: readonly ItemRow[]): boolean {
+  return rows.some((r) => (r.tier ?? 0) > 0)
+}
+
+/** Sorts items by tier (Tier 1 first), then explicit displayOrder (1-based), then name. */
+export function compareByTierOrder(a: ItemRow, b: ItemRow): number {
+  const tr = tierRank(a.tier) - tierRank(b.tier)
+  if (tr !== 0) return tr
+  const or = orderRank(a.displayOrder) - orderRank(b.displayOrder)
+  if (or !== 0) return or
+  return byName(a, b)
+}
+
 function worstFirst(scale: StatusScaleEntry[], direction: Direction) {
   // Higher is better: the lower value is worse, so it comes first.
   const sign = direction === 'lower_better' ? -1 : 1
@@ -163,7 +190,8 @@ const notApplicable = (r: ItemRow) => !r.reported && r.current.kind === 'na'
 
 /**
  * The items in display order: those reported in the selected column by
- * `sort`, then those not reported, then those not applicable, both by name.
+ * `sort`, then those not reported, then those not applicable, both by name
+ * (or tier order when `sort === 'tier'`).
  */
 export function sortItems(
   rows: ItemRow[],
@@ -173,11 +201,18 @@ export function sortItems(
 ): { reported: ItemRow[]; notReported: ItemRow[]; notApplicable: ItemRow[] } {
   const worst = worstFirst(scale, direction)
   const compare =
-    sort === 'name' ? byName : sort === 'reds' ? (a: ItemRow, b: ItemRow) => b.worstCount - a.worstCount || worst(a, b) : worst
+    sort === 'tier'
+      ? compareByTierOrder
+      : sort === 'name'
+        ? byName
+        : sort === 'reds'
+          ? (a: ItemRow, b: ItemRow) => b.worstCount - a.worstCount || worst(a, b)
+          : worst
+  const secondary = sort === 'tier' ? compareByTierOrder : byName
   return {
     reported: rows.filter((r) => r.reported).sort(compare),
-    notReported: rows.filter((r) => !r.reported && !notApplicable(r)).sort(byName),
-    notApplicable: rows.filter(notApplicable).sort(byName),
+    notReported: rows.filter((r) => !r.reported && !notApplicable(r)).sort(secondary),
+    notApplicable: rows.filter(notApplicable).sort(secondary),
   }
 }
 

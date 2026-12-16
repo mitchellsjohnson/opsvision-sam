@@ -117,6 +117,19 @@ function AddKindForm({ ctx, close }: { ctx: Ctx; close: () => void }) {
   )
 }
 
+const TIER_OPTIONS = [
+  { value: '0', label: 'Unset (Tier 2)' },
+  { value: '1', label: 'Tier 1' },
+  { value: '2', label: 'Tier 2' },
+]
+
+function parsePositiveInt(raw: string): number | null {
+  const s = raw.trim()
+  if (s === '') return 0
+  if (!/^\d+$/.test(s)) return null
+  return Number(s)
+}
+
 function AddItemForm({ ctx, kindId, close }: { ctx: Ctx; kindId: string; close: () => void }) {
   const create = useCreateItem()
   const { formRef, focusErrors } = useFocusOnError()
@@ -126,6 +139,9 @@ function AddItemForm({ ctx, kindId, close }: { ctx: Ctx; kindId: string; close: 
   const [idEdited, setIdEdited] = useState(false)
   const [orgUnitId, setOrgUnitId] = useState('')
   const [keys, setKeys] = useState('')
+  const [tier, setTier] = useState('0')
+  const [displayOrder, setDisplayOrder] = useState('')
+  const [rollupGroup, setRollupGroup] = useState('')
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS)
 
   async function submit(e: FormEvent) {
@@ -133,18 +149,25 @@ function AddItemForm({ ctx, kindId, close }: { ctx: Ctx; kindId: string; close: 
     const local: FormErrors = { fields: {}, general: [] }
     if (name.trim() === '') local.fields.name = ['Enter a name.']
     if (!ID_PATTERN.test(id)) local.fields.id = [ID_RULE]
+    const parsedOrder = parsePositiveInt(displayOrder)
+    if (parsedOrder === null) local.fields.displayOrder = ['Enter a whole number (0 or higher).']
     if (Object.keys(local.fields).length > 0) {
       setErrors(local)
       focusErrors()
       return
     }
     try {
+      const tierNum = Number(tier)
+      const group = rollupGroup.trim()
       await create.mutateAsync({
         id,
         kindId: kind,
         name: name.trim(),
         orgUnitId,
         sourceKeys: parseSourceKeys(keys),
+        ...(tierNum > 0 ? { tier: tierNum } : {}),
+        ...(parsedOrder && parsedOrder > 0 ? { displayOrder: parsedOrder } : {}),
+        ...(group ? { rollupGroup: group } : {}),
       })
       ctx.onNotice(`Added ${name.trim()}.`)
       close()
@@ -189,6 +212,27 @@ function AddItemForm({ ctx, kindId, close }: { ctx: Ctx; kindId: string; close: 
         errors={forField(errors, 'orgUnitId')}
         onChange={(e) => setOrgUnitId(e.target.value)}
       />
+      <SelectField
+        label="Tier"
+        value={tier}
+        options={TIER_OPTIONS}
+        errors={forField(errors, 'tier')}
+        onChange={(e) => setTier(e.target.value)}
+      />
+      <TextField
+        label="Display order"
+        hint="Optional 1-based sort position within its tier (leave blank for alphabetical)."
+        value={displayOrder}
+        errors={forField(errors, 'displayOrder')}
+        onChange={(e) => setDisplayOrder(e.target.value)}
+      />
+      <TextField
+        label="Platform rollup group"
+        hint="Optional unit name for platform Summary rollup (items sharing a group combine into one unit; leave blank for breakout only)."
+        value={rollupGroup}
+        errors={forField(errors, 'rollupGroup')}
+        onChange={(e) => setRollupGroup(e.target.value)}
+      />
       <TextField
         label="Source keys"
         hint="Names this item goes by in source systems, separated by commas."
@@ -196,7 +240,7 @@ function AddItemForm({ ctx, kindId, close }: { ctx: Ctx; kindId: string; close: 
         errors={forField(errors, 'sourceKeys')}
         onChange={(e) => setKeys(e.target.value)}
       />
-      <FormError messages={unclaimed(errors, ['kindId', 'name', 'id', 'orgUnitId', 'sourceKeys'])} />
+      <FormError messages={unclaimed(errors, ['kindId', 'name', 'id', 'orgUnitId', 'tier', 'displayOrder', 'rollupGroup', 'sourceKeys'])} />
       <FormActions submitLabel="Add item" pending={create.isPending} onCancel={close} />
     </form>
   )
@@ -208,21 +252,44 @@ function EditItemForm({ ctx, item, close }: { ctx: Ctx; item: TrackedItem; close
   const [name, setName] = useState(item.name)
   const [orgUnitId, setOrgUnitId] = useState(item.orgUnitId)
   const [keys, setKeys] = useState(formatSourceKeys(item.sourceKeys))
+  const [tier, setTier] = useState(String(item.tier ?? 0))
+  const [displayOrder, setDisplayOrder] = useState(item.displayOrder ? String(item.displayOrder) : '')
+  const [rollupGroup, setRollupGroup] = useState(item.rollupGroup ?? '')
+  const [retiredFrom, setRetiredFrom] = useState(item.retiredFrom ?? '')
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS)
   const kindName = ctx.kinds.find((k) => k.id === item.kindId)?.name ?? item.kindId
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (name.trim() === '') {
-      setErrors(fieldError('name', 'Enter a name.'))
+    const local: FormErrors = { fields: {}, general: [] }
+    if (name.trim() === '') local.fields.name = ['Enter a name.']
+    const parsedOrder = parsePositiveInt(displayOrder)
+    if (parsedOrder === null) local.fields.displayOrder = ['Enter a whole number (0 or higher).']
+    if (Object.keys(local.fields).length > 0) {
+      setErrors(local)
       focusErrors()
       return
     }
-    const body: { name?: string; orgUnitId?: string; sourceKeys?: string[] } = {}
+    const body: {
+      name?: string
+      orgUnitId?: string
+      sourceKeys?: string[]
+      tier?: number
+      displayOrder?: number
+      rollupGroup?: string
+      retiredFrom?: string
+    } = {}
     if (name.trim() !== item.name) body.name = name.trim()
     if (orgUnitId !== item.orgUnitId) body.orgUnitId = orgUnitId
     const parsed = parseSourceKeys(keys)
     if (!sameList(parsed, item.sourceKeys)) body.sourceKeys = parsed
+    const nextTier = Number(tier)
+    if (nextTier !== (item.tier ?? 0)) body.tier = nextTier
+    if ((parsedOrder ?? 0) !== (item.displayOrder ?? 0)) body.displayOrder = parsedOrder ?? 0
+    if (rollupGroup.trim() !== (item.rollupGroup ?? '')) body.rollupGroup = rollupGroup.trim()
+    if (retiredFrom.trim() !== '' && retiredFrom.trim() !== (item.retiredFrom ?? '')) {
+      body.retiredFrom = retiredFrom.trim()
+    }
     if (Object.keys(body).length === 0) {
       close()
       return
@@ -251,6 +318,34 @@ function EditItemForm({ ctx, item, close }: { ctx: Ctx; item: TrackedItem; close
         errors={forField(errors, 'orgUnitId')}
         onChange={(e) => setOrgUnitId(e.target.value)}
       />
+      <SelectField
+        label="Tier"
+        value={tier}
+        options={TIER_OPTIONS}
+        errors={forField(errors, 'tier')}
+        onChange={(e) => setTier(e.target.value)}
+      />
+      <TextField
+        label="Display order"
+        hint="Optional 1-based sort position within its tier (0 or blank for alphabetical)."
+        value={displayOrder}
+        errors={forField(errors, 'displayOrder')}
+        onChange={(e) => setDisplayOrder(e.target.value)}
+      />
+      <TextField
+        label="Platform rollup group"
+        hint="Optional unit name for platform Summary rollup (leave blank for breakout only)."
+        value={rollupGroup}
+        errors={forField(errors, 'rollupGroup')}
+        onChange={(e) => setRollupGroup(e.target.value)}
+      />
+      <TextField
+        label="Retired from"
+        hint="Optional month (e.g. 2026-M01) from which this item is hidden from views."
+        value={retiredFrom}
+        errors={forField(errors, 'retiredFrom')}
+        onChange={(e) => setRetiredFrom(e.target.value)}
+      />
       <TextField
         label="Source keys"
         hint="Names this item goes by in source systems, separated by commas."
@@ -258,7 +353,7 @@ function EditItemForm({ ctx, item, close }: { ctx: Ctx; item: TrackedItem; close
         errors={forField(errors, 'sourceKeys')}
         onChange={(e) => setKeys(e.target.value)}
       />
-      <FormError messages={unclaimed(errors, ['name', 'orgUnitId', 'sourceKeys'])} />
+      <FormError messages={unclaimed(errors, ['name', 'orgUnitId', 'tier', 'displayOrder', 'rollupGroup', 'retiredFrom', 'sourceKeys'])} />
       <FormActions submitLabel="Save" pending={update.isPending} onCancel={close} />
     </form>
   )
@@ -277,6 +372,15 @@ function KindSection({
 }) {
   const unitName = new Map(ctx.units.map((u) => [u.id, u.name]))
   const headingId = `kind-${kind.id}`
+  const sortedItems = [...items].sort((a, b) => {
+    const ta = a.tier && a.tier > 0 ? a.tier : 1000
+    const tb = b.tier && b.tier > 0 ? b.tier : 1000
+    if (ta !== tb) return ta - tb
+    const oa = a.displayOrder && a.displayOrder > 0 ? a.displayOrder : 1_000_000
+    const ob = b.displayOrder && b.displayOrder > 0 ? b.displayOrder : 1_000_000
+    if (oa !== ob) return oa - ob
+    return a.name.localeCompare(b.name)
+  })
   return (
     <section aria-labelledby={headingId} className="space-y-2">
       <div className="flex flex-wrap items-center gap-3">
@@ -293,15 +397,17 @@ function KindSection({
           {(close) => <AddItemForm ctx={ctx} kindId={kind.id} close={close} />}
         </FormDialog>
       </div>
-      {items.length === 0 ? (
+      {sortedItems.length === 0 ? (
         <p className="text-sm">No items yet.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[32rem] border-collapse text-left text-sm">
+          <table className="w-full min-w-[40rem] border-collapse text-left text-sm">
             <caption className="sr-only">{kind.name} items</caption>
             <thead>
               <tr className="border-b border-ink/30">
                 <th scope="col" className="py-2 pr-4 font-semibold">Name</th>
+                <th scope="col" className="py-2 pr-4 font-semibold">Tier</th>
+                <th scope="col" className="py-2 pr-4 font-semibold">Rollup group</th>
                 <th scope="col" className="py-2 pr-4 font-semibold">Org unit</th>
                 <th scope="col" className="py-2 pr-4 font-semibold">Source keys</th>
                 <th scope="col" className="py-2 font-semibold">
@@ -310,9 +416,16 @@ function KindSection({
               </tr>
             </thead>
             <tbody>
-              {items.map((it) => (
+              {sortedItems.map((it) => (
                 <tr key={it.id} className="border-b border-ink/10 align-top">
-                  <th scope="row" className="py-2 pr-4 font-medium">{it.name}</th>
+                  <th scope="row" className="py-2 pr-4 font-medium">
+                    {it.name}
+                    {it.retiredFrom && <span className="ml-1.5 text-xs font-normal text-ink/65">(retired {it.retiredFrom})</span>}
+                  </th>
+                  <td className="py-2 pr-4 whitespace-nowrap">
+                    {it.tier ? `Tier ${it.tier}${it.displayOrder ? ` #${it.displayOrder}` : ''}` : '—'}
+                  </td>
+                  <td className="py-2 pr-4">{it.rollupGroup || '—'}</td>
                   <td className="py-2 pr-4">
                     {it.orgUnitId ? (unitName.get(it.orgUnitId) ?? it.orgUnitId) : 'Not attached'}
                   </td>
@@ -322,7 +435,7 @@ function KindSection({
                       triggerLabel="Edit"
                       triggerAriaLabel={`Edit ${it.name}`}
                       title={`Edit ${it.name}`}
-                      description="Rename the item, attach it to an org unit, or edit the names it goes by in source systems."
+                      description="Rename the item, set its tier, order, or rollup group, or edit source keys."
                       fallbackFocus={fallback}
                     >
                       {(close) => <EditItemForm ctx={ctx} item={it} close={close} />}

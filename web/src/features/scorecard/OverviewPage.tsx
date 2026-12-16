@@ -25,6 +25,7 @@ import { ItemSummaryTile } from './ItemSummaryTile'
 import { LayoutGrid } from './LayoutGrid'
 import { NotReportedCard } from './NotReportedCard'
 import { SectionHeader } from './SectionHeader'
+import { SegmentBreakdown } from './SegmentBreakdown'
 import { TileFrame } from './TileFrame'
 import { ITEM_PARAM } from './logic/itemGrid'
 import { countNoun, nounForms, type NounForms } from './logic/nouns'
@@ -157,7 +158,7 @@ function lastValued(row: ViewRow | null, columns: Column[]): { index: number; ce
 export function OverviewPage() {
   const { sc } = useParams()
   const scorecardId = sc ?? ''
-  const [period] = usePeriodState()
+  const [period, updatePeriod] = usePeriodState()
   const [params, setParams] = useSearchParams()
   const me = useMe()
   const orgUnits = useOrgUnits()
@@ -556,6 +557,16 @@ export function OverviewPage() {
           markers={versionBoundaries(versions.data?.versions ?? [], columns, key, period.restate)}
           selectedPeriod={period.period}
         />
+        {!chartChildren && children.length > 0 && (
+          <SegmentBreakdown
+            children={children}
+            columns={columns}
+            selectedColumnKey={columnKey}
+            scale={statusColors}
+            noun={noun}
+            onScope={(subjectId) => updatePeriod({ scope: subjectId })}
+          />
+        )}
       </TileFrame>
     )
   }

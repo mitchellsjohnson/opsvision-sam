@@ -2287,11 +2287,22 @@ export interface components {
             /** @description The org unit this item belongs to, or the empty string when unattached. */
             orgUnitId: string;
             sourceKeys: string[];
+            /** @description Display tier (1 = Tier 1, 2 = Tier 2; 0 or omitted = unset). */
+            tier?: number;
+            /** @description Explicit sort order within a tier (1-based; 0 or omitted = alphabetical after ordered items). */
+            displayOrder?: number;
+            /** @description Platform rollup unit name; items sharing a rollupGroup combine into one equally-weighted platform unit. Empty means breakout only. */
+            rollupGroup?: string;
+            retiredFrom?: components["schemas"]["MonthPeriod"];
         };
         UpdateItemRequest: {
             name?: string;
             orgUnitId?: string;
             sourceKeys?: string[];
+            tier?: number;
+            displayOrder?: number;
+            rollupGroup?: string;
+            retiredFrom?: components["schemas"]["MonthPeriod"];
         };
         Scorecard: {
             id: components["schemas"]["Id"];
@@ -2662,6 +2673,12 @@ export interface components {
             frequency: components["schemas"]["Frequency"];
             chartKind: string;
             definition?: string;
+            /** @description Tracked item tier (1 = Tier 1, 2 = Tier 2), when subjectKind is item and set. */
+            itemTier?: number;
+            /** @description Tracked item display order within its tier, when subjectKind is item and set. */
+            itemDisplayOrder?: number;
+            /** @description Tracked item platform rollup unit name, when subjectKind is item and set. */
+            itemRollupGroup?: string;
             /**
              * Format: double
              * @description The metric's ideal value (100 for percent metrics where higher

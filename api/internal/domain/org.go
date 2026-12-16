@@ -36,9 +36,13 @@ type ItemKind struct {
 
 // TrackedItem is a non-org subject that metrics can be reported against.
 type TrackedItem struct {
-	ID         string   `json:"id"`
-	KindID     string   `json:"kindId"`
-	Name       string   `json:"name"`
-	OrgUnitID  string   `json:"orgUnitId"`
-	SourceKeys []string `json:"sourceKeys"`
+	ID           string         `json:"id"`
+	KindID       string         `json:"kindId"`
+	Name         string         `json:"name"`
+	OrgUnitID    string         `json:"orgUnitId"`
+	SourceKeys   []string       `json:"sourceKeys"`
+	Tier         int            `json:"tier,omitempty"`
+	DisplayOrder int            `json:"displayOrder,omitempty"`
+	RollupGroup  string         `json:"rollupGroup,omitempty"`
+	RetiredFrom  *period.Period `json:"retiredFrom,omitempty"`
 }

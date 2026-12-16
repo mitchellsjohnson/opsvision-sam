@@ -594,3 +594,36 @@ func TestCompiledFormulaCacheIsConcurrencySafe(t *testing.T) {
 		}
 	}
 }
+
+func TestItemTierOrderRollupAndRetired(t *testing.T) {
+	in := viewInput(t)
+	retired := month(2026, 1)
+	in.Items = []domain.TrackedItem{
+		{ID: "svc-unset", KindID: "app", Name: "Alpha Unset"},
+		{ID: "svc-t2", KindID: "app", Name: "Tier Two", Tier: 2, DisplayOrder: 1, RollupGroup: "Central"},
+		{ID: "svc-t1-b", KindID: "app", Name: "Beta", Tier: 1, DisplayOrder: 2, RollupGroup: "Central"},
+		{ID: "svc-t1-a", KindID: "app", Name: "Zeta First", Tier: 1, DisplayOrder: 1, RollupGroup: "HDS"},
+		{ID: "svc-old", KindID: "app", Name: "Retired Service", Tier: 1, DisplayOrder: 3, RetiredFrom: &retired},
+	}
+	for i := range in.Versions {
+		in.Versions[i].Content.Metrics = []domain.Metric{
+			{Key: "apps", Name: "Apps", CategoryID: "delivery", Formula: "on_time", Format: domain.FormatNumber0,
+				Direction: domain.DirectionHigherBetter, Frequency: domain.FrequencyMonthly,
+				ReportedAt: []domain.Subject{{Kind: domain.SubjectItemKind, ID: "app"}}},
+		}
+	}
+	v, err := Compute(in, ViewRequest{Periods: []period.Period{month(2026, 1), month(2026, 2)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"svc-t1-a", "svc-t1-b", "svc-t2", "svc-unset"}
+	if got := subjectsOf(v, "apps"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("subjects = %v, want %v", got, want)
+	}
+	if v.Rows[0].ItemTier != 1 || v.Rows[0].ItemDisplayOrder != 1 || v.Rows[0].ItemRollupGroup != "HDS" {
+		t.Errorf("row 0 metadata = (%d, %d, %q), want (1, 1, HDS)", v.Rows[0].ItemTier, v.Rows[0].ItemDisplayOrder, v.Rows[0].ItemRollupGroup)
+	}
+	if v.Rows[2].ItemTier != 2 || v.Rows[2].ItemRollupGroup != "Central" {
+		t.Errorf("row 2 metadata = (%d, %q), want (2, Central)", v.Rows[2].ItemTier, v.Rows[2].ItemRollupGroup)
+	}
+}

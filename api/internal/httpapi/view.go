@@ -172,6 +172,18 @@ func apiView(v engine.View, keep func(engine.Row) bool, cutoffs map[cutoffKey]ti
 		if r.Definition != "" {
 			row.Definition = &r.Definition
 		}
+		if r.ItemTier > 0 {
+			t := r.ItemTier
+			row.ItemTier = &t
+		}
+		if r.ItemDisplayOrder > 0 {
+			o := r.ItemDisplayOrder
+			row.ItemDisplayOrder = &o
+		}
+		if r.ItemRollupGroup != "" {
+			g := r.ItemRollupGroup
+			row.ItemRollupGroup = &g
+		}
 		for _, c := range r.Cells {
 			cell := apiCell(c)
 			if cut, ok := cutoffs[cutoffKey{c.MetricKey, c.Period}]; ok && !c.YTD {

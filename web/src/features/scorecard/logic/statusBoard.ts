@@ -229,14 +229,15 @@ export function buildBoardRow({
 }): BoardRow {
   const row = scope ?? { ...head, cells: [] }
   const cellAt = (col: Column, point: ChartPoint, key = col.key): BoardCell => {
-    const at = statusAtScope({ scope: scope ?? { cells: [] }, children, columnKey: col.key, scale, noun })
-    const kind = at.status ? 'status' : point.kind === 'na' ? 'na' : point.kind === 'value' && point.display ? 'unrated' : 'missing'
+    const at = statusAtScope({ scope: scope ?? { cells: [] }, children, columnKey: col.key, scale, noun, format: head.format })
+    const display = point.kind === 'value' ? point.display : (at.display ?? '')
+    const kind = at.status ? 'status' : point.kind === 'na' ? 'na' : display ? 'unrated' : 'missing'
     const summary = scope?.cells.find((c) => cellKey(c) === col.key)?.summary
     return {
       key,
       kind,
       status: at.status,
-      display: point.kind === 'value' ? point.display : '',
+      display,
       naReason: point.naReason,
       change: point.kind === 'value' ? point.change : null,
       caption: at.caption,
