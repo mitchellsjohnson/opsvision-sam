@@ -62,7 +62,6 @@ export function SegmentBreakdown({
     <div
       data-testid="segment-breakdown"
       className="mt-3 border-t border-ink/10 pt-2.5"
-      onClick={(e) => e.stopPropagation()}
     >
       <div className="mb-1.5 flex items-baseline justify-between gap-2">
         <h4 className="text-xs font-semibold uppercase tracking-wide text-ink/70">{title}</h4>
